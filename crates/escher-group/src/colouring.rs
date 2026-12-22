@@ -45,6 +45,12 @@ pub struct ColouringId {
 }
 
 impl ColouringId {
+    /// The largest index of an arrangement id, 84.
+    ///
+    /// The search [`free_classes_of_index`](crate::free_classes_of_index),
+    /// which finds the arrangements, takes no larger index.
+    pub const MAX_ARRANGEMENT_INDEX: u32 = MAX_ARRANGEMENT_INDEX;
+
     pub(crate) fn new(colours: u32, ordinal: u32) -> Self {
         Self { colours, ordinal }
     }

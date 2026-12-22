@@ -242,6 +242,7 @@ impl Colouring {
 pub struct ColouringId { /* private */ }
 // derives Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord
 impl ColouringId {
+    pub const MAX_ARRANGEMENT_INDEX: u32;
     #[must_use] pub fn colours(self) -> u32;
     #[must_use] pub fn ordinal(self) -> u32;
     pub fn parse_arrangement(text: &str) -> Result<Self>;
@@ -649,9 +650,9 @@ A run can find the tables of one colour count in any order, because GRP-37 sorts
 
 GRP-42. A colouring MUST count as valid exactly when, for every generator $j$ of its presentation, the image of coset 0 under generator $j$ in its standard table is not coset 0, and `Colouring::contained_generator` MUST return the least generator $j$ whose image of coset 0 is coset 0, or `None` when no generator has one, because the owner's criterion of `DEC-65` speaks of adjacent tiles, which this crate cannot see, and this condition on row 0 of the table is the form of that criterion that `UNV-35` records. The test reads one entry for each generator.
 
-The colouring with one colour is the whole group, so it is valid only for a presentation with no generator, such as the side presentation of the domain of `1`. For every other presentation, `Valid` and `ValidClasses` give no colouring of the colour count 1. The command line provides that colouring without this crate (`DEC-65`, Section 4.6 of `docs/design/cli.md`).
+The colouring with one colour is the whole group, so it is valid only for a presentation with no generator, such as the side presentation of the domain of `1`. For every other presentation, `Valid` and `ValidClasses` give no colouring of the colour count 1. `escher-scene` provides that colouring on every domain, with `ColouringSet::All` where it needs the table (`DEC-65`, SCN-6 of `docs/design/scene.md`).
 
-Whether a domain has at most one valid colouring with 2 colours is not established by any source read (`UNV-36`). The command line relies on it to name that colouring `parity`, and the test "One valid 2-colouring" checks it.
+Whether a domain has at most one valid colouring with 2 colours is not established by any source read (`UNV-36`). `escher-scene` relies on it to name that colouring `parity`, and the test "One valid 2-colouring" checks it.
 
 ### 7.19. Classes That Fix No Coset
 
@@ -661,9 +662,9 @@ GRP-45. `free_classes_of_index` with the colour count $k$ MUST run the bound $k$
 
 A stop at a limit gives `is_complete()` false and an empty list, and claims nothing, as for `colourings_of_index`. An empty list of words keeps every class of the colour count. The empty word fixes every coset, so a list that holds it keeps none. The words are traced as given, without reduction, so a word that appears twice is read twice, which changes no result.
 
-Each call ranks only the tables of its own index, so the ids of different indices never collide, and the ids of one index do not depend on the calls at other indices (GRP-37, GRP-39). Section 5.10 of `docs/design/cli.md` states at which indices the command line calls the function.
+Each call ranks only the tables of its own index, so the ids of different indices never collide, and the ids of one index do not depend on the calls at other indices (GRP-37, GRP-39). SCN-9 and SCN-10 of `docs/design/scene.md` state at which indices `escher-scene` calls the function.
 
-GRP-47. `free_classes_of_index` MUST accept an index from 1 to 84, the arrangement index limit, and MUST return `LimitExceeded` with the text of Section 8.2 for 0 or an index above 84 before it checks the words of GRP-46 and before any allocation, and every other function of this crate MUST keep the limit of 64 of `IndexLimit`, because the owner decided that the limit is raised for the least index of `*732` with `111` unless the tests then run too long (`DEC-138`, `DEC-139`), a limit raised for every search would let `--max-colours` above 64 send the colouring search to indices at which it spends its budget sooner, and a check of the index before the words refuses at once a face whose stabilizer is above the limit of the words, where the index is always above 84. The tests that carry this limit stay within the bound on their run time that Section 5.26 of `docs/design/poc-plan.md` states.
+GRP-47. `free_classes_of_index` MUST accept an index from 1 to 84, the arrangement index limit, which `ColouringId::MAX_ARRANGEMENT_INDEX` publishes, and MUST return `LimitExceeded` with the text of Section 8.2 for 0 or an index above 84 before it checks the words of GRP-46 and before any allocation, and every other function of this crate MUST keep the limit of 64 of `IndexLimit`, because the owner decided that the limit is raised for the least index of `*732` with `111` unless the tests then run too long (`DEC-138`, `DEC-139`), a limit raised for every search would let `--max-colours` above 64 send the colouring search to indices at which it spends its budget sooner, and a check of the index before the words refuses at once a face whose stabilizer is above the limit of the words, where the index is always above 84. The tests that carry this limit stay within the bound on their run time that Section 5.26 of `docs/design/poc-plan.md` states.
 
 With faces at corners of order at most 42, which every index within the limit needs, the union of the words of three face types holds at most $3 \cdot 83 = 249$ words of at most 83 letters each, within the limits of GRP-46.
 

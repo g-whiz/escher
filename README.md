@@ -11,11 +11,12 @@ Escher is a command-line tool that renders symmetric tilings, like those in some
 
 ## Crates
 
-The workspace holds the command-line tool, five libraries, and a test support crate. Every crate uses this README.
+The workspace holds the command-line tool, six libraries, and a test support crate. Every crate uses this README.
 
 | Crate | Use it to |
 | --- | --- |
 | [escher-cli](https://github.com/g-whiz/escher/tree/main/crates/escher-cli) | Run the command-line tool `escher`, with its commands `info`, `render`, and `render-masks`. |
+| [escher-scene](https://github.com/g-whiz/escher/tree/main/crates/escher-scene) | Choose the default colours, colourings, and arrangements of a tiling and build its fills, in a program that lets a user pick them. |
 | [escher-render](https://github.com/g-whiz/escher/tree/main/crates/escher-render) | Render the tiling of a fundamental domain into an image and encode it as a PNG file. |
 | [escher-domain](https://github.com/g-whiz/escher/tree/main/crates/escher-domain) | Build and verify the fundamental domain of a signature and the side pairings of its group. |
 | [escher-group](https://github.com/g-whiz/escher/tree/main/crates/escher-group) | Work with group presentations, run coset enumeration, and search for the colourings of a tiling. |

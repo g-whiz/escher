@@ -1,10 +1,9 @@
 use std::path::PathBuf;
 
-use core::fmt;
-
 use clap::{ArgAction, Args, Parser, Subcommand, ValueEnum};
 use escher_group::{ColouringId, IndexLimit};
 use escher_render::{BorderUnit, HyperbolicModel};
+use escher_scene::ColouringChoice;
 
 const SIGNATURE_HELP: &str = "The signature in orbifold notation, such as *632. In a POSIX shell, put a signature that contains *, (, or ) in single quotes, as in '2*(12)'";
 
@@ -151,7 +150,7 @@ pub(crate) struct TilingArgs {
         value_parser = parse_colouring,
         help = COLOURING_HELP
     )]
-    pub(crate) colouring: Option<Colouring>,
+    pub(crate) colouring: Option<ColouringChoice>,
     #[arg(
         long,
         value_name = "NAME=VALUE",
@@ -319,33 +318,6 @@ pub(crate) struct Size {
     pub(crate) height: u32,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Colouring {
-    One,
-    Parity,
-    Id(ColouringId),
-}
-
-impl Colouring {
-    pub(crate) fn colours(self) -> u32 {
-        match self {
-            Self::One => 1,
-            Self::Parity => 2,
-            Self::Id(id) => id.colours(),
-        }
-    }
-}
-
-impl fmt::Display for Colouring {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::One => formatter.write_str("one"),
-            Self::Parity => formatter.write_str("parity"),
-            Self::Id(id) => fmt::Display::fmt(id, formatter),
-        }
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 pub(crate) enum ShadingChoice {
     Phong,
@@ -415,14 +387,14 @@ fn parse_setting(text: &str) -> Result<Setting, &'static str> {
     })
 }
 
-fn parse_colouring(text: &str) -> Result<Colouring, &'static str> {
+fn parse_colouring(text: &str) -> Result<ColouringChoice, &'static str> {
     match text {
-        "one" => Ok(Colouring::One),
-        "parity" => Ok(Colouring::Parity),
+        "one" => Ok(ColouringChoice::One),
+        "parity" => Ok(ColouringChoice::Parity),
         _ => text
             .parse()
             .ok()
-            .map(Colouring::Id)
+            .map(ColouringChoice::Id)
             .ok_or("expected one, parity, or a colouring id such as 4a"),
     }
 }
@@ -490,7 +462,7 @@ mod tests {
     use escher_render::{BorderUnit, HyperbolicModel};
 
     use super::{
-        BorderUnitChoice, CENTRE_LONG_HELP, Colouring, ModelChoice, SET_LONG_HELP, Setting,
+        BorderUnitChoice, CENTRE_LONG_HELP, ColouringChoice, ModelChoice, SET_LONG_HELP, Setting,
         parse_arrangement, parse_colouring, parse_max_colours, parse_setting, parse_triple,
         parse_wythoff,
     };
@@ -650,14 +622,14 @@ mod tests {
         assert_eq!(quoted, printed);
     }
 
-    fn id(text: &str) -> Colouring {
-        Colouring::Id(crate::colouring_id(text))
+    fn id(text: &str) -> ColouringChoice {
+        ColouringChoice::Id(crate::colouring_id(text))
     }
 
     #[test]
     fn parse_colouring_reads_the_aliases_and_the_ids() {
-        assert_eq!(parse_colouring("one"), Ok(Colouring::One));
-        assert_eq!(parse_colouring("parity"), Ok(Colouring::Parity));
+        assert_eq!(parse_colouring("one"), Ok(ColouringChoice::One));
+        assert_eq!(parse_colouring("parity"), Ok(ColouringChoice::Parity));
         for text in ["1a", "3a", "12dk", "64zzzz"] {
             let colouring = parse_colouring(text);
             assert_eq!(colouring, Ok(id(text)), "{text:?}");

@@ -4,7 +4,7 @@
 | --- | --- |
 | Status | Living document |
 | Date | 2026-12-22 |
-| Applies to | The first iteration of the GUI application of Escher: the planned crates `escher-gui` and `escher-scene`, and the changes to `escher-render` that they need |
+| Applies to | The first iteration of the GUI application of Escher: the planned crate `escher-gui`, and the changes to `escher-render` and `escher-scene` that it needs |
 
 ## 1. Scope
 
@@ -18,13 +18,15 @@ This document specifies the first iteration of the graphical user interface (GUI
 
 Painting in Escher, dragging tile edges, animation, and rendering on the graphics processing unit (GPU) belong to later phases of `docs/design/roadmap.md`.
 
-`docs/design/render.md` specifies the renderer, and `docs/design/cli.md` the defaults that the GUI shares with the command-line tool. This document states only what changes. The change that builds each part moves its specification into the design document of its crate (Hard Rule 1 of `AGENTS.md`).
+`docs/design/render.md` specifies the renderer, and `docs/design/scene.md` the defaults and the choice of colourings and arrangements that the GUI shares with the command-line tool. This document states only what changes. The change that builds each part moves its specification into the design document of its crate (Hard Rule 1 of `AGENTS.md`).
 
 ## 2. Requirements Language
 
 Best Current Practice (BCP) 14 defines the key words in this section.
 
 The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "SHOULD NOT", "RECOMMENDED", "NOT RECOMMENDED", "MAY", and "OPTIONAL" in this document are to be interpreted as described in BCP 14 [RFC2119] [RFC8174] when, and only when, they appear in all capitals, as shown here.
+
+The labels GUI-1 and GUI-2 are withdrawn and are not reused.
 
 ### 2.1. Terminology
 
@@ -61,28 +63,9 @@ The terms mask polygon, mask placement, mask map, face mask map, coset fill, Wyt
 
 ## 4. Crates
 
-| Planned crate | Kind | Contents |
-| --- | --- | --- |
-| `escher-scene` | Library | What the command-line tool and the GUI must decide in the same way |
-| `escher-gui` | Binary `escher-gui` with a thin library target for its tests | The window, the application state, the threads, and the file dialogs |
+The planned crate `escher-gui` is a binary of the same name with a thin library target for its tests. It holds the window, the application state, the threads, and the file dialogs. It depends on `escher-signature`, `escher-geometry`, `escher-group`, `escher-domain`, `escher-render`, and `escher-scene`, and on the external crates of Section 10.
 
-`escher-scene` is a crate of its own because two binaries need the same defaults and ids, and a second copy would diverge. It takes these parts of `escher-cli`:
-
-- The default colours, and the rule for more colours than there are defaults (CLI-44).
-- The default colouring, `one`, `parity`, and an id, with the searches that resolve them (CLI-34, CLI-43, CLI-61).
-- The construction of the coset fill, the Wythoff fill, and the whole-face fill from a colouring and a list of paints.
-- The listing of arrangements, the names of their pictures, and the index limits (CLI-66, CLI-67, CLI-75).
-- The parser of the colour text `#rgb` and `#rrggbb` (`DEC-29`). RND-5, which gives that parser to the command line, changes with it.
-
-Milestone G6 adds the default arrangement of Section 6.3, which only the GUI uses.
-
-Argument parsing, output text, and the thread pool stay in `escher-cli`. The move also removes the repeated index limit and the single-caller accessors that Section 4 of `docs/design/roadmap.md` lists.
-
-GUI-1. `escher-scene` MUST return structured errors with an `ErrorKind` and the values involved, and MUST NOT name a command-line flag or a control, because each front end tells its user where to fix the input in its own terms. `escher-cli` maps each error to its present text.
-
-GUI-2. The change that adds `escher-scene` MUST NOT change any output, exit status, error text, or snapshot of `escher-cli`, because a difference would show that the two copies disagree. Choosing a colouring and resolving it therefore stay two calls, so that errors keep their order, and `escher-cli` unwraps an error that `escher-scene` wraps, so that no `caused by` line is added.
-
-`escher-scene` starts no threads and opens no files. It depends on `escher-signature`, `escher-group`, `escher-domain`, and `escher-render`. `escher-gui` depends on these five crates, on `escher-geometry`, and on the external crates of Section 10.
+Milestone G6 adds the default arrangement of Section 6.3 to `escher-scene`, although only the GUI uses it.
 
 ## 5. Changes to the Renderer
 
@@ -231,7 +214,7 @@ The application state is one document, which holds everything that a picture dep
 | Part | Contents | Default |
 | --- | --- | --- |
 | Symmetry | The signature and its shape parameters | `*642`, with the default parameters |
-| Tiles | The basic tiles with a colouring, or the polygons of a regular construction, `010` or `100`, with an arrangement | The basic tiles with the default colouring of CLI-34. For polygons, the default arrangement of Section 6.3 |
+| Tiles | The basic tiles with a colouring, or the polygons of a regular construction, `010` or `100`, with an arrangement | The basic tiles with the default colouring of SCN-5 of `docs/design/scene.md`. For polygons, the default arrangement of Section 6.3 |
 | Slots | For each: a plain colour, an optional picture, and its placement | The default colours, no picture |
 | Look | The border width and colour, the background, and the light and shading of the ball | Border 2 thousandths of the shorter side of the picture area, in black, with the other defaults of `escher render` |
 | View | `View` and the hyperbolic model | The home view, in the Poincare disk |
@@ -267,7 +250,7 @@ GUI-10. A change of symmetry or tiles MUST NOT discard a picture or its placemen
 
 ### 6.3. Default Arrangement
 
-The polygons are available on `*pq2` with $p \ge q \ge 3$, as $\{p, q\}$ and, when $p > q$, its dual $\{q, p\}$, each only when its polygon has at most 32 sides. One picture on a polygon with $n$ sides needs the index $2n$, and the index limit of a regular construction is 64 (CLI-75). The default arrangement comes from these steps:
+The polygons are available on `*pq2` with $p \ge q \ge 3$, as $\{p, q\}$ and, when $p > q$, its dual $\{q, p\}$, each only when its polygon has at most 32 sides. One picture on a polygon with $n$ sides needs the index $2n$, and the index limit of a regular construction is 64 (Section 6.1 of `docs/design/scene.md`). The default arrangement comes from these steps:
 
 1. Search the arrangements with 1 picture, then with 2, and so on to the index limit, and stop at the first number of pictures that has any. When none has any, or a search stops at its work limit first, there is no default arrangement, and Section 7.4 applies.
 2. Among these, prefer the ones in which every neighbour is turned and none is mirrored, by the flags of `WholeFace::edges`.
@@ -457,7 +440,6 @@ The development container lacks `libXcursor`, so the application runs there on W
 
 | Layer | Oracle | What it catches |
 | --- | --- | --- |
-| `escher-scene` unit tests, and the snapshots of `escher-cli` | The snapshots as they are | A changed default, id, or message |
 | View property tests in `escher-render` | The defining property: `locate` finds the same tiling point at `to` after a drag as at `from` before it, and at the pointer after a zoom. The rebuilt placement equals $P M$ | A wrong movement, order of factors, or model map |
 | Default arrangement in `escher-scene` | The listing of `escher info` and the steps of Section 6.3 | A choice that needs more pictures or mirrors without need |
 | View comparison | The home view against the canonical bytes, and a view centred on a corner against the option `centre` | A needless product, and another meaning of the centre |
@@ -477,9 +459,8 @@ Each milestone merges on its own.
 
 | Milestone | Result | Needs |
 | --- | --- | --- |
-| G1 | `escher-scene` holds the logic that moves out of `escher-cli`, and `escher` works as before | None |
 | G2 | `escher-render` has `View`, its movements, shared texels, and the sRGB table | None |
-| G3 | `escher-gui` opens a window, takes a signature, shows the tiling with the preview of Section 8.1 without the coverage of the edited tile, and pans, zooms, turns, and switches the model. A test by hand shows whether `renderer-femtovg-wgpu` stalls when the window is hidden | G1, G2 |
+| G3 | `escher-gui` opens a window, takes a signature, shows the tiling with the preview of Section 8.1 without the coverage of the edited tile, and pans, zooms, turns, and switches the model. A test by hand shows whether `renderer-femtovg-wgpu` stalls when the window is hidden | G2 |
 | G4 | `escher-render` has picture placement, `locate`, and `tile_rows`, for basic tiles and polygons | G2 |
 | G5 | Slots, plain colours, and pictures on the basic tiles, with `rfd` and the file thread, dragging, the source panel, and carrying over between symmetries | G3, G4 |
 | G6 | Whole pictures on the polygons of a regular tiling, with the default arrangement added to `escher-scene` | G5 |
@@ -493,7 +474,7 @@ Each milestone merges on its own.
 | G14 | Mask export | G10 |
 | G15 | Panning without a limit | G8, and a source or proof for its colour rule (Section 13) |
 
-Milestones whose needs are met can run in parallel: G1 with G2, G3 with G4, and G6 with G7. The owner's order decides which of G10, G11, and G12 starts first.
+Milestones whose needs are met can run in parallel: G3 with G4, and G6 with G7. The owner's order decides which of G10, G11, and G12 starts first.
 
 ## 13. Unverified Statements
 

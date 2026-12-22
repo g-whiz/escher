@@ -9,10 +9,12 @@ use escher_group::{
     Presentation, SearchBudget, colourings, conway_presentation, count_colourings, enumerate,
 };
 use escher_render::{EdgeMeeting, WholeFace};
+use escher_scene::{
+    COLOURING_SET, Pictures, arrangement_indices, arrangements_of_index, whole_face,
+};
 use escher_signature::{Geometry, Rational, Signature};
 
 use crate::diagnostic::SignatureError;
-use crate::render::{Pictures, is_regular};
 use crate::{count_of, usize_from};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -131,7 +133,10 @@ pub(crate) fn info(text: &str, options: Options, stdout: &mut dyn Write) -> Vec<
             if let Some(marks) = options.wythoff {
                 push_arrangements(
                     &mut lines,
-                    &find_arrangements(domain, marks, options.max_colours, SearchBudget::DEFAULT),
+                    domain,
+                    marks,
+                    options.max_colours,
+                    SearchBudget::DEFAULT,
                 );
             }
             Some(presentation.map_err(|error| error.to_string()))
@@ -282,16 +287,11 @@ fn search_colourings(
     Ok(match listing {
         Listing::Count => Found::Counted(count_colourings(
             presentation,
-            crate::COLOURING_SET,
+            COLOURING_SET,
             limit,
             budget,
         )?),
-        Listing::List => Found::Listed(colourings(
-            presentation,
-            crate::COLOURING_SET,
-            limit,
-            budget,
-        )?),
+        Listing::List => Found::Listed(colourings(presentation, COLOURING_SET, limit, budget)?),
     })
 }
 
@@ -334,123 +334,83 @@ fn push_colourings(lines: &mut Lines, found: Result<Found, String>) {
     }
 }
 
-const ARRANGEMENT_INDEX_LIMIT: u32 = 84;
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-enum Arrangements {
-    Stopped,
-    Listed {
-        pictures: Pictures,
-        list: Vec<(ColouringId, Vec<EdgeMeeting>)>,
-    },
-}
-
-type Searched = (u32, Result<Arrangements, String>);
-
-fn find_arrangements(
+fn push_arrangements(
+    lines: &mut Lines,
     domain: &FundamentalDomain,
     marks: [bool; 3],
     max_pictures: IndexLimit,
     budget: SearchBudget,
-) -> Vec<Searched> {
-    let face = match crate::render::whole_face(domain, marks) {
+) {
+    let first_label = "Arrangements";
+    let face = match whole_face(domain, marks) {
         Ok(face) => face,
-        Err(error) => return vec![(1, Err(error.to_string()))],
+        Err(error) => {
+            lines.push((first_label.into(), format!("none, {}", cause_text(&error))));
+            return;
+        }
     };
-    let indices = if is_regular(&face) {
-        (1..=largest_pictures(max_pictures, face.index()))
-            .map(|pictures| face.index() * pictures)
-            .collect()
-    } else {
-        several_indices(&face, max_pictures)
-    };
-    let mut found = Vec::new();
-    for index in indices {
-        let listed = arrangements_of(&face, index, budget);
-        let complete = matches!(listed, Ok(Arrangements::Listed { .. }));
-        found.push((Pictures::new(&face, index).count(), listed));
-        if !complete {
-            break;
+    for index in arrangement_indices(&face, max_pictures) {
+        let pictures = Pictures::of_index(&face, index);
+        let label: Cow<'static, str> = match &pictures {
+            Ok(pictures) if index != face.index() => {
+                format!("Arrangements with {} pictures", pictures.count()).into()
+            }
+            _ => first_label.into(),
+        };
+        let listed = listed_arrangements(&face, index, budget)
+            .and_then(|list| Ok((list, pictures.map_err(|error| cause_text(&error))?)));
+        match listed {
+            Ok((list, pictures)) => {
+                lines.push((label, list.len().to_string()));
+                for (id, meetings) in list {
+                    lines.push((
+                        "Arrangement".into(),
+                        arrangement_text(id, &pictures, &meetings),
+                    ));
+                }
+            }
+            Err(text) => {
+                lines.push((label, format!("none, {text}")));
+                return;
+            }
         }
     }
-    found
 }
 
-fn largest_pictures(max_pictures: IndexLimit, index: u32) -> u32 {
-    max_pictures.get().min(IndexLimit::MAX.get() / index).max(1)
-}
-
-fn several_indices(face: &WholeFace, max_pictures: IndexLimit) -> Vec<u32> {
-    let least = face.index();
-    core::iter::once(least)
-        .chain(
-            (2..=ARRANGEMENT_INDEX_LIMIT / least)
-                .map(|multiple| multiple * least)
-                .take_while(|&index| Pictures::new(face, index).count() <= max_pictures.get()),
-        )
-        .collect()
-}
-
-fn arrangements_of(
+fn listed_arrangements(
     face: &WholeFace,
     index: u32,
     budget: SearchBudget,
-) -> Result<Arrangements, String> {
-    let found =
-        crate::render::arrangements(face, index, budget).map_err(|error| error.to_string())?;
+) -> Result<Vec<(ColouringId, Vec<EdgeMeeting>)>, String> {
+    let found = arrangements_of_index(face, index, budget).map_err(|error| cause_text(&error))?;
     if !found.is_complete() {
-        return Ok(Arrangements::Stopped);
+        return Err("the search stopped at a limit".to_owned());
     }
-    let list = found
+    found
         .list()
         .iter()
         .map(|arrangement| {
             let edges = face.edges(arrangement).map_err(|error| error.to_string())?;
             Ok((arrangement.id(), edges))
         })
-        .collect::<Result<_, String>>()?;
-    Ok(Arrangements::Listed {
-        pictures: Pictures::new(face, index),
-        list,
-    })
+        .collect()
 }
 
-fn push_arrangements(lines: &mut Lines, found: &[Searched]) {
-    for (position, (pictures, found)) in found.iter().enumerate() {
-        let label: Cow<'static, str> = if position == 0 {
-            "Arrangements".into()
-        } else {
-            format!("Arrangements with {pictures} pictures").into()
-        };
-        match found {
-            Err(text) => lines.push((label, format!("none, {text}"))),
-            Ok(Arrangements::Stopped) => {
-                lines.push((label, "none, the search stopped at a limit".to_owned()));
-            }
-            Ok(Arrangements::Listed { pictures, list }) => {
-                lines.push((label, list.len().to_string()));
-                for (id, meetings) in list {
-                    lines.push((
-                        "Arrangement".into(),
-                        arrangement_text(*id, pictures, meetings),
-                    ));
-                }
-            }
-        }
-    }
+fn cause_text(error: &escher_scene::Error) -> String {
+    core::error::Error::source(error).map_or_else(|| error.kind().to_string(), ToString::to_string)
 }
 
 fn arrangement_text(id: ColouringId, pictures: &Pictures, meetings: &[EdgeMeeting]) -> String {
     let single = pictures.count() == 1;
     let mut firsts = Vec::new();
     let mut edges = Vec::new();
-    for (name, sides) in pictures.names().into_iter().zip(pictures.sides()) {
+    for picture in pictures.list() {
         firsts.push(edges.len());
-        edges.extend((0..sides).map(|edge| {
+        edges.extend((0..picture.sides()).map(|edge| {
             if single {
                 edge.to_string()
             } else {
-                format!("{name}{edge}")
+                format!("{}{edge}", picture.name())
             }
         }));
     }
@@ -492,20 +452,20 @@ fn arrangement_text(id: ColouringId, pictures: &Pictures, meetings: &[EdgeMeetin
 }
 
 fn kinds_text(pictures: &Pictures) -> String {
-    if !pictures.is_several() {
+    if !pictures.has_several_face_types() {
         return String::new();
     }
     let kinds: Vec<String> = pictures
-        .kinds()
-        .iter()
-        .map(|kind| {
-            let first = pictures.name(kind.corner, 0);
-            let range = if kind.count == 1 {
-                first
+        .list()
+        .chunk_by(|first, second| first.corner() == second.corner())
+        .filter_map(|kind| Some((kind.first()?, kind.last()?)))
+        .map(|(first, last)| {
+            let sides = first.sides();
+            if first == last {
+                format!("{} of {sides} sides", first.name())
             } else {
-                format!("{first} to {}", pictures.name(kind.corner, kind.count - 1))
-            };
-            format!("{range} of {} sides", kind.sides)
+                format!("{} to {} of {sides} sides", first.name(), last.name())
+            }
         })
         .collect();
     format!("{}, ", kinds.join(", "))
@@ -917,17 +877,15 @@ mod tests {
 
     use escher_domain::{FundamentalDomain, PairingKind};
     use escher_group::{ColouringId, CosetLimit, IndexLimit, SearchBudget, conway_presentation};
+    use escher_scene::{Pictures, resolve_arrangement, whole_face};
     use escher_signature::Signature;
-
-    use crate::render::Pictures;
 
     use super::{
         Alias, CONWAY, CheckRow, Fault, Listing, Outcome, SIDE, Verdict, alias_of,
-        arrangement_text, check_text, count_label, enumerate_order, failed_checks,
-        find_arrangements, index_list, joined, kind_name, largest_pictures, listed_text,
-        order_mismatch, order_text, push_arrangements, push_colourings, push_order,
-        push_verification, reported, search_colourings, several_indices, signature_lines,
-        size_text, summary_text, write_text,
+        arrangement_text, check_text, count_label, enumerate_order, failed_checks, index_list,
+        joined, kind_name, listed_text, order_mismatch, order_text, push_arrangements,
+        push_colourings, push_order, push_verification, reported, search_colourings,
+        signature_lines, size_text, summary_text, write_text,
     };
     use crate::Status;
     use crate::diagnostic::report;
@@ -1380,10 +1338,7 @@ mod tests {
         let limit = IndexLimit::new(max_pictures).expect("the limit is valid");
         let budget = SearchBudget::new(steps).expect("the budget is valid");
         let mut lines = Vec::new();
-        push_arrangements(
-            &mut lines,
-            &find_arrangements(&domain, marks, limit, budget),
-        );
+        push_arrangements(&mut lines, &domain, marks, limit, budget);
         joined(&lines)
     }
 
@@ -1423,44 +1378,16 @@ mod tests {
         assert!(!two.contains("Arrangements with 3 pictures"), "{two}");
     }
 
-    #[test]
-    fn the_largest_number_of_pictures_is_the_colour_limit_or_what_the_index_limit_allows() {
-        let limit = |value| IndexLimit::new(value).expect("the limit is valid");
-        for (colours, index, largest) in [
-            (12, 6, 10),
-            (12, 8, 8),
-            (12, 10, 6),
-            (12, 12, 5),
-            (12, 14, 4),
-            (12, 16, 4),
-            (12, 18, 3),
-            (12, 32, 2),
-            (12, 34, 1),
-            (12, 64, 1),
-            (3, 6, 3),
-            (1, 6, 1),
-            (64, 6, 10),
-        ] {
-            assert_eq!(
-                largest_pictures(limit(colours), index),
-                largest,
-                "{colours} {index}"
-            );
-        }
-    }
-
     fn listed_arrangement(signature: &str, marks: [bool; 3], id: &str) -> String {
         let signature: Signature = signature.parse().expect("the signature is valid");
         let domain = FundamentalDomain::build(&signature).expect("the signature has a domain");
-        let face = crate::render::whole_face(&domain, marks).expect("the face exists");
+        let face = whole_face(&domain, marks).expect("the face exists");
         let id = ColouringId::parse_arrangement(id).expect("the id is valid");
-        let index = crate::render::search_index(&face, id);
-        let found = crate::render::arrangements(&face, index, SearchBudget::DEFAULT)
-            .expect("the search runs");
-        assert!(found.is_complete(), "{id}");
-        let arrangement = found.find(id).expect("the arrangement exists");
-        let edges = face.edges(arrangement).expect("the arrangement has edges");
-        arrangement_text(id, &Pictures::new(&face, index), &edges)
+        let arrangement =
+            resolve_arrangement(&face, id, SearchBudget::DEFAULT).expect("the arrangement exists");
+        let edges = face.edges(&arrangement).expect("the arrangement has edges");
+        let pictures = Pictures::of_index(&face, id.colours()).expect("the index is valid");
+        arrangement_text(id, &pictures, &edges)
     }
 
     const SQUARES: [bool; 3] = [false, true, false];
@@ -1527,27 +1454,6 @@ mod tests {
             ),
             "{line}"
         );
-    }
-
-    #[test]
-    fn the_listing_of_several_face_types_searches_the_least_index_and_its_multiples_within_both_limits()
-     {
-        let indices = |signature: &str, max_pictures: u32| {
-            let signature: Signature = signature.parse().expect("the signature is valid");
-            let domain = FundamentalDomain::build(&signature).expect("the signature has a domain");
-            let face =
-                crate::render::whole_face(&domain, ALL_MIRRORS).expect("the whole face is built");
-            several_indices(
-                &face,
-                IndexLimit::new(max_pictures).expect("the limit is valid"),
-            )
-        };
-        assert_eq!(indices("*442", 12), [8, 16, 24]);
-        assert_eq!(indices("*442", 11), [8, 16]);
-        assert_eq!(indices("*442", 1), [8]);
-        assert_eq!(indices("*442", 64), [8, 16, 24, 32, 40, 48, 56, 64, 72, 80]);
-        assert_eq!(indices("*732", 64), [84]);
-        assert_eq!(indices("*752", 64), [140]);
     }
 
     #[test]

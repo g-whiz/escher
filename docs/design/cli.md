@@ -10,7 +10,7 @@
 
 This document specifies the package `escher-cli`: its public surface, the commands `info`, `render`, and `render-masks` with their options, the information text, the diagnostics, and the exit statuses.
 
-The design documents of the other crates specify the grammar of a signature, the domains and their parameters, the presentations and searches, and the rendering, each with the `Display` text of its errors. `docs/design/architecture.md` holds the decisions with the label `DEC`. The external tools with which a user paints over a mask are outside this design (`DEC-66`).
+The design documents of the other crates specify the grammar of a signature, the domains and their parameters, the presentations and searches, the rendering, and the choice of colours, colourings, and arrangements (`docs/design/scene.md`), each with its errors. `docs/design/architecture.md` holds the decisions with the label `DEC`. The external tools with which a user paints over a mask are outside this design (`DEC-66`).
 
 ## 2. Requirements Language
 
@@ -29,13 +29,10 @@ This document uses the terms of Section 2.2 of `docs/writing-documentation.md`, 
 - domain: The `FundamentalDomain` that `escher-domain` builds for a signature.
 - setting: One value of the option `--set`, a parameter name and a number joined by `=`.
 - colouring: A subgroup of finite index $k$ of the side presentation of the domain with its coset table, whose $k$ cosets give the $k$ colours of the tiles.
-- valid colouring: A colouring in which no two tiles that share a side have the same colour (`DEC-65`, GRP-42 of `docs/design/group.md`). In this document, the valid colourings are those of `ColouringSet::ValidClasses`, one for each conjugacy class of subgroups (`DEC-37`, GRP-44).
 - colour count: The number $k$ of colours of a colouring.
 - colouring id: The colour count in decimal followed by lower-case letters, such as `3a` (GRP-37 of `docs/design/group.md`).
 - colour limit: The largest colour count $N$ that `info` searches, set by `--max-colours`.
 - search limit: The step budget or the limit on the stored colourings of a search of `escher-group` (GRP-35 and GRP-36 of `docs/design/group.md`).
-- parity colouring: The valid colouring with 2 colours of the domain, `2a`, which some domains lack. A domain has at most one (`UNV-36`).
-- all-reversing domain: A domain with at least one side, every side of which has the orientation `Orientation::Reversing`.
 - coset limit: `CosetLimit::DEFAULT` of `escher-group`, written $L$.
 - order line: A line of the information text that reports the number of cosets of the trivial subgroup of a presentation (Section 5.7).
 - colour item: One of the items of `--colours` that the commas separate, a colour or an image item.
@@ -43,10 +40,8 @@ This document uses the terms of Section 2.2 of `docs/writing-documentation.md`, 
 - regular construction: A Wythoff construction whose faces are the polygons of a regular tiling, `010` or `100` on `*pq2` with $p \ge q \ge 3$ (Section 5.29 of `docs/design/render.md`).
 - construction with several face types: A Wythoff construction with two or three face types (Section 5.35 of `docs/design/render.md`).
 - arrangement: A subgroup that puts a picture on every face of a construction, turned or mirrored (Sections 5.30 and 5.35 of `docs/design/render.md`).
-- picture: One orbit of the faces of one type under an arrangement, which shows one image that the user paints. The pictures of a regular construction are named A, B, C, and so on.
-- picture name: With several face types, the position of the corner of the type, 0, 1, or 2, followed by the letter of the picture within its type, such as `1B` (Section 5.36 of `docs/design/render.md`).
+- picture: One orbit of the faces of one type under an arrangement, which shows one image that the user paints. SCN-8 of `docs/design/scene.md` states its name.
 - arrangement id: The name of an arrangement, in the form of a colouring id, such as `12a`, whose number is the index of the arrangement.
-- least index: The least index $L$ of an arrangement of a construction with several face types, the least common multiple of the $2 n_k$ over the orders $n_k$ of the corners with a face, which `WholeFace::index` gives.
 - diagnostic: The text that `escher` writes to standard error when it fails (Section 6).
 - signature error: An error of `escher-signature`, including a bad orbifold.
 - usage error: An error that `clap` reports for the command line itself.
@@ -109,9 +104,9 @@ CLI-3. `main.rs` MUST hold only the call of `run` with the locked standard strea
 
 | Module | Contents |
 | --- | --- |
-| `args` | The `clap` types and the value parsers other than that of colours |
+| `args` | The `clap` types and the value parsers. The type of a colouring and the parser of colours are in `escher-scene` |
 | `info` | The information text |
-| `render` | The steps of Section 4.5, the parser of colours, the image items, the default colours, the statistics lines, and the resolution of a colouring and of an arrangement, which `info` and `masks` share |
+| `render` | The steps of Section 4.5, the colour items, the statistics lines, and the steps that `masks` shares, such as building the domain, choosing the colouring, and reporting an error of `escher-scene` |
 | `masks` | The steps of Section 4.8 and the names of the mask files |
 | `diagnostic` | The diagnostics |
 
@@ -191,10 +186,7 @@ Several Euclidean signatures share a picture, because their tiles and borders co
    3. Without `--arrangement`, read one colour for each face type (CLI-63).
    4. With `--arrangement`, build `WholeFace::new`, refuse an id from 65 to 84 on a regular construction (CLI-75), and read one colour item for each picture of the id (CLI-67).
 5. Check the render options: build them with a placeholder fill of one colour, build a renderer from the domain and these options, and drop both. `escher-render` checks every value for every geometry, and the renderer checks the position of `--centre` (CLI-72).
-6. Build the fill, and build the render options again with it:
-   - `Fill::One` or `Fill::Parity` where CLI-48 states them.
-   - Otherwise the coset fill of the colouring that CLI-43 or CLI-61 resolves, with `Paint::Solid` for a colour and `Paint::Image` for an image item.
-   - With `--wythoff`, the Wythoff fill, or with `--arrangement` the whole-face fill of the arrangement that CLI-66 or CLI-75 resolves.
+6. Build the fill with `escher-scene`, with `Paint::Solid` for a colour and `Paint::Image` for an image item, and build the render options again with it. The fill is that of the colouring (CLI-43), with `--wythoff` the Wythoff fill, or with `--arrangement` the whole-face fill of the arrangement (CLI-66).
 7. Build a thread pool with the number of threads of `--threads`.
 8. Build the renderer, render the image on the thread pool in bands of one row, and merge the statistics of the bands.
 9. Encode the image as PNG.
@@ -203,13 +195,11 @@ Several Euclidean signatures share a picture, because their tiles and borders co
 
 `--arrangement` without `--wythoff` is refused at the start of step 4 (CLI-65).
 
-Steps 4 and 5 come before the search of step 6, because an input error is certain, while a search can take seconds and can stop at a limit that says nothing about the input. The one exception is the default colouring of a domain that is not all-reversing, whose number of colours is known only after the search of CLI-34.
+Steps 4 and 5 come before the search of step 6 for the reason of SCN-4 of `docs/design/scene.md`. The one exception is the search for the default colouring at step 4 (CLI-34).
 
 CLI-35. When the colouring is `parity` and the domain has no valid colouring with 2 colours, `render` MUST stop at step 6 with the diagnostic of Section 6.8 and write no file, because an image in one colour would hide that the requested colouring was not drawn (`DEC-32`).
 
-To resolve a colouring id with the colour count $k$, step 6 calls `colourings_of_index` of `escher-group` on `side_presentation()` of the domain with `ColouringSet::ValidClasses`, $k$ as its `IndexLimit`, and `SearchBudget::DEFAULT`, and then `find` with the id (`DEC-44`). A private function takes the budget as a parameter, so a unit test can reach the stop at a limit with a small one. When `find` returns none, the diagnostic says that the colouring does not exist if `is_complete()` is true, and that the search stopped at a limit otherwise.
-
-CLI-43. `render` MUST resolve a colouring id other than `1a`, and `parity` on a domain that is not all-reversing, through the side presentation of the domain that it renders and `colourings_of_index` of its colour count with `ColouringSet::ValidClasses`. It MUST run no search of another colour count, MUST stop at step 6 with a diagnostic and write no file when the colouring does not exist or the search reaches a search limit, and MUST NOT claim that an id does not exist when the search stopped at a limit. A search of other colour counts costs time and can reach a limit first, only a finished search shows that an id does not exist, and `info` lists the ids of that set (`DEC-37`, `DEC-71`).
+CLI-43. `render` MUST take the fill of a colouring from `ChosenColouring::fill` of `escher-scene`, for the domain that it renders and with `SearchBudget::DEFAULT` (`DEC-44`), and MUST run no other search for it, because the ids that `info` lists are those that this function resolves (SCN-3 and SCN-6 of `docs/design/scene.md`). When the colouring does not exist or the search reaches a search limit, it MUST stop at step 6 with the diagnostic of Section 6.8 for that case and write no file, for the reason of SCN-6.
 
 CLI-21. `render` MUST NOT create, truncate, or otherwise change the output file before rendering and encoding have succeeded, because a failed `render` then leaves an existing file as it was and creates no empty file.
 
@@ -285,38 +275,23 @@ CLI-72. `render` MUST pass the value of `--centre` unchanged to `escher-render`,
 
 CLI-73. `render-masks` and `info` MUST NOT accept `--centre`, because the face masks do not follow it (`DEC-132`), a polygon mask has no view, and `info` draws nothing.
 
-**Colours.** A colour is `#` followed by exactly three or exactly six hexadecimal digits in either case. In `#rrggbb`, each pair is one 8-bit sRGB channel. In `#rgb`, each digit stands for the channel whose two digits both equal it, so `#e9c` is `#ee99cc`. Every colour is opaque (`DEC-7`).
+**Colours.** A colour has the form `#rgb` or `#rrggbb`, which `parse_colour` of `escher-scene` reads (SCN-1 of `docs/design/scene.md`).
 
 Step 4 splits the value of `--colours` at each comma. It first compares the number of items with the number needed, then reads each item in order, and then opens and decodes the file of each image item in order. An item that starts with `image:` is an image item, and every other item is read as a colour, so an empty item is not a colour. The path after `image:` is not empty and cannot hold a comma.
 
 CLI-60. `render` MUST open the file of each image item at the path as given, relative to the working directory, with no expansion of `~`, a variable, or a pattern. It MUST decode the file only through `Image::decode_png`, MUST stop at step 4 with the diagnostic of Section 6.8 and write no file when it cannot open or decode it, and MUST name the image only by the position of its item. An expansion would read a file that the user did not name, a second check could differ from the limits of `escher-render`, which are the only ones (`DEC-92`), and the path is untrusted text (CLI-26).
 
-CLI-61. When an item of `--colours` is an image item, `render` MUST draw the colouring with the coset fill, because `Fill::One` and `Fill::Parity` take no image (`DEC-91`). It MUST resolve `one` and `1a` as the one colouring of `colourings_of_index` with `ColouringSet::All` and the colour count 1, and `parity` as `2a` through the search of CLI-34, also on an all-reversing domain. With solid paints only, the coset fill of `1a` MUST give the bytes of `one`, and that of `2a` the bytes of `parity`, so that an image item changes no tile of another colour.
+CLI-61. When an item of `--colours` is an image item, `render` MUST draw `one`, `1a`, and `parity` with the coset fill, also on an all-reversing domain, which `ChosenColouring::fill` gives for a paint that is not solid (SCN-7 of `docs/design/scene.md`), because `Fill::One` and `Fill::Parity` take no image (`DEC-91`).
 
 **The colouring.**
 
 CLI-42. `render` MUST accept as the value of `--colouring` exactly `one`, `parity`, and the text that the `FromStr` implementation of `ColouringId` accepts, MUST read an id through that implementation only, and MUST give a usage error for every other value, because a second reading of the grammar could differ from that of `escher-group`. An id that parses but names no colouring of the domain is a render error, because whether it exists depends on the signature.
 
-CLI-48. Without an image item, `render` MUST draw `one` and `1a` with `Fill::One` on every domain, `parity` on an all-reversing domain with `Fill::Parity`, and `parity` on any other domain with the coset fill of `2a`. With the same colours, `--colouring 2a` MUST give the bytes of `--colouring parity` on every domain, because a user who copies an id from `info` expects the picture of its alias. That `Fill::Parity` colours by the cosets of the orientation-preserving subgroup is `UNV-18`, and that `2a` is the only valid colouring with 2 colours is `UNV-36`.
+CLI-48. With the same colours, `render --colouring 2a` MUST give the bytes of `--colouring parity` on every domain, and `--colouring 1a` those of `--colouring one`, because a user who copies an id from `info` expects the picture of its alias. SCN-7 of `docs/design/scene.md` states which fill draws each of them.
 
-`1a` is valid only for the domain of `1`, and the owner keeps it available on every domain as an exception (`DEC-65`).
+CLI-34. Without `--colouring`, `render` and `render-masks` MUST use the default colouring of SCN-5 of `docs/design/scene.md`, which they choose at step 4 with `SearchBudget::DEFAULT`. When its search stops at a limit, they MUST stop at step 4 with the diagnostic of a search that stopped at a limit, naming `parity`, and write no file, for the reason of SCN-5.
 
-CLI-34. Without `--colouring`, `render` MUST use `parity` on an all-reversing domain, with no search. On any other domain, it MUST call `colourings_of_index` with `ColouringSet::ValidClasses`, the colour count 2, and `SearchBudget::DEFAULT` at step 4, and MUST use `parity` when the list holds a colouring and `one` when the search is complete and the list is empty (`DEC-72`). When the search is not complete, it MUST stop with the diagnostic of a search that stopped at a limit, naming `parity`, and write no file, because an image in one colour would claim that the domain has no such colouring.
-
-The default colours are these 12 (`DEC-29`, `DEC-39`):
-
-| Entry | Colour | Entry | Colour |
-| --- | --- | --- | --- |
-| 1 | `#e9c46a` | 7 | `#774296` |
-| 2 | `#2a9d8f` | 8 | `#c29810` |
-| 3 | `#913671` | 9 | `#077da0` |
-| 4 | `#91ab3b` | 10 | `#fe9cb5` |
-| 5 | `#3b70c2` | 11 | `#519a47` |
-| 6 | `#ffa289` | 12 | `#4f51aa` |
-
-Entries 1 and 2 are those of `DEC-7`. Entries 3 to 12 are proposed within `DEC-39` and are not checked for colour-vision deficiency.
-
-CLI-44. Without `--colours`, `render` MUST take the first $k$ entries of this table for a colouring with $k$ colours. For more than 12 colours it MUST stop at step 4 with the diagnostic of Section 6.8 that asks for $k$ colours with `--colours`, and write no file, because a table that cycles would give two cosets colours that a viewer cannot tell apart.
+CLI-44. Without `--colours`, `render` MUST take the default colours of SCN-2 of `docs/design/scene.md`, as many as the colouring has. For more colours than the table holds, it MUST stop at step 4 with the diagnostic of Section 6.8 that asks for the colours with `--colours`, and write no file, because the user can correct this only through that option.
 
 **Wythoff constructions.** `--wythoff` draws the faces of a Wythoff construction on a reflection triangle (Sections 5.24 to 5.27 of `docs/design/render.md`), and `escher-render` refuses any other domain. A digit `1` turns on the mirror opposite its corner (`DEC-99`). The faces are centred at the corners: a corner whose two mirrors are both off has no face, one with one mirror on has a face with as many sides as its order, except a corner of order 2, which has none, and one with both mirrors on has a face with twice as many sides. Each corner with a face is one face type.
 
@@ -330,28 +305,15 @@ CLI-63. With `--wythoff` and without `--arrangement`, `render` MUST draw the Wyt
 
 **Arrangements.** `--arrangement` puts a picture on every face of a construction, turned or mirrored. `WholeFace::new` refuses a construction with one face type that is not a regular tiling, such as `010` on `*522` (`DEC-120`). The owner decided the flow (`DEC-111`, `DEC-124`): `info --wythoff` lists the arrangements by id, `render-masks` writes one face mask for each picture, the user paints over each, and `render` puts them on the faces. Several pictures, more than three of them, mirrored neighbours, and one arrangement for every kind of polygon are the owner's decisions too (`DEC-112`, `DEC-129`, `DEC-137`). The commands, the options, the ids, and the names are proposals (`DEC-115`, `DEC-119`, `DEC-125` to `DEC-128`, `DEC-139` to `DEC-145`).
 
-The number of an arrangement id is the index of the arrangement, so it tells how many pictures the id needs:
-
-| Construction | Index | Pictures | Index limit |
-| --- | --- | --- | --- |
-| Regular, with faces of $n$ sides | $2nm$ | $m \ge 1$ | 64, the limit of `IndexLimit` (`DEC-139`) |
-| Several face types, with corners of order $n_k$ | $t$, a multiple of the least index $L$ | $t / (2 n_k)$ for each type | 84, the arrangement index limit (GRP-47 of `docs/design/group.md`) |
-
-So a face of a regular construction with $n$ sides has arrangements with at most $\lfloor 32/n \rfloor$ pictures, such as 10 for triangles, 5 for hexagons, 4 for heptagons, 1 for faces of 17 to 32 sides, and none above 32 sides. A construction with several face types has at most 63 pictures, and one with a least index above 84, such as `*752` with `111`, has none.
-
-A colouring id and an arrangement id can have the same text, and the two options never read each other's ids.
+The number of an arrangement id tells how many pictures the id needs (Section 6.1 of `docs/design/scene.md`). A colouring id and an arrangement id can have the same text, and the two options never read each other's ids.
 
 CLI-65. `render` and `render-masks` MUST accept as the value of `--arrangement` exactly the text that `ColouringId::parse_arrangement` accepts, whose number is at most 84 for every construction (GRP-48 of `docs/design/group.md`), and MUST give a usage error for every other value, because a second grammar could accept an id that `escher-group` cannot rank. They MUST stop at step 4 with a diagnostic and write no file when `--arrangement` is given without `--wythoff`, because an arrangement belongs to the faces of a construction.
 
-CLI-66. `render` and `render-masks` MUST resolve an arrangement id of a regular construction through one call of `free_classes_of_index` with the presentation and the stabilizer words of the `WholeFace` of the domain that they draw and `SearchBudget::DEFAULT`. The index is the number of the id when it is a multiple of $2n$, and $2n$ otherwise, checked with `IndexLimit::new`. They MUST run no other search, because the ids that `info --wythoff` lists come from the same call. They MUST stop at step 6 with a diagnostic and write no file when the tiling has no arrangement with that number of pictures, the id names none, the index is above the index limit, or the search stops at a limit, and MUST NOT claim that an arrangement does not exist when the search stopped at a limit, because a stopped search shows nothing (GRP-35 of `docs/design/group.md`).
+CLI-66. `render` and `render-masks` MUST resolve an arrangement id through `escher-scene`, for the whole face of the domain that they draw and with `SearchBudget::DEFAULT`, and MUST run no other search, because the ids that `info --wythoff` lists are those that it resolves (SCN-10 of `docs/design/scene.md`). When the arrangement does not exist, the index is above the index limit, or the search stops at a limit, they MUST stop at step 6 with the diagnostic of Section 6.8 for that case and write no file, for the reason of SCN-6.
 
-An id whose number is not a multiple of $2n$ names no arrangement (`UNV-51`) and is read as an id with one picture. The search at $2n$ still runs for it, so that the diagnostic can give the number of arrangements.
+CLI-67. With `--arrangement`, `render` MUST draw the whole-face fill, and MUST take exactly one item of `--colours` for each picture of the id, each a colour or an image item, which it reads as CLI-60 states. It MUST give the item in position $k$ to picture $k$ in the order of SCN-8 of `docs/design/scene.md`, because the names of the mask files follow the same order (CLI-71, CLI-76). Without `--colours`, it MUST take the first default colours, one for each picture, under CLI-44.
 
-CLI-67. With `--arrangement`, `render` MUST draw the whole-face fill, and MUST take exactly one item of `--colours` for each picture of the id, each a colour or an image item, which it reads as CLI-60 states. It MUST give the item in position $k$ to picture $k$, counted from A, or with several face types in the order of the picture names, by corner and then by letter, because the names of the mask files follow the same order (CLI-71, CLI-76). Without `--colours`, it MUST take the first default colours, one for each picture, under CLI-44.
-
-CLI-75. With `--arrangement` on a construction with several face types, `render` and `render-masks` MUST resolve the id as CLI-66 states, but at the index of the id when it is a multiple of the least index $L$ and at $L$ otherwise, under the arrangement index limit, which `escher-group` checks. For an id whose number is not a multiple of $L$, `render` MUST count the pictures of the index $L$, so that the diagnostics of steps 4 and 6 name the same number.
-
-On a regular construction, they MUST refuse an id whose number is from 65 to 84 at step 4, directly after `WholeFace::new` and before any item of `--colours` is read, with the error of `IndexLimit::new` for that number, because such an id names no arrangement of a regular construction, and would otherwise count more pictures than the 12 default colours cover.
+CLI-75. On a regular construction, `render` and `render-masks` MUST refuse an id whose number is from 65 to 84 at step 4, directly after they build the whole face and before any item of `--colours` is read, with the error that `picture_count` of `escher-scene` gives, because such an id names no arrangement of a regular construction, and would otherwise count more pictures than the default colours cover.
 
 `--arrangement` combines with every other option of `render` as `--wythoff` does. A reflection triangle has no shape parameter, so every setting is refused.
 
@@ -389,7 +351,7 @@ Without `--wythoff`, the command runs these steps in this order, and stops at th
 3. Build the domain with the settings, as step 3 of `render` does (CLI-29).
 4. Refuse `--arrangement` (CLI-65), and then choose the colouring, as step 4 of `render` does.
 5. Check the size by building render options with a placeholder fill.
-6. Resolve the colouring as `render` does with an image item (CLI-43, CLI-61).
+6. Resolve the colouring with `ChosenColouring::resolve` of `escher-scene` and `SearchBudget::DEFAULT`, which gives the colouring that `render` draws with an image item (CLI-61).
 7. Build the masks with `Masks::new`, which refuses a domain without a mask polygon (RND-63 of `docs/design/render.md`).
 8. For each colour in turn, on the calling thread: render its mask with `Masks::render`, encode it, and write it with `std::fs::write`.
 
@@ -397,7 +359,7 @@ With `--wythoff`, the steps run in the order 1, 3, 4, 2, 5, 6, 7, 8, because the
 
 - Step 4 refuses `--colouring`, then a missing `--arrangement`, then builds the construction and the whole face, and refuses an id from 65 to 84 on a regular construction (CLI-75).
 - Step 2 finds the file names of CLI-71 or CLI-76, and none for an id with one picture (CLI-69).
-- Step 6 resolves the arrangement (CLI-66, CLI-75).
+- Step 6 resolves the arrangement (CLI-66).
 - Steps 7 and 8 render the face mask of each picture in turn with `WholeFace::render_mask`, encode it, and write it.
 
 A successful `render-masks` writes nothing to standard output or standard error.
@@ -585,14 +547,9 @@ CLI-57. `info` MUST print row 35 exactly for these signatures, with or without a
 
 ### 5.10. Arrangement Lines
 
-With `--wythoff`, when a domain is built, `info` builds the construction with `Wythoff::new` and the whole face with `WholeFace::new`, and lists the arrangements index by index. Each index has one call of `free_classes_of_index` with `SearchBudget::DEFAULT`, through the private function of CLI-66, and one count line, also when the count is 0. A construction with one face type that is not a regular tiling is refused.
+With `--wythoff`, when a domain is built, `info` builds the whole face with `whole_face` of `escher-scene`, and lists the arrangements at the indices that `arrangement_indices` gives, with the colour limit as the largest number of pictures (SCN-9 of `docs/design/scene.md`). Each index has one call of `arrangements_of_index` with `SearchBudget::DEFAULT`, and one count line, also when the count is 0. When the least index is above the index limit, the line shows the error of this search and not that of `Pictures::of_index`. A construction with one face type that is not a regular tiling is refused.
 
-| Construction | Indices searched | Total of pictures |
-| --- | --- | --- |
-| Regular | $2nm$ for $m$ from 1 to the largest $m$ that is at most the colour limit with $2nm \le 64$. $m = 1$ is always tried, and gives the error of the index limit when $2n > 64$ | $m$ |
-| Several face types | The least index $L$, whatever the colour limit, then each further multiple $t \le 84$ of $L$ whose total of pictures is at most the colour limit (`DEC-143`) | $m_t = \sum_k t / (2 n_k)$ over the face types |
-
-The colour limit bounds the number of pictures and not the index, because a picture is what the user paints (`DEC-126`). `info` holds the bound 84 in a private constant, because `escher-group` does not make its limit public.
+The colour limit bounds the number of pictures and not the index, because a picture is what the user paints (`DEC-126`).
 
 The first index has row 36, and each further index a row 38. Both choose their value in this order:
 
@@ -622,9 +579,9 @@ Arrangement: 8b, 4 pictures, 0A of 8 sides, 1A of 8 sides, 2A to 2B of 4 sides, 
 
 CLI-68. With `--wythoff`, `info` MUST print rows 36 to 38 in the forms and the order of this section for every built domain, and MUST take every id, its order, the face types, and the edge pairing from `escher-group` and `escher-render` unchanged, because the ids are what a user passes to `--arrangement`, and a pairing computed again could differ from the one that `render` draws. For a regular construction, the lines of one picture come first and name no picture, whatever the colour limit. Every outcome of the arrangement lines MUST leave the status as it would be without them, because a construction without arrangements is still a valid input.
 
-CLI-70. With `--wythoff` on a regular construction, `info` MUST search each index of the table with its own call, MUST stop after the first call that returns an error or is not complete and print no further line, and MUST NOT add an option, a limit, or a budget of its own. A search at a larger index reaches its budget sooner (Section 7.14 of `docs/design/group.md`), so a call after a stopped one would spend its budget and claim nothing, and `--max-colours` already lets a user shorten the listing (`DEC-126`, `DEC-129`).
+CLI-70. With `--wythoff` on a regular construction, `info` MUST search each index of `arrangement_indices` with its own call, MUST stop after the first call that returns an error or is not complete and print no further line, and MUST NOT add an option, a limit, or a budget of its own. A search at a larger index reaches its budget sooner (Section 7.14 of `docs/design/group.md`), so a call after a stopped one would spend its budget and claim nothing, and `--max-colours` already lets a user shorten the listing (`DEC-126`, `DEC-129`).
 
-CLI-74. With `--wythoff` on a construction with several face types, `info` MUST search the least index and then each further index of the table, one call for each, and MUST stop as CLI-70 states, because the least index is the first that can hold an arrangement, and the total of pictures is what a user paints and passes to `--colours`. A regular construction keeps the index limit of 64 (`DEC-139`).
+CLI-74. With `--wythoff` on a construction with several face types, `info` MUST search each index of `arrangement_indices` in the same way and MUST stop as CLI-70 states, because the reasons of CLI-70 hold there too.
 
 ## 6. Diagnostics
 
@@ -697,6 +654,8 @@ An error of a library, of the thread pool, or of an option that a library reject
 - An index is above the index limit or the arrangement index limit.
 - With an image item, the domain has no mask polygon.
 
+CLI-79. A diagnostic or a line of `info` that reports an error of `escher-scene` with a source, whatever its kind, MUST show that source and not the error of `escher-scene`, because the text of `escher-scene` names an internal step that tells the user nothing more. For an error without a source, such as for a colouring or an arrangement that does not exist or whose search stopped, it takes the `Display` text of the `ErrorKind`. For a colour that `parse_colour` refuses and for too few default colours, it has a text of its own that names the option.
+
 The cause of a thread pool error is `cannot start the thread pool`, with the text of `rayon` as a further cause.
 
 Every other failure gives a diagnostic of this table. Each starts with `error: cannot render <signature>: `, except the last, and the table shows an example of the text after it. The words agree with the number, as in `1 colour` and `1 was given`:
@@ -718,8 +677,8 @@ Every other failure gives a diagnostic of this table. Each starts with `error: c
 | `Image::decode_png` returns an error (CLI-60) | 4 | `the image of colour 2 of --colours cannot be used`, with the error of `escher-render` as its cause, and as a further cause the error of `png`, if any, with the replacement of CLI-9 and no source of its own |
 | `--wythoff` and `--colouring` are both given (CLI-62) | 4 | `--wythoff cannot be combined with --colouring` |
 | `--arrangement` without `--wythoff` (CLI-65) | 4 | `--arrangement needs --wythoff` |
-| The complete search finds no arrangement (CLI-66, CLI-75) | 6 | `the tiling has no arrangement that puts one picture on every polygon` for one picture, and `the tiling has no arrangement with 2 pictures` for more |
-| The arrangement id names none (CLI-66, CLI-75) | 6 | `the arrangement 12h does not exist, because the tiling has 7 arrangements with 1 picture`, with the number of arrangements and the total of pictures of the index searched (`DEC-128`) |
+| The complete search finds no arrangement (CLI-66) | 6 | `the tiling has no arrangement that puts one picture on every polygon` for one picture, and `the tiling has no arrangement with 2 pictures` for more |
+| The arrangement id names none (CLI-66) | 6 | `the arrangement 12h does not exist, because the tiling has 7 arrangements with 1 picture`, with the number of arrangements and the total of pictures of the index searched (`DEC-128`) |
 | The search for an arrangement stops at a limit (CLI-66) | 6 | `the search for the arrangement 12a stopped at a limit before it found it` |
 | The output file cannot be written | 10 | `error: cannot write the output file`, with the `std::io::Error` as its cause |
 
@@ -781,7 +740,7 @@ The integration tests live in one binary, `crates/escher-cli/tests/cli/`, with i
 | Plain tests of the streams and files | The assertions of the requirements | A wrong status, an output file that depends on the number of threads or that a failure changes, a wrong default or alias, a wrong name of a mask file, and an input error that waits for a search |
 | Plain tests against the libraries | The images, masks, and arrangements that `escher-render` and `escher-group` give for the same input | A value that the command line passes on wrongly, from the arrangement lines through the masks to the image items |
 | Plain tests against sources | The counts of the Euclidean catalogue and the criterion of [YUNCKEN2003] (Sections 5.9.2 and 5.9.5 of `docs/research/colourings.md`) | A wrong search of the arrangements, or a wrong reading of the source |
-| Unit tests | Values written by hand | A wrong parser or formatter, and the paths that no known input reaches, such as a failed check, a different index, and, through a small budget, a search that stops at a limit |
+| Unit tests | Values written by hand | A wrong parser or formatter, and the paths that no known input reaches, such as a failed check, a different index, and, through a small budget, a listing of `info` whose search stops at a limit. The tests of `escher-scene` do the same for the searches of `render` and `render-masks` |
 | Property test | Section 8.3.2 | Section 8.3.5 |
 | Smoke test | The exit status of the process | A binary that does not call `run` or does not convert its status |
 
@@ -976,7 +935,7 @@ None of these blocks the implementation. A missing number is a point that is set
 27. The default colours 3 to 12 are not checked for colour-vision deficiency, and more than 12 colours need `--colours` (CLI-44). The alternative is other or more entries after such a check.
 28. No option sets the step budget of the colouring search. The alternative adds an input whose cost is not bounded.
 29. A search that stops at a limit leaves the status of `info` unchanged (CLI-47), while `render` gives `Failure`. The alternative for `info` is a status of its own.
-30. `parity` keeps `Fill::Parity` on an all-reversing domain, so its default colouring runs no search (CLI-48). The alternative draws it through `2a` on every domain.
+30. `parity` keeps `Fill::Parity` on an all-reversing domain, so its default colouring runs no search (SCN-7 of `docs/design/scene.md`). The alternative draws it through `2a` on every domain.
 31. A higher colour limit can complete fewer colour counts than a lower one, because the runs by index share one budget (GRP-35 of `docs/design/group.md`).
 32. The default colour limit is 12 also on the reflection polygons and their doubles, whose search is slow. The alternative is a default that falls with the number of generators.
 33. The colouring ids of the doubles of the reflection polygons (`DEC-50`) hold only until the roadmap item `M15` renumbers the sides of their domains, and no line marks them as provisional. The alternative marks them or refuses such an id.

@@ -12,7 +12,7 @@ This document fixes, once, what the crate design documents share: the crate boun
 
 These documents own the rest:
 
-- `docs/design/signature.md`, `geometry.md`, `group.md`, `domain.md`, `render.md`, and `cli.md` specify one crate each (`DEC-1`).
+- `docs/design/signature.md`, `geometry.md`, `group.md`, `domain.md`, `render.md`, `scene.md`, and `cli.md` specify one crate each (`DEC-1`).
 - `docs/design/poc-plan.md` defines the milestone labels `M<n>` and the unverified statements `UNV-n`, and `docs/design/roadmap.md` the later phases.
 - `docs/design/tooling.md` specifies the recipes, the continuous integration (CI) workflow, and the dependency policy.
 - The subject-matter references under `docs/research/` state the mathematics.
@@ -54,7 +54,7 @@ This document adds these terms to those of Section 2.2 of `docs/writing-document
 
 ### 3.1. Crate Table
 
-The workspace has seven members under `crates/`. Every member inherits the workspace package fields and lints, sets `publish = false` (`DEC-22`), and declares no Cargo feature.
+The workspace has eight members under `crates/`. Every member inherits the workspace package fields and lints, sets `publish = false` (`DEC-22`), and declares no Cargo feature.
 
 | Crate | Responsibility | Internal dependencies | External dependencies |
 | --- | --- | --- | --- |
@@ -63,7 +63,8 @@ The workspace has seven members under `crates/`. Every member inherits the works
 | `escher-group` | Presentations, coset enumeration, low-index search, and colourings | `escher-signature` | `thiserror` |
 | `escher-domain` | Build the fundamental domain of a signature with its shape parameters | `escher-signature`, `escher-geometry`, `escher-group` | `glam` and `thiserror` |
 | `escher-render` | Turn a domain, a fill, and a view into pixels and a PNG file, and draw the masks of a colouring or an arrangement | `escher-geometry`, `escher-domain`, `escher-signature`, `escher-group` | `glam`, `png`, and `thiserror` (`DEC-39`) |
-| `escher-cli` | The binary `escher`, with the commands `info`, `render`, and `render-masks` | `escher-signature`, `escher-domain`, `escher-render`, `escher-group` | `clap` with the derive API, `anyhow`, and `rayon` (`DEC-21`) |
+| `escher-scene` | Choose the default colours, colourings, and arrangements and build the fills, for every front end | `escher-domain`, `escher-group`, `escher-render` | None |
+| `escher-cli` | The binary `escher`, with the commands `info`, `render`, and `render-masks` | `escher-signature`, `escher-domain`, `escher-render`, `escher-group`, `escher-scene` | `clap` with the derive API, `anyhow`, and `rayon` (`DEC-21`) |
 | `escher-reference` | The shared core of the reference arithmetic and the shared signature strategies of the property tests, for tests only (Section 7.1) | None | `astro-float-num` and `proptest` |
 
 The dev-dependencies are `insta`, `proptest`, `astro-float-num`, the reference-arithmetic crate of `DEC-3`, and `escher-reference`.
@@ -208,7 +209,7 @@ The Euclidean signatures have two plain parameters, `aspect` first and `skew` se
 
 ### 5.7. Colouring Identity
 
-A colouring id is `<colour count><letter ordinal>`, such as `1a`, `2a`, and `3b`. GRP-37 of `docs/design/group.md` defines it as the rank of the standard coset table among the colourings that the command line uses, one for each conjugacy class (`DEC-43`, `DEC-71`). An id depends on the canonical signature and on the numbering of the sides of the domain, and never on parameter values, the search limit, or the budget. The numbering of the sides is therefore part of the contract of `escher-domain` (DOM-37 of `docs/design/domain.md`). Section 4.6 of `docs/design/cli.md` states the aliases `one` and `parity`.
+A colouring id is `<colour count><letter ordinal>`, such as `1a`, `2a`, and `3b`. GRP-37 of `docs/design/group.md` defines it as the rank of the standard coset table among the colourings that the command line uses, one for each conjugacy class (`DEC-43`, `DEC-71`). An id depends on the canonical signature and on the numbering of the sides of the domain, and never on parameter values, the search limit, or the budget. The numbering of the sides is therefore part of the contract of `escher-domain` (DOM-37 of `docs/design/domain.md`). Section 5.1 of `docs/design/scene.md` states the aliases `one` and `parity`.
 
 ### 5.8. Error Model
 
@@ -363,7 +364,7 @@ Labelled decisions:
 - `DEC-30`, existing output file: `escher render` replaces it without asking, with no `--overwrite` option.
 - `DEC-37`, one colouring for each subgroup: every subgroup of finite index is its own colouring with its own id, every conjugate included. The command line counts, lists, and accepts one valid colouring for each conjugacy class, because the full list is too long to be useful. GRP-44 of `docs/design/group.md` states which one.
 - `DEC-38`, the colourings in `info`: by default the number of colourings of each colour count, and with an option every colouring with its id.
-- `DEC-39`, the palette: a fixed table of 12 colours in `escher-cli`, with no colour crate. A colouring with more colours needs `--colours`.
+- `DEC-39`, the palette: a fixed table of 12 colours in `escher-scene`, with no colour crate. A colouring with more colours needs `--colours`.
 - `DEC-63`, order of the rest of the proof of concept: `M20`, `M12`, `M13`, `M21`, `M22`, `M23`, `M24`, the milestones of `DEC-114` with `M27` (`DEC-133`) after `M25`, and the completion audit `M19` last.
 - `DEC-64`, deferral: `M14` to `M18` go to the roadmap with their labels. The completed proof of concept renders the 17 Euclidean groups, every spherical signature within the limits on its orders, and the compact hyperbolic reflection triangles and reflection polygons with 4 to 8 corners, with their rotation signatures.
 - `DEC-65`, valid colourings: "A colouring is valid if and only if no adjacent polygons share a colour." Two polygons are adjacent when they share an edge. `info` and `render` use the valid colourings only, and the colouring with one colour stays available as an exception, as `one` or `1a`.

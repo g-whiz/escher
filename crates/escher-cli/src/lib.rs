@@ -251,23 +251,12 @@ fn usage(error: &clap::Error, stdout: &mut dyn Write, stderr: &mut dyn Write) ->
     }
 }
 
-const COLOURING_SET: escher_group::ColouringSet = escher_group::ColouringSet::ValidClasses;
-
 fn count_of(count: u64, noun: &str) -> String {
     if count == 1 {
         format!("1 {noun}")
     } else {
         format!("{count} {noun}s")
     }
-}
-
-#[expect(
-    clippy::expect_used,
-    reason = "a face type of an arrangement has at most 21 pictures, because the index of an arrangement is at most 84 and is the order of the stabilizer of a face, at least 4, times the number of pictures of its type, so the letter of a picture is an ASCII letter"
-)]
-fn picture_letter(picture: u32) -> char {
-    char::from_u32(u32::from('A') + picture)
-        .expect("internal error: the letter of a picture is a character")
 }
 
 #[expect(

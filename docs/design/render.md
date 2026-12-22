@@ -12,7 +12,7 @@ This document specifies the crate `escher-render`, which turns every `Fundamenta
 
 A caller that renders, such as a user interface, needs Section 3.1 for the public interface, Section 3.2 for the bands of rows, Section 4.1 for the options, and Sections 5.1, 5.8, 5.9, 5.16, and 5.34 for the view and the projections.
 
-The command line owns its options, the parsing of colours, marks, and ids, the default colours, the split into bands, and every file (the command-line design). `escher-geometry` owns the isometries, the model maps, and the wall distances, `escher-domain` the domains, and `escher-group` the search of colourings and arrangements. Section 4 of `docs/design/roadmap.md` lists what comes later, such as analytic antialiasing and a free shift or zoom of the view.
+The command line owns its options, the split into bands, and every file (the command-line design), and `escher-scene` the parsing of colours, the default colours, and the choice of a colouring or an arrangement (`docs/design/scene.md`). `escher-geometry` owns the isometries, the model maps, and the wall distances, `escher-domain` the domains, and `escher-group` the search of colourings and arrangements. Section 4 of `docs/design/roadmap.md` lists what comes later, such as analytic antialiasing and a free shift or zoom of the view.
 
 ## 2. Requirements Language
 
@@ -275,7 +275,7 @@ pub type Result<T> = core::result::Result<T, Error>;
 
 `Fill` is not `Copy`, and cloning it copies the texels of every image fill. The Wythoff and whole-face fills keep their construction in a `Box`, because it is much larger than the other variants. An image exists only as a paint of a coset fill or a whole-face fill (`DEC-91`, `DEC-68`).
 
-`Wythoff` and `WholeFace` are types apart from their fills, because the command line needs the number of face types to choose default colours, and the presentation, stabilizer words, and index to search the arrangements, before it can build a fill (`DEC-115`).
+`Wythoff` and `WholeFace` are types apart from their fills, because a caller needs the number of face types to choose default colours, and the presentation, stabilizer words, and index to search the arrangements, before it can build a fill (`DEC-115`).
 
 ### 3.2. Meaning and Invariants
 
@@ -343,7 +343,7 @@ These items stay private or belong to other crates:
 - The view. Each geometry has one canonical view, and the options carry everything that a caller can change: the viewing rotation, the hyperbolic model, and the centre corner. A change that lets the caller place the view freely, such as a shift or a zoom, makes the view public.
 - The mask polygon, the mask map, and the sampler of an image fill, because `Renderer::new` builds them from the domain (`DEC-88`).
 - The generator point, the perpendiculars, the face of a sample, the flat face polygon, and the picture point.
-- The search of colourings and arrangements, their ids, and default colours, which belong to `escher-group` and the command line.
+- The search of colourings and arrangements, their ids, and default colours, which belong to `escher-group` and `escher-scene`.
 
 `fold` is public so that the integration tests can read the side sequence.
 
@@ -379,7 +379,7 @@ The defaults are those of `DEC-7` and `DEC-16`, and the owner kept the cap of 15
 
 ### 4.2. Colours
 
-RND-5. The crate MUST take every colour as 8-bit sRGB through `Colour::from_srgb8` and MUST NOT parse colour text, because the command line owns the one parser of colour text (`DEC-29`), and a second parser would be a second definition of what a colour string means.
+RND-5. The crate MUST take every colour as 8-bit sRGB through `Colour::from_srgb8` and MUST NOT parse colour text, because `escher-scene` owns the one parser of colour text, for the reason of SCN-1 of `docs/design/scene.md`.
 
 `Fill` has no default, so the library states no default fill colour.
 
@@ -913,11 +913,11 @@ These are the parts of a regular construction:
 
 Edge $i$ of the reference face is the image under $\rho^i$ of edge 0, the edge that holds side $e$, and $r_i$ is the reflection in its wall. That the $2n$ words are the stabilizer, and that the reference face is the union of the images of the domain under them, is `UNV-44`.
 
-RND-71. `WholeFace::new` MUST build the whole face by the steps of this section, MUST refuse with `InvalidOption` at the first of steps 1, 2, and 4 that refuses, and MUST accept every regular construction of a domain that has a side presentation, because the stabilizer words, the edge words, and the flat polygon must rest on one numbering of the sides and edges, which the command line passes to the search of the arrangements (`DEC-115`).
+RND-71. `WholeFace::new` MUST build the whole face by the steps of this section, MUST refuse with `InvalidOption` at the first of steps 1, 2, and 4 that refuses, and MUST accept every regular construction of a domain that has a side presentation, because the stabilizer words, the edge words, and the flat polygon must rest on one numbering of the sides and edges, which `escher-scene` passes to the search of the arrangements (`DEC-115`).
 
 ### 5.30. Arrangements and Edge Pairing
 
-An arrangement of a regular construction has a colour count $2nm$ and $m$ pictures, one for each orbit of its subgroup $K$ on the faces (`UNV-41` to `UNV-43`). $K$ may hold reflections and glide reflections (`DEC-112`). The command line finds the arrangements with `free_classes_of_index` of `escher-group`, from `presentation()`, `stabilizer()`, and the colour count (GRP-45 of the group design).
+An arrangement of a regular construction has a colour count $2nm$ and $m$ pictures, one for each orbit of its subgroup $K$ on the faces (`UNV-41` to `UNV-43`). $K$ may hold reflections and glide reflections (`DEC-112`). `escher-scene` finds the arrangements with `free_classes_of_index` of `escher-group`, from `presentation()`, `stabilizer()`, and the colour count (GRP-45 of the group design).
 
 `WholeFace::edges`, `WholeFace::render_mask`, and `WholeFaceFill::new` check an arrangement in this order:
 

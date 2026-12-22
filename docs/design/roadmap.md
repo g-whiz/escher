@@ -159,11 +159,8 @@ These items are not tied to one phase. Each is a proposal unless the table marks
 The code cleanups are:
 
 - The integer conversions of the form `try_from(..).unwrap_or(..)` in test code, among them `letter` of `crates/escher-render/tests/render/golden_images.rs`, and those outside test code whose failure no input, caller, or environment can cause.
-- The arrangement index limit of 84 that `crates/escher-cli/src/info.rs` repeats as a private constant beside the private constant of `escher-group`.
 - The private names `Kind` and `kinds` of `crates/escher-render/src/whole_face.rs` for what its API calls a face type.
 - The branches of the test helper `face_stabilizers` of `crates/escher-group/tests/group/common.rs` that no test reaches.
-- The placeholder picture count of the error row of `find_arrangements` in `crates/escher-cli/src/info.rs`.
-- The accessors `kinds` and `sides` of `Pictures` in `crates/escher-cli/src/render.rs`, with one caller each.
 
 ### 4.1. Milestones Moved Out of the Proof of Concept
 

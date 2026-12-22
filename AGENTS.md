@@ -58,9 +58,10 @@ They support the compact hyperbolic reflection triangles, the reflection polygon
 | `escher-group` | Presentations, coset enumeration, and the low-index search for colourings | `group.md` |
 | `escher-domain` | Builds and verifies a fundamental domain with its side pairings | `domain.md` |
 | `escher-render` | Renders a tiling per pixel and encodes it as PNG | `render.md` |
+| `escher-scene` | Chooses default colours, colourings, and arrangements and builds the fills, for every front end | `scene.md` |
 | `escher-reference` | Test support: reference arithmetic and signature strategies | `architecture.md` |
 
-These do not exist yet: the graphical user interface (GUI) that `docs/design/gui.md` designs, rendering on the graphics processing unit (GPU), and a Lean development. The agent MUST NOT assume that a planned crate, recipe, file, or tool exists, because code built on something absent cannot work.
+These do not exist yet: the graphical user interface (GUI), which is the planned crate `escher-gui` of `docs/design/gui.md`, rendering on the graphics processing unit (GPU), and a Lean development. The agent MUST NOT assume that a planned crate, recipe, file, or tool exists, because code built on something absent cannot work.
 
 A change that alters what exists updates this section in the same short form, with no inventory of tests or files. Progress goes only here, never into a design document.
 
@@ -71,7 +72,7 @@ A change that alters what exists updates this section in the same short form, wi
 | `README.md` | The README, also the readme of every crate |
 | `docs/rust-references.md` | The external sources behind the coding standard |
 | `docs/design/architecture.md` | The crates, the conventions between them, the owner's decisions (Section 10.1), and the proposed defaults, which stand until the owner changes them (Section 10.2) |
-| `docs/design/gui.md` | The design and milestones of the GUI application and its two planned crates |
+| `docs/design/gui.md` | The design and milestones of the GUI application and its planned crate |
 | `docs/design/roadmap.md` | The phases after the proof of concept, and the owner's decisions for them |
 | `docs/design/poc-plan.md` | The milestone labels and the unverified statements `UNV-n` |
 | `docs/design/tooling.md` | The recipes, hooks, checkers, CI, dependency policy, and container image |

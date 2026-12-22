@@ -1,0 +1,163 @@
+# Scene Design
+
+| Field | Value |
+| --- | --- |
+| Status | Living document |
+| Date | 2026-12-22 |
+| Applies to | `crates/escher-scene` |
+
+## 1. Scope
+
+This document specifies the crate `escher-scene`, which holds what every front end of Escher must decide in the same way: the default colours, the colouring or arrangement that a choice names, and the fill that draws it. Two copies of these rules would diverge, and one id would then give different pictures in two programs.
+
+`docs/design/group.md` specifies the searches and the grammar of the ids, and `docs/design/render.md` the fills, the constructions, and the whole face. The options and diagnostics of the command line are in `docs/design/cli.md`.
+
+## 2. Requirements Language
+
+Best Current Practice (BCP) 14 defines the key words in this section.
+
+The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "SHOULD NOT", "RECOMMENDED", "NOT RECOMMENDED", "MAY", and "OPTIONAL" in this document are to be interpreted as described in BCP 14 [RFC2119] [RFC8174] when, and only when, they appear in all capitals, as shown here.
+
+### 2.1. Terminology
+
+This document uses the terms of Section 2.1 of `docs/design/architecture.md` and of `docs/design/render.md`, and adds these:
+
+- front end: A program that lets a user choose colours, a colouring, or an arrangement, such as `escher`.
+- valid colouring: A colouring in which no two tiles that share a side have the same colour (`DEC-65`, GRP-42 of `docs/design/group.md`). In this document, the valid colourings are those of `ColouringSet::ValidClasses`, one for each conjugacy class of subgroups (`DEC-37`, GRP-44).
+- parity colouring: The valid colouring with 2 colours of a domain, `2a`, which some domains lack. A domain has at most one (`UNV-36`).
+- all-reversing domain: A domain with at least one side, every side of which has the orientation `Orientation::Reversing`.
+- least index: The least index $L$ of an arrangement of a construction, which `WholeFace::index` gives: $2n$ for a regular construction with faces of $n$ sides, and with several face types the least common multiple of the $2 n_k$ over the orders $n_k$ of the corners with a face.
+
+## 3. Public Surface
+
+| Items | Responsibility |
+| --- | --- |
+| `parse_colour`, `default_colours` | Colours from text, and the colours of a tiling for which the user gave none (Section 4) |
+| `ColouringChoice`, `ChosenColouring`, `COLOURING_SET` | The choice of a colouring, its resolution by a search, and its fill (Section 5) |
+| `wythoff_fill` | The fill of a Wythoff construction, with one colour for each face type in the order of the corners |
+| `whole_face`, `picture_count`, `Pictures`, `Picture`, `arrangement_indices`, `arrangements_of_index`, `resolve_arrangement`, `whole_face_fill` | The pictures that an arrangement needs, the listing of arrangements, the resolution of an id, and the fill (Section 6) |
+| `Error`, `ErrorKind`, `Result` | The errors (Section 7) |
+
+Every function that can search takes the `SearchBudget` from its caller, so the front end bounds the search, and a test can reach the limit with a small budget.
+
+## 4. Colours
+
+SCN-1. `parse_colour` MUST accept exactly `#` followed by three or six hexadecimal digits in either case, with no other character, not even a space, and MUST be the one parser of colour text in the workspace, because a second parser would be a second definition of what a colour string means (`DEC-29`). In `#rrggbb`, each pair of digits is one 8-bit sRGB channel. In `#rgb`, each digit stands for the channel whose two digits both equal it, so `#e9c` is `#ee99cc`. Every colour is opaque (`DEC-7`).
+
+The default colours are these 12 (`DEC-39`):
+
+| Entry | Colour | Entry | Colour |
+| --- | --- | --- | --- |
+| 1 | `#e9c46a` | 7 | `#774296` |
+| 2 | `#2a9d8f` | 8 | `#c29810` |
+| 3 | `#913671` | 9 | `#077da0` |
+| 4 | `#91ab3b` | 10 | `#fe9cb5` |
+| 5 | `#3b70c2` | 11 | `#519a47` |
+| 6 | `#ffa289` | 12 | `#4f51aa` |
+
+Entries 1 and 2 are those of `DEC-7`. Entries 3 to 12 are proposed within `DEC-39` (point 27 of Section 11 of `docs/design/cli.md`).
+
+SCN-2. `default_colours` MUST return the first $k$ entries of this table for $k$ colours, and MUST return `TooFewDefaultColours` for more than 12, because a table that cycles would give two cosets or pictures the same colour.
+
+## 5. Colourings
+
+### 5.1. Choice and Resolution
+
+A `ColouringChoice` is `One`, `Parity`, or a `ColouringId`. `One` and the id `1a` name the colouring with one colour, which stays available on every domain as an exception to the valid colourings (`DEC-65`). `Parity` is the alias of the parity colouring.
+
+SCN-3. The crate MUST look up every id other than `1a` in `COLOURING_SET`, which is `ColouringSet::ValidClasses`, and a front end MUST search the same set when it lists ids, because an id is a rank within one set, and another set can give the same id to another colouring (`DEC-37`, `DEC-71`).
+
+SCN-4. The crate MUST keep choosing a colouring and resolving it as two calls: the first makes a `ChosenColouring`, whose number of colours is known, and the second, `resolve` or `fill`, runs the search. With one call, a front end could report a wrong number of colours or an unreadable file only after the search, which can take seconds and can stop at a limit that says nothing about the input. The first call searches only for the default colouring of a domain that is not all-reversing, whose number of colours is not known otherwise.
+
+SCN-5. `ChosenColouring::default_for` MUST choose `Parity` on an all-reversing domain with no search. On any other domain, it MUST search the colour count 2, MUST choose `Parity` when the list holds a colouring and `One` when the search is complete and the list is empty (`DEC-72`), and MUST return `ColouringSearchStopped` when the search is not complete, because one colour would then claim that the domain has no such colouring.
+
+The value keeps the colouring that this search found, and the second call returns it without a search. The caller passes the same domain to both calls. The crate does not check this, but `fill` returns `Library` when `CosetFill::new` refuses the colouring of another domain.
+
+### 5.2. Resolution
+
+SCN-6. Unless the value already holds its colouring, `resolve` MUST run one call of `colourings_of_index` on the side presentation of the domain, at the colour count of the choice, and no other search, because a search of another colour count costs time and can reach a limit first. It searches `COLOURING_SET`, and for `One` and `1a` `ColouringSet::All`, whose one colouring of the colour count 1 is `1a`. It MUST return `MissingColouring` only when the search is complete, and `ColouringSearchStopped` otherwise, because a stopped search does not show that an id does not exist (GRP-35 of `docs/design/group.md`).
+
+`resolve` searches for `Parity` also on an all-reversing domain, because its caller needs the coset table, such as for `Masks`.
+
+### 5.3. Fill
+
+`fill` takes one paint for each colour, in the order of the colours, and returns `PaintCount` for another number before any search.
+
+SCN-7. `fill` MUST return `Fill::One` for `One` and `1a` on every domain, and `Fill::Parity` for `Parity` on an all-reversing domain, both only when every paint is solid, because these fills need no search and take no image (`DEC-91`). In every other case, it MUST return the coset fill of the colouring that `resolve` finds. With solid paints, the coset fill of `1a` MUST give the bytes of `Fill::One`, and that of `2a` the bytes of `Fill::Parity`, so that an image in one colour changes no tile of another colour. That `Fill::Parity` colours by the cosets of the orientation-preserving subgroup is `UNV-18`.
+
+## 6. Pictures on Polygons
+
+`whole_face` builds the Wythoff construction of the marks and its whole face, which the other functions of this section take. `escher-render` alone decides which domains and marks it accepts.
+
+### 6.1. Index and Pictures
+
+The number of an arrangement id is the index of the arrangement, so it tells without a search how many pictures the id needs:
+
+| Construction | Index | Pictures | Index limit |
+| --- | --- | --- | --- |
+| Regular, with faces of $n$ sides | $2nm$ | $m \ge 1$ | 64, `IndexLimit::MAX` (`DEC-139`) |
+| Several face types, with corners of order $n_k$ | $t$, a multiple of the least index $L$ | $t / (2 n_k)$ for each type | 84, `ColouringId::MAX_ARRANGEMENT_INDEX` (GRP-47 of `docs/design/group.md`) |
+
+An id whose number is not a multiple of the least index names no arrangement (`UNV-50`, `UNV-51`). It counts as an id with the least index, for its pictures and for its search, so that an error can say how many arrangements exist with that number of pictures.
+
+The limits allow at most $\lfloor 32/n \rfloor$ pictures on a regular construction, so none when $n > 32$, and at most 63 with several face types.
+
+`picture_count` gives the number of pictures of an id, also when the least index is above 84, so that a front end can say how many paints the id needs. On a regular construction, it refuses an id from 65 to 84 with the kind `Library` and the error of `IndexLimit::new`, because `ColouringId::parse_arrangement` accepts numbers up to 84 for every construction.
+
+SCN-8. `Pictures::list` MUST return the pictures by corner and then by letter, which is the order of the paints of `whole_face_fill`, and MUST name them with one letter from A, with the position of the corner before the letter when there are several face types, such as `1B`. The listing, the masks, and the paints then agree on which picture a name means. One letter is enough, because an index of at most 84 gives at most 21 pictures at one corner.
+
+### 6.2. Listing and Resolution
+
+SCN-9. `arrangement_indices` MUST return the least index first, whatever the largest number of pictures $N$ that the caller gives, and then each further multiple of it that is within the index limit and needs at most $N$ pictures in all (`DEC-126`, `DEC-143`). Without the least index, a front end would show nothing for a tiling that needs more than $N$ pictures. The least index can itself be above the index limit, and `arrangements_of_index` then returns an error.
+
+`Pictures::of_index` and `arrangements_of_index` return `InvalidArrangementIndex` for an index that is 0, is not a multiple of the least index, or is above 84, because no arrangement can have it. For 0 and for a multiple above 84, the error of `arrangements_of_index` has the error of `escher-group` as its source. On a regular construction, a multiple from 65 to 84 is valid for `Pictures::of_index`, and `arrangements_of_index` refuses it with the kind `Library` and the error of `IndexLimit::new`.
+
+`arrangements_of_index` runs one call of `free_classes_of_index` with the presentation and the stabilizer words of the whole face. A search that stops at a limit is no error there, so its caller checks `is_complete()`.
+
+SCN-10. `resolve_arrangement` MUST find an id through one call of `arrangements_of_index` and no other search, because the ids that a front end lists come from that function. It MUST return `MissingArrangement` only when the search is complete, and `ArrangementSearchStopped` otherwise, for the reason of SCN-6.
+
+`whole_face_fill` resolves the id and builds the fill. Like `fill`, it returns `PaintCount` for a wrong number of paints before any search. `wythoff_fill`, which needs no search, returns the same kind.
+
+## 7. Errors
+
+`Error` has the shape of ERR-1 of `docs/rust-coding-standards.md`. `ErrorKind` carries the values involved, such as the choice and the number of colourings that exist.
+
+SCN-11. The crate MUST NOT name a command-line flag or a control of a window in an error, because each front end tells its user where to correct the input in its own terms. The error of `parse_colour` also does not hold the text that it refused, which is untrusted.
+
+SCN-12. The crate MUST return every error of another crate as the `source()` of its own error, of the kind `Library` or, where Section 6.2 states it, `InvalidArrangementIndex`, and MUST give it back unchanged through `Error::into_source`, because a front end that prints the chain of sources can then report the cause without a line for this crate. CLI-79 of `docs/design/cli.md` states how `escher` does so.
+
+## 8. Dependencies
+
+The crate depends on `escher-domain`, `escher-group`, and `escher-render`, and on no external crate. `escher-signature` is a dev-dependency only, because the crate takes a built domain and never a signature. It starts no threads and opens no files.
+
+## 9. Tests
+
+A unit test covers the one failure that no known tiling reaches, a complete search that finds no arrangement.
+
+| Layer | Oracle | What it catches |
+| --- | --- | --- |
+| Tests of colours, choices, ids, and errors | Values written by hand for small signatures | A wrong default, set, index, picture name, count, or text |
+| Tests with a budget of one step | The kind of the error, or success where no search is needed | A needless or second search, and a stopped search reported as a missing id |
+| Comparison of pixels | The rendering of `Fill::One` against that of the coset fill of `1a` | A breach of SCN-7 for one colour |
+| Snapshots of `escher-cli` | Section 8.1 of `docs/design/cli.md` | A changed default, id, or text that a user sees |
+
+## 10. Unverified Statements
+
+This is the list that PLAN-3 of `docs/design/poc-plan.md` requires. The crate relies on other statements only through the crates that it calls, whose design documents list them.
+
+| Label | How this crate relies on it | Relied on in |
+| --- | --- | --- |
+| `UNV-18` | `Fill::Parity` stands for the coset fill of `2a` on an all-reversing domain | 5.3 |
+| `UNV-36` | `Parity` takes the first valid colouring with 2 colours as the only one | 5.1, 5.2 |
+| `UNV-43` | The number of pictures of a regular construction follows from the index | 6.1 |
+| `UNV-50` | As for `UNV-43`, for each of several face types | 6.1 |
+| `UNV-51` | An id whose number is not a multiple of $2n$ names no arrangement | 6.1 |
+
+## 11. Security Considerations
+
+The text of a colour, and the counts, ids, and indices that a caller passes, are untrusted. The crate refuses more default colours than its table holds (SCN-2), a colour count or an index above the limits of Section 7.12 of `docs/design/group.md`, and a wrong number of paints. `parse_colour` refuses a text with more than 6 bytes after the `#` before it reads the digits. The caller chooses the `SearchBudget`, whose maximum that section also gives, so a caller with a deadline passes a small one.
+
+## 12. References
+
+- [RFC2119] Bradner, S., "Key words for use in RFCs to Indicate Requirement Levels", BCP 14, RFC 2119, March 1997, <https://www.rfc-editor.org/info/rfc2119>.
+- [RFC8174] Leiba, B., "Ambiguity of Uppercase vs Lowercase in RFC 2119 Key Words", BCP 14, RFC 8174, May 2017, <https://www.rfc-editor.org/info/rfc8174>.

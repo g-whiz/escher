@@ -1,0 +1,22 @@
+[package]
+name = "escher-scene"
+description = "Chooses the default colours, colourings, and arrangements of a tiling and builds its fills, for the programs of Escher."
+publish = false
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+
+[dependencies]
+escher-domain.workspace = true
+escher-group.workspace = true
+escher-render.workspace = true
+
+[dev-dependencies]
+escher-signature.workspace = true
+
+[lints]
+workspace = true

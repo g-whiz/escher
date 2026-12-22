@@ -5,13 +5,13 @@ use std::path::{Path, PathBuf};
 use anyhow::Context as _;
 use escher_group::SearchBudget;
 use escher_render::{Colour, Fill, Masks, RenderOptions, encode_png};
+use escher_scene::{Pictures, picture_count, resolve_arrangement, whole_face};
 use escher_signature::Signature;
 
 use crate::args::MasksArgs;
 use crate::render::{
-    ARRANGEMENT_NEEDS_WYTHOFF, Pictures, Task, arrangement, build_domain, cannot_render,
-    chosen_colouring, coset_colouring, parse_signature, refuse_colouring, refuse_index_above_limit,
-    search_index, whole_face,
+    ARRANGEMENT_NEEDS_WYTHOFF, Task, build_domain, cannot_render, chosen_colouring,
+    parse_signature, refuse_colouring, scene_error,
 };
 
 const NO_FILE: &str = "the output path names no file";
@@ -27,17 +27,12 @@ pub(crate) fn render_masks(args: &MasksArgs) -> anyhow::Result<()> {
     if args.tiling.arrangement.is_some() {
         return Err(cannot_render(task, ARRANGEMENT_NEEDS_WYTHOFF));
     }
-    let (colouring, found_parity) =
-        chosen_colouring(&domain, task, args.tiling.colouring, SearchBudget::DEFAULT)?;
+    let chosen = chosen_colouring(&domain, task, args.tiling.colouring)?;
     let (width, height) = (args.tiling.size.width, args.tiling.size.height);
     check_size(task, width, height)?;
-    let colouring = coset_colouring(
-        &domain,
-        task,
-        colouring,
-        found_parity,
-        SearchBudget::DEFAULT,
-    )?;
+    let colouring = chosen
+        .resolve(&domain, SearchBudget::DEFAULT)
+        .map_err(|error| scene_error(task, error))?;
     let masks = Masks::new(&domain, &colouring).with_context(|| task.failed())?;
     for colour in 0..masks.count() {
         let pixels = masks
@@ -62,32 +57,35 @@ fn render_face_mask(
         .tiling
         .arrangement
         .ok_or_else(|| cannot_render(task, "--wythoff needs --arrangement"))?;
-    let face = whole_face(&domain, marks).with_context(|| task.failed())?;
-    refuse_index_above_limit(task, &face, id)?;
-    let pictures = Pictures::new(&face, search_index(&face, id));
-    let names = if pictures.count() == 1 {
+    let face = whole_face(&domain, marks).map_err(|error| scene_error(task, error))?;
+    let count = picture_count(&face, id).map_err(|error| scene_error(task, error))?;
+    let names = if count == 1 {
         None
     } else {
         Some(MaskNames::new(&args.output).ok_or_else(|| cannot_render(task, NO_FILE))?)
     };
     let (width, height) = (args.tiling.size.width, args.tiling.size.height);
     check_size(task, width, height)?;
-    let arrangement = arrangement(&face, task, id, SearchBudget::DEFAULT)?;
-    for (picture, name) in (0..).zip(pictures.names()) {
+    let arrangement = resolve_arrangement(&face, id, SearchBudget::DEFAULT)
+        .map_err(|error| scene_error(task, error))?;
+    let pictures = Pictures::of_index(&face, arrangement.colours())
+        .map_err(|error| scene_error(task, error))?;
+    for (position, picture) in (0..).zip(pictures.list()) {
         let pixels = face
-            .render_mask(&arrangement, picture, width, height)
+            .render_mask(&arrangement, position, width, height)
             .with_context(|| task.failed())?;
         let png = encode_png(width, height, &pixels).with_context(|| task.failed())?;
         match names {
             None => std::fs::write(&args.output, png).context("cannot write the face mask")?,
             Some(names) => {
-                let file = if pictures.is_several() {
-                    names.name(&name)
+                let file = if pictures.has_several_face_types() {
+                    names.name(picture.name())
                 } else {
-                    names.name(picture)
+                    names.name(position)
                 };
-                std::fs::write(file, png)
-                    .with_context(|| format!("cannot write the face mask of picture {name}"))?;
+                std::fs::write(file, png).with_context(|| {
+                    format!("cannot write the face mask of picture {}", picture.name())
+                })?;
             }
         }
     }

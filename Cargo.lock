@@ -173,6 +173,7 @@ dependencies = [
  "escher-group",
  "escher-reference",
  "escher-render",
+ "escher-scene",
  "escher-signature",
  "insta",
  "proptest",
@@ -237,6 +238,16 @@ dependencies = [
  "png",
  "proptest",
  "thiserror",
+]
+
+[[package]]
+name = "escher-scene"
+version = "0.1.0"
+dependencies = [
+ "escher-domain",
+ "escher-group",
+ "escher-render",
+ "escher-signature",
 ]
 
 [[package]]
