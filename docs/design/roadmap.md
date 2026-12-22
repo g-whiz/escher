@@ -143,7 +143,7 @@ These items are not tied to one phase. Each is a proposal unless the table marks
 | --- | --- | --- | --- |
 | The star, ring, and bent band models of the hyperbolic plane | Section 8.4 and item 15 of Section 13.1 of `rendering.md`, and item 22 of Section 15.1 of `geometry-models.md`. No source gives the inverses of these maps | None | Owner |
 | The Gans and hemisphere models, after the three above | Item 16 of Section 13.1 of `rendering.md`, and item 6 of Section 15.1 of `geometry-models.md` | None | Proposal |
-| View control: rotation, shift, and zoom, beyond the view centred on a corner of the domain (`DEC-130`) | Sections 5.1 and 5.2 of `docs/design/gui.md`, which add it to the renderer and the GUI. Options of `escher render` for it are not designed | None | Owner |
+| View control: rotation, shift, and zoom, beyond the view centred on a corner of the domain (`DEC-130`) | Sections 5.34 and 5.38 of `docs/design/render.md` for the renderer, and Section 7.2 of `docs/design/gui.md` for the GUI. Options of `escher render` for it are not designed | None | Owner |
 | Colourings of the faces of truncated tilings, for which a source covers only the perfect colourings of the regular and Laves tilings (Frettloh's lemmas) | Sections 5.2 to 5.5 and 10.7 of `colourings.md`, and item 5 of its Section 14.1 | Phase 5 | Proposal |
 | Further colourings: larger colour counts and classification of two-colourings | Items 8, 9, and 6 of Section 14.1 of `colourings.md` | None | Proposal |
 | Names of each group in other notations. `DEC-20` governs which names `info` shows | Item 11 of Section 12 of `orbifold-notation.md` | A primary source for the open parts of item 11, such as the names of the friezes | Proposal |

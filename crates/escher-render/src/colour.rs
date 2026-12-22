@@ -336,6 +336,56 @@ fn encode_unit(linear: f64) -> f64 {
     }
 }
 
+const CELLS: u32 = 4096;
+const THRESHOLD_MARGIN: f64 = 1.0e-9;
+
+#[derive(Clone, Debug)]
+pub(crate) struct Encoding {
+    cells: Vec<u8>,
+    thresholds: [f64; 256],
+}
+
+impl Encoding {
+    pub(crate) fn new() -> Self {
+        let mut thresholds = [f64::INFINITY; 256];
+        for (threshold, byte) in thresholds.iter_mut().zip(0..u8::MAX) {
+            *threshold = decode_unit((f64::from(byte) + 0.5) / 255.0);
+        }
+        let mut byte = 0;
+        let cells = (0..=CELLS)
+            .map(|cell| {
+                let start = f64::from(cell) / f64::from(CELLS);
+                while start >= thresholds[usize::from(byte)] {
+                    byte += 1;
+                }
+                byte
+            })
+            .collect();
+        Self { cells, thresholds }
+    }
+
+    pub(crate) fn encode(&self, linear: f64) -> u8 {
+        self.look_up(linear).unwrap_or_else(|| encode(linear))
+    }
+
+    fn look_up(&self, linear: f64) -> Option<u8> {
+        let byte = *self.cells.get(cell_of(linear)?)?;
+        let offset = linear - self.thresholds[usize::from(byte)];
+        (offset.abs() > THRESHOLD_MARGIN).then(|| byte.saturating_add(u8::from(offset > 0.0)))
+    }
+}
+
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "the range check leaves a product from 0 to 4096, whose whole part is the index of the cell"
+)]
+fn cell_of(linear: f64) -> Option<usize> {
+    (0.0..=1.0)
+        .contains(&linear)
+        .then(|| (linear * f64::from(CELLS)) as usize)
+}
+
 #[expect(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
@@ -347,10 +397,16 @@ fn to_byte(value: f64) -> u8 {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
     use escher_domain::FundamentalDomain;
     use escher_group::{Colouring, Letter, Presentation, Relator, Word};
+    use proptest::{prop_assert_eq, proptest};
 
-    use super::{Colour, CosetFill, Paint, decode, decode_unit, encode, encode_unit};
+    use super::{
+        CELLS, Colour, CosetFill, Encoding, Paint, THRESHOLD_MARGIN, cell_of, decode, decode_unit,
+        encode, encode_unit,
+    };
     use crate::ErrorKind;
     use crate::golden_images::{colouring, colourings_of, domain_with_aspect};
     use crate::reference::ReferenceExt;
@@ -505,6 +561,85 @@ mod tests {
         assert_eq!(encode(-1.0), 0);
         assert_eq!(encode(2.0), 255);
         assert_eq!(encode(f64::NAN), 0);
+    }
+
+    #[test]
+    fn each_cell_of_the_encoding_table_holds_at_most_one_threshold_away_from_its_ends() {
+        let encoding = Encoding::new();
+        let cells = f64::from(CELLS);
+        let mut held = BTreeSet::new();
+        let mut nearest = f64::INFINITY;
+        for threshold in &encoding.thresholds[..255] {
+            let scaled = threshold * cells;
+            assert!(held.insert(cell_of(*threshold)), "{threshold}");
+            nearest = nearest.min((scaled - scaled.round()).abs() / cells);
+        }
+        println!("least distance of a threshold from the end of a cell {nearest:e}");
+        assert!(nearest > 8.0 * THRESHOLD_MARGIN);
+    }
+
+    #[test]
+    fn encoding_table_gives_the_byte_of_encode_near_every_threshold_and_cell_end() {
+        let encoding = Encoding::new();
+        let mut centres: Vec<f64> = encoding.thresholds[..255]
+            .iter()
+            .flat_map(|threshold| {
+                [
+                    threshold - THRESHOLD_MARGIN,
+                    *threshold,
+                    threshold + THRESHOLD_MARGIN,
+                ]
+            })
+            .collect();
+        centres.extend((0..=CELLS).map(|cell| f64::from(cell) / f64::from(CELLS)));
+        for centre in centres {
+            let (mut below, mut above) = (centre, centre);
+            for _ in 0..64 {
+                for value in [below, above] {
+                    assert_eq!(encoding.encode(value), encode(value), "{value:e}");
+                }
+                below = below.next_down();
+                above = above.next_up();
+            }
+            for exponent in -60..-8_i32 {
+                let offset = 2.0_f64.powi(exponent);
+                for value in [centre - offset, centre + offset] {
+                    assert_eq!(encoding.encode(value), encode(value), "{value:e}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn encoding_table_answers_alone_except_near_a_threshold_and_outside_the_unit_interval() {
+        let encoding = Encoding::new();
+        for value in [0.0, 1.0, 0.25, 1.0e-300] {
+            assert_eq!(encoding.look_up(value), Some(encode(value)), "{value:e}");
+        }
+        for value in [
+            encoding.thresholds[0],
+            encoding.thresholds[254] + 0.5 * THRESHOLD_MARGIN,
+            -f64::MIN_POSITIVE,
+            1.0_f64.next_up(),
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            f64::NAN,
+        ] {
+            assert_eq!(encoding.look_up(value), None, "{value:e}");
+            assert_eq!(encoding.encode(value), encode(value), "{value:e}");
+        }
+    }
+
+    proptest! {
+        #[test]
+        fn encoding_table_gives_the_byte_of_encode_for_every_float(
+            unit in 0.0..1.0_f64,
+            any in proptest::num::f64::ANY,
+        ) {
+            let encoding = Encoding::new();
+            prop_assert_eq!(encoding.encode(unit), encode(unit));
+            prop_assert_eq!(encoding.encode(any), encode(any));
+        }
     }
 
     #[test]

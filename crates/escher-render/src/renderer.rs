@@ -3,13 +3,14 @@ use escher_geometry::{euclidean, hyperbolic, spherical};
 use escher_signature::Geometry;
 use glam::{DVec2, DVec3};
 
-use crate::colour::{Colour, CosetFill, Fill, Paint, decode_table, encode};
+use crate::colour::{Colour, CosetFill, Encoding, Fill, Paint, decode_table};
 use crate::error::{Error, Result};
 use crate::fold::{Fold, PointSize, Wall, fold_carrying};
 use crate::image::{Image, Placement, sample};
 use crate::mask::MaskMap;
 use crate::options::{BorderUnit, RenderOptions, Shading};
-use crate::view::{Lift, View};
+use crate::screen::{Lift, ScreenMap};
+use crate::view::View;
 use crate::wythoff::Wythoff;
 
 /// Renders the tiling of a fundamental domain into 8-bit sRGB pixels, in the
@@ -28,7 +29,10 @@ use crate::wythoff::Wythoff;
 /// the size and the place of the disk and shows the front half of the sphere,
 /// seen from far away along its third axis and turned by the viewing rotation
 /// of the options. With no rotation, the centre of the domain lies at the
-/// centre of the ball.
+/// centre of the ball. A [`View`] in the options shows another part of the
+/// tiling, turned and magnified. The methods [`dragged`](Renderer::dragged),
+/// [`zoomed`](Renderer::zoomed), and [`turned`](Renderer::turned) give the view
+/// that a movement of the pointer leads to.
 ///
 /// A domain whose side pairings are rotations and translations, such as the
 /// domain of `732`, has the view of its reflection domain, which is `*732`,
@@ -69,11 +73,12 @@ use crate::wythoff::Wythoff;
 pub struct Renderer {
     walls: Vec<Wall>,
     size: PointSize,
-    view: View,
+    screen: ScreenMap,
     options: RenderOptions,
     border: Border,
     row_bytes: usize,
     textures: Option<Textures>,
+    encoding: Encoding,
 }
 
 #[derive(Clone, Debug)]
@@ -185,11 +190,18 @@ impl Renderer {
     ///
     /// Before it checks the fill, it returns the same kind when the options
     /// name a centre corner at or above the number of vertices of the domain,
-    /// and for every centre corner on a domain without a vertex.
+    /// and for every centre corner on a domain without a vertex, or when the
+    /// centre of the [`View`] of the options is not a multiple of a point of
+    /// the geometry of the domain, or lies farther than 7 from the centre of a
+    /// hyperbolic domain or farther than 65 from that of a Euclidean one.
     pub fn new(domain: &FundamentalDomain, options: RenderOptions) -> Result<Self> {
         let corner = options
             .centre
             .map(|position| centre_corner(domain, position))
+            .transpose()?;
+        let view = options
+            .view
+            .map(|view| view.placed(domain.geometry()))
             .transpose()?;
         if let Fill::Cosets(fill) = &options.fill
             && domain.side_presentation().ok().as_ref() != Some(fill.presentation())
@@ -211,13 +223,18 @@ impl Renderer {
             Fill::One(_) | Fill::Parity(_) | Fill::Wythoff(_) | Fill::WholeFace(_) => None,
         };
         let walls = domain.sides().iter().map(|&side| Wall::new(side)).collect();
-        let renderer = Self::with_walls(walls, domain.geometry(), options);
+        let mut renderer = Self::with_walls(walls, domain.geometry(), options);
+        if let Some(corner) = corner {
+            renderer.screen = renderer.screen.centred(corner);
+        }
+        if let Some(view) = view {
+            renderer.screen = renderer.screen.magnified(view.zoom());
+            if let Some(placement) = view.placement() {
+                renderer.screen = renderer.screen.with_placement(placement);
+            }
+        }
         Ok(Self {
             textures,
-            view: match corner {
-                None => renderer.view,
-                Some(corner) => renderer.view.centred(corner),
-            },
             ..renderer
         })
     }
@@ -226,11 +243,12 @@ impl Renderer {
         Self {
             walls,
             size: PointSize::of(geometry),
-            view: View::canonical(&options, geometry),
+            screen: ScreenMap::canonical(&options, geometry),
             border: Border::of(&options, geometry),
             row_bytes: length(3 * u64::from(options.width)),
             options,
             textures: None,
+            encoding: Encoding::new(),
         }
     }
 
@@ -278,6 +296,121 @@ impl Renderer {
         (pixels, stats)
     }
 
+    /// Returns the view after a drag, in which the point of the tiling that
+    /// `view` shows at the position `from` is at the position `to`.
+    ///
+    /// A position is in pixels from the top left corner of the image, so the
+    /// middle of the top left pixel is `(0.5, 0.5)`. The size of the image and
+    /// the hyperbolic model are those of the options of the renderer. The view
+    /// of the options has no effect, so one renderer serves a whole drag:
+    /// call this with the view at the start of the drag and the position
+    /// where it started for each new position of the pointer.
+    ///
+    /// The drag slides the picture without a turn in the Euclidean plane, and
+    /// slides and scales it in the half-plane. In the Poincare disk and the
+    /// Klein disk it is a translation along a line through the middle of the
+    /// image. The ball turns by the smallest angle. A drag along a loop can
+    /// leave the picture of a hyperbolic or spherical tiling turned.
+    ///
+    /// Returns `None` when `from` or `to` lies outside the model or the ball,
+    /// when the new centre cannot be computed, and when [`Renderer::new`]
+    /// refuses `view` for the domain of the renderer. It also returns `None`
+    /// when the new centre lies beyond the pan limit and farther out than the
+    /// centre of `view`, because the samples of such an image can take the
+    /// colour of a wrong tile. The limit is the distance 7 from the centre of
+    /// the domain in the hyperbolic plane, and less for a wide or a small
+    /// picture of the band. In the Euclidean plane it is 65 less half the
+    /// diagonal of the part that the image shows. The sphere has none.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use escher_domain::FundamentalDomain;
+    /// use escher_render::{Colour, Fill, RenderOptions, Renderer, View};
+    /// use escher_signature::Signature;
+    /// use glam::DVec2;
+    ///
+    /// let domain = FundamentalDomain::build(&"*442".parse::<Signature>()?)?;
+    /// let options = RenderOptions::builder(Fill::One(Colour::WHITE)).size(80, 80).build()?;
+    /// let renderer = Renderer::new(&domain, options)?;
+    /// let moved = renderer.dragged(View::HOME, DVec2::new(40.0, 40.0), DVec2::new(50.0, 40.0));
+    /// assert_eq!(moved.map(|view| view.centre().x), Some(-1.0));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[must_use]
+    pub fn dragged(&self, view: View, from: DVec2, to: DVec2) -> Option<View> {
+        self.home_screen().dragged(view, from, to)
+    }
+
+    /// Returns the view with its zoom multiplied by `factor`, in which the
+    /// point of the tiling at the position `at` stays there.
+    ///
+    /// The position is in pixels, as for [`dragged`](Renderer::dragged), and
+    /// the view of the options has no effect. A zoom outside the range from
+    /// 0.25 to 64 becomes the nearest value in it. When `at` lies outside the
+    /// model or the ball at the old or the new zoom, the view is magnified
+    /// about the middle of the image instead.
+    ///
+    /// A centre beyond the pan limit of [`dragged`](Renderer::dragged) at the
+    /// new zoom moves straight toward the centre of the domain until it lies
+    /// inside the limit, and the point at `at` then moves too.
+    ///
+    /// Returns `None` when `factor` is not a finite number above 0, and when
+    /// [`Renderer::new`] refuses `view` for the domain of the renderer.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use escher_domain::FundamentalDomain;
+    /// use escher_render::{Colour, Fill, RenderOptions, Renderer, View};
+    /// use escher_signature::Signature;
+    /// use glam::DVec2;
+    ///
+    /// let domain = FundamentalDomain::build(&"*732".parse::<Signature>()?)?;
+    /// let options = RenderOptions::builder(Fill::One(Colour::WHITE)).build()?;
+    /// let renderer = Renderer::new(&domain, options)?;
+    /// let closer = renderer.zoomed(View::HOME, DVec2::new(300.0, 200.0), 1.5);
+    /// assert_eq!(closer.map(View::zoom), Some(1.5));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[must_use]
+    pub fn zoomed(&self, view: View, at: DVec2, factor: f64) -> Option<View> {
+        self.home_screen().zoomed(view, at, factor)
+    }
+
+    /// Returns the view with `angle`, in radians, added to its turn.
+    ///
+    /// A positive angle turns the picture counterclockwise about the middle of
+    /// the image. In the half-plane and the band this is a rotation of the
+    /// hyperbolic plane about the point at the middle, so the picture does not
+    /// turn rigidly there.
+    ///
+    /// Returns `None` when the new turn is not finite, and when
+    /// [`Renderer::new`] refuses `view` for the domain of the renderer.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use escher_domain::FundamentalDomain;
+    /// use escher_render::{Colour, Fill, RenderOptions, Renderer, View};
+    /// use escher_signature::Signature;
+    ///
+    /// let domain = FundamentalDomain::build(&"*532".parse::<Signature>()?)?;
+    /// let options = RenderOptions::builder(Fill::One(Colour::WHITE)).build()?;
+    /// let renderer = Renderer::new(&domain, options)?;
+    /// assert_eq!(renderer.turned(View::HOME, 0.5).map(View::turn), Some(0.5));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[must_use]
+    pub fn turned(&self, view: View, angle: f64) -> Option<View> {
+        view.placed(self.screen.geometry()).ok()?;
+        view.turned(angle)
+    }
+
+    pub(crate) fn home_screen(&self) -> ScreenMap {
+        ScreenMap::canonical(&self.options, self.screen.geometry())
+    }
+
     fn fill(&self, first_row: u32, pixels: &mut [u8]) -> RenderStats {
         let grid = self.options.samples;
         let weight = f64::from(grid * grid);
@@ -288,7 +421,7 @@ impl Renderer {
                 let mut sum = [0.0; 3];
                 for down in 0..grid {
                     for across in 0..grid {
-                        let position = self.view.position(column, row, across, down);
+                        let position = self.screen.position(column, row, across, down);
                         let colour = self.sample(position, &mut stats, &mut sides);
                         for (total, channel) in sum.iter_mut().zip(colour) {
                             *total += channel;
@@ -296,7 +429,7 @@ impl Renderer {
                     }
                 }
                 for (byte, total) in pixel.iter_mut().zip(sum) {
-                    *byte = encode(total / weight);
+                    *byte = self.encoding.encode(total / weight);
                 }
             }
         }
@@ -305,7 +438,7 @@ impl Renderer {
 
     fn sample(&self, position: DVec2, stats: &mut RenderStats, sides: &mut Vec<u8>) -> [f64; 3] {
         stats.samples = stats.samples.saturating_add(1);
-        let Some(lift) = self.view.point(position) else {
+        let Some(lift) = self.screen.point(position) else {
             stats.outside = stats.outside.saturating_add(1);
             return self.options.background.linear();
         };
@@ -575,13 +708,13 @@ impl RenderStats {
 
 #[cfg(test)]
 impl Renderer {
-    pub(crate) fn with_view(mut self, view: View) -> Self {
-        self.view = view;
+    pub(crate) fn with_screen(mut self, screen: ScreenMap) -> Self {
+        self.screen = screen;
         self
     }
 
-    pub(crate) fn view(&self) -> &View {
-        &self.view
+    pub(crate) fn screen(&self) -> &ScreenMap {
+        &self.screen
     }
 }
 
@@ -610,7 +743,7 @@ mod tests {
     use crate::image::sample;
     use crate::options::{BorderUnit, HyperbolicModel, RenderOptions, Shading};
     use crate::reference::{self, ReferenceExt, count_bound, plane_border_distance};
-    use crate::view::View;
+    use crate::screen::ScreenMap;
     use escher_reference::{Reference, Worst, error, int, num, sub, vector};
 
     const FOLD_TRIPLES: [&str; 7] = [
@@ -769,13 +902,13 @@ mod tests {
             Ok(options) => options,
             Err(error) => panic!("{error}"),
         };
-        let view = View::canonical(&options, Geometry::Hyperbolic);
+        let screen_map = ScreenMap::canonical(&options, Geometry::Hyperbolic);
         let threshold = HALF_WIDTH.sinh();
         let (mut compared, mut marked, mut skipped, mut beyond) = (0, 0, 0, 0);
         let mut largest = (0.0_f64, DVec2::ZERO);
         for row in 0..SIZE {
             for column in 0..SIZE {
-                let position = view.position(column, row, 0, 0);
+                let position = screen_map.position(column, row, 0, 0);
                 let model_position = position + map.offset;
                 let Some((disk, _)) = (map.to_disk)(model_position) else {
                     panic!("the half-plane position {model_position:?} has no disk position");
@@ -784,7 +917,7 @@ mod tests {
                     beyond += 1;
                     continue;
                 }
-                let Some(lift) = view.point(position) else {
+                let Some(lift) = screen_map.point(position) else {
                     panic!("the half-plane position {model_position:?} has no point");
                 };
                 let ratio = model_position.x.abs() / model_position.y;
@@ -841,7 +974,7 @@ mod tests {
             renderer(&domain, options)
         };
         let decision = |renderer: &Renderer, position: DVec2| {
-            let Some(lift) = renderer.view.point(position) else {
+            let Some(lift) = renderer.screen.point(position) else {
                 panic!("the screen position {position:?} has no point");
             };
             let (result, tangents) = renderer.fold(&lift, |_| {});
@@ -972,7 +1105,7 @@ mod tests {
                 .collect();
             let moved_renderer = match geometry {
                 Geometry::Spherical => {
-                    let viewing = crate::view::viewing_matrix(options.rotation);
+                    let viewing = crate::screen::viewing_matrix(options.rotation);
                     let moved_viewing = DMat3::from_cols(
                         next_up(viewing.x_axis),
                         next_up(viewing.y_axis),
@@ -980,8 +1113,8 @@ mod tests {
                     );
                     let mut moved_options = options;
                     moved_options.light = next_up(moved_options.light);
-                    let view = View::rotated(&moved_options, moved_viewing);
-                    Renderer::with_walls(walls, geometry, moved_options).with_view(view)
+                    let screen_map = ScreenMap::rotated(&moved_options, moved_viewing);
+                    Renderer::with_walls(walls, geometry, moved_options).with_screen(screen_map)
                 }
                 Geometry::Hyperbolic | Geometry::Euclidean => {
                     Renderer::with_walls(walls, geometry, options)
@@ -1071,8 +1204,8 @@ mod tests {
             Ok(options) => options,
             Err(error) => panic!("{error}"),
         };
-        let view = View::canonical(&options, Geometry::Hyperbolic);
-        let pixel = view.pixel();
+        let screen_map = ScreenMap::canonical(&options, Geometry::Hyperbolic);
+        let pixel = screen_map.pixel();
         for (band_index, band) in (1..=6).enumerate() {
             let radius = band_radius(band);
             let mut near = 0;
@@ -1088,7 +1221,7 @@ mod tests {
                     .collect();
                 for index in (0..FOLD_ANGLES).step_by(stride) {
                     let position = on_circle(radius, index, FOLD_ANGLES);
-                    let Some(lift) = view.point(position) else {
+                    let Some(lift) = screen_map.point(position) else {
                         panic!("{text}: {position:?} is outside the disk");
                     };
                     let (result, tangents) = fold_carrying(
@@ -1191,22 +1324,22 @@ mod tests {
         }
     }
 
-    fn plane_view() -> View {
+    fn plane_screen_map() -> ScreenMap {
         let options = match RenderOptions::builder(Fill::One(Colour::WHITE)).build() {
             Ok(options) => options,
             Err(error) => panic!("{error}"),
         };
-        View::canonical(&options, Geometry::Euclidean)
+        ScreenMap::canonical(&options, Geometry::Euclidean)
     }
 
     fn plane_border_forms(
         reference: &mut Reference,
-        view: &View,
+        screen_map: &ScreenMap,
         text: &str,
         domain: &FundamentalDomain,
         radius: f64,
     ) -> PlaneBorders {
-        let pixel = view.pixel();
+        let pixel = screen_map.pixel();
         let mut borders = PlaneBorders::default();
         let walls: Vec<Wall> = domain.sides().iter().map(|&side| Wall::new(side)).collect();
         let covectors: Vec<_> = walls
@@ -1216,7 +1349,7 @@ mod tests {
         for index in 0..PLANE_ANGLES {
             let angle = core::f64::consts::TAU * f64::from(index) / f64::from(PLANE_ANGLES);
             let position = DVec2::new(radius * angle.cos(), radius * angle.sin());
-            let Some(lift) = view.point(position) else {
+            let Some(lift) = screen_map.point(position) else {
                 panic!("{text}: the plane view has no point at {position:?}");
             };
             let (result, tangents) = fold_carrying(
@@ -1257,7 +1390,7 @@ mod tests {
     fn gradient_form_of_the_border_agrees_with_the_euclidean_distance_form() {
         const MEASURED: [[usize; 2]; 4] = [[0, 0], [0, 0], [0, 0], [0, 0]];
         let mut reference = Reference::new();
-        let view = plane_view();
+        let screen_map = plane_screen_map();
         for (radius, measured) in PLANE_DISTANCES.into_iter().zip(MEASURED) {
             let bounds = measured.map(count_bound);
             let mut borders = PlaneBorders::default();
@@ -1266,7 +1399,7 @@ mod tests {
                 let name = format!("{text} aspect {aspect:?}");
                 borders.add(plane_border_forms(
                     &mut reference,
-                    &view,
+                    &screen_map,
                     &name,
                     &domain,
                     radius,
@@ -1304,7 +1437,7 @@ mod tests {
         const MEASURED: [usize; 2] = [0, 0];
         let bounds = MEASURED.map(count_bound);
         let mut reference = Reference::new();
-        let view = plane_view();
+        let screen_map = plane_screen_map();
         let domains: Vec<(String, FundamentalDomain)> = WALLPAPER_DOMAINS
             .iter()
             .map(|shape| (shape.name(), shape.domain()))
@@ -1312,7 +1445,7 @@ mod tests {
         for radius in PLANE_DISTANCES {
             let mut total = PlaneBorders::default();
             for (name, domain) in &domains {
-                let borders = plane_border_forms(&mut reference, &view, name, domain, radius);
+                let borders = plane_border_forms(&mut reference, &screen_map, name, domain, radius);
                 println!(
                     "distance {radius}, {name}: {} samples within {PLANE_NEAR} pixels of a wall, {} and {} classified differently at half widths {} and {}, bounds {} and {}, largest absolute difference {:.3e} pixels at {}",
                     borders.near,
@@ -1654,8 +1787,8 @@ mod tests {
             Ok(options) => options,
             Err(error) => panic!("{error}"),
         };
-        let view = View::canonical(&options, Geometry::Spherical);
-        let pixel = view.pixel();
+        let screen_map = ScreenMap::canonical(&options, Geometry::Spherical);
+        let pixel = screen_map.pixel();
         let domains: Vec<_> = SPHERE_BORDER_DOMAINS
             .iter()
             .map(|&text| {
@@ -1674,7 +1807,7 @@ mod tests {
                 for index in 0..SAMPLES {
                     let angle = core::f64::consts::TAU * f64::from(index) / f64::from(SAMPLES);
                     let position = DVec2::new(radius * angle.cos(), radius * angle.sin());
-                    let Some(lift) = view.point(position) else {
+                    let Some(lift) = screen_map.point(position) else {
                         panic!("{text}: {position:?} is outside the ball");
                     };
                     let (result, tangents) = fold_carrying(
@@ -1702,7 +1835,7 @@ mod tests {
                         let oracle = (0..CIRCLE).any(|step| {
                             let turn = core::f64::consts::TAU * f64::from(step) / f64::from(CIRCLE);
                             let offset = DVec2::new(turn.cos(), turn.sin()) * (half_width * pixel);
-                            view.point(position + offset).is_some_and(|other| {
+                            screen_map.point(position + offset).is_some_and(|other| {
                                 tile(walls, pairings, other.point, *centre).is_none_or(|there| {
                                     spherical::distance(here, there) >= SAME_TILE
                                 })
@@ -1760,8 +1893,8 @@ mod tests {
         let mut folds = Vec::new();
         for row in 0..COSET_SIZE {
             for column in 0..COSET_SIZE {
-                let position = renderer.view.position(column, row, 0, 0);
-                let Some(lift) = renderer.view.point(position) else {
+                let position = renderer.screen.position(column, row, 0, 0);
+                let Some(lift) = renderer.screen.point(position) else {
                     folds.push(None);
                     continue;
                 };
@@ -1948,7 +2081,7 @@ mod tests {
             renderer(domain, options)
         };
         let value = |renderer: &Renderer, position: DVec2| {
-            let Some(lift) = renderer.view.point(position) else {
+            let Some(lift) = renderer.screen.point(position) else {
                 panic!("the screen position {position:?} has no point");
             };
             let mut sides = Vec::new();

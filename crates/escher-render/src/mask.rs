@@ -594,7 +594,7 @@ fn vertex_centre(geometry: Geometry, vertices: &[DVec3]) -> Option<DVec3> {
     }
 }
 
-fn distance(geometry: Geometry, first: DVec3, second: DVec3) -> f64 {
+pub(crate) fn distance(geometry: Geometry, first: DVec3, second: DVec3) -> f64 {
     match geometry {
         Geometry::Hyperbolic => hyperbolic::distance(first, second),
         Geometry::Euclidean => euclidean::distance(first, second),

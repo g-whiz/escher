@@ -128,8 +128,8 @@ impl Fold {
 /// distance of its wall. The accuracy up to the same radius is measured on a
 /// fixed set of shapes only. For any other shape, the function only returns and
 /// reports whether the fold converged. For a Euclidean reflection domain and
-/// its double, it is accurate up to a distance of 65 from the centre of the
-/// domain. For the domains of `o`, `**`, `xx`, `*x`, `22x`, `22*`, `2*22`,
+/// its double, it is accurate up to a distance of 65 from the origin of the
+/// plane. For the domains of `o`, `**`, `xx`, `*x`, `22x`, `22*`, `2*22`,
 /// `4*2`, and `3*3`, whose sides are mirrors or are paired by translations,
 /// glide reflections, half-turns, or rotations, and for the domain of `2222`
 /// with a `skew` other than 0, the accuracy up to the same distance depends on

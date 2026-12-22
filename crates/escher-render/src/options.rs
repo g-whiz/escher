@@ -2,6 +2,7 @@ use glam::DVec3;
 
 use crate::colour::{Colour, Fill};
 use crate::error::{Error, Result};
+use crate::view::View;
 
 pub(crate) const LARGEST_SIDE: u32 = 16384;
 pub(crate) const LARGEST_PIXELS: u64 = 1 << 26;
@@ -115,7 +116,7 @@ pub enum BorderUnit {
 /// The validated options of a render: the image size, the sample grid, the
 /// border, the colours, the fold cap, the model of a hyperbolic domain, and
 /// the viewing rotation, the light, and the shading of the ball of a spherical
-/// domain.
+/// domain, and the part of the tiling that the image shows.
 ///
 /// Build it with [`RenderOptions::builder`], which starts from the defaults
 /// and checks every limit, so a value of this type always holds options that
@@ -145,6 +146,7 @@ pub struct RenderOptions {
     pub(crate) shading: Shading,
     pub(crate) model: HyperbolicModel,
     pub(crate) centre: Option<u32>,
+    pub(crate) view: Option<View>,
     pub(crate) fill: Fill,
 }
 
@@ -156,7 +158,8 @@ impl RenderOptions {
     /// samples in each pixel, a border 1 wide in [`BorderUnit::Pixels`] in
     /// [`Colour::BLACK`], a [`Colour::WHITE`] background, a fold cap of 1500
     /// steps, no viewing rotation, a light in the direction `(-1, 1, 2)`,
-    /// [`Shading::Phong`], [`HyperbolicModel::Disk`], and no centre corner.
+    /// [`Shading::Phong`], [`HyperbolicModel::Disk`], no centre corner, and
+    /// no view.
     pub fn builder(fill: Fill) -> RenderOptionsBuilder {
         RenderOptionsBuilder {
             options: Self {
@@ -173,6 +176,7 @@ impl RenderOptions {
                 shading: Shading::Phong,
                 model: HyperbolicModel::Disk,
                 centre: None,
+                view: None,
                 fill,
             },
         }
@@ -306,7 +310,9 @@ impl RenderOptionsBuilder {
     /// The yaw turns the front of the ball to the right, then the pitch turns
     /// it up, and then the roll turns the image counterclockwise, each about a
     /// fixed axis of the screen. Each angle must be finite. The rotation has no
-    /// effect on a hyperbolic or Euclidean domain.
+    /// effect on a hyperbolic or Euclidean domain. A rotation other than zero is
+    /// refused together with a [`view`](RenderOptionsBuilder::view), for every
+    /// domain.
     pub fn rotation(mut self, yaw: f64, pitch: f64, roll: f64) -> Self {
         self.options.rotation = [yaw, pitch, roll];
         self
@@ -361,27 +367,46 @@ impl RenderOptionsBuilder {
     ///
     /// Every position is accepted here, because the builder has no domain.
     /// [`Renderer::new`](crate::Renderer::new) refuses a position that the
-    /// domain does not have.
+    /// domain does not have. A centre corner is refused together with a
+    /// [`view`](RenderOptionsBuilder::view).
     pub fn centre(mut self, corner: u32) -> Self {
         self.options.centre = Some(corner);
+        self
+    }
+
+    /// Sets the view, the part of the tiling that the image shows.
+    ///
+    /// The view gives the point of the tiling at the middle of the image, the
+    /// turn of the picture about it, and the magnification, so it takes the
+    /// place of a centre corner and of the viewing rotation of the ball. It
+    /// moves only the tiling. The light, the size of the image, and the
+    /// hyperbolic model stay as the other options set them. A border in
+    /// [`BorderUnit::Pixels`] keeps its width in the image at every zoom.
+    ///
+    /// A view together with a [`centre`](RenderOptionsBuilder::centre) or with
+    /// a [`rotation`](RenderOptionsBuilder::rotation) other than zero is
+    /// refused, for every domain. [`Renderer::new`](crate::Renderer::new)
+    /// checks the centre of the view, because the builder has no domain.
+    pub fn view(mut self, view: View) -> Self {
+        self.options.view = Some(view);
         self
     }
 
     /// Checks the options and returns them.
     ///
     /// The options are checked in the order size, sample grid, border width,
-    /// fold cap, rotation, and light, and the first value outside its accepted
-    /// range is reported. The rotation and the light are checked for every
-    /// domain, although only a spherical domain reads them.
+    /// fold cap, rotation, light, and view, and the first value outside its
+    /// accepted range is reported. The rotation and the light are checked for
+    /// every domain, although only a spherical domain reads them.
     ///
     /// # Errors
     ///
     /// Returns an error of kind
     /// [`ErrorKind::InvalidOption`](crate::ErrorKind::InvalidOption) for a
     /// width or height of 0, a sample grid of 0, a negative or non-finite
-    /// border width, a rotation angle that is not finite, or a light direction
-    /// that is the zero vector or has a component that is not finite, and of
-    /// kind
+    /// border width, a rotation angle that is not finite, a light direction
+    /// that is the zero vector or has a component that is not finite, or a view
+    /// together with a centre corner or a rotation other than zero, and of kind
     /// [`ErrorKind::LimitExceeded`](crate::ErrorKind::LimitExceeded) for a
     /// value above its limit.
     pub fn build(self) -> Result<RenderOptions> {
@@ -411,6 +436,10 @@ impl RenderOptionsBuilder {
         if !light.is_finite() || largest == 0.0 {
             return Err(Error::light_direction());
         }
+        let turned = options.rotation.iter().any(|&angle| angle != 0.0);
+        if options.view.is_some() && (options.centre.is_some() || turned) {
+            return Err(Error::two_views());
+        }
         let scaled = light / largest;
         Ok(RenderOptions {
             light: scaled / scaled.length(),
@@ -439,6 +468,7 @@ mod tests {
     use super::{BorderUnit, HyperbolicModel, RenderOptions, RenderOptionsBuilder, Shading};
     use crate::colour::{Colour, Fill};
     use crate::error::ErrorKind;
+    use crate::view::View;
 
     fn builder() -> RenderOptionsBuilder {
         RenderOptions::builder(Fill::One(Colour::WHITE))
@@ -477,6 +507,7 @@ mod tests {
         assert_eq!(options.shading, Shading::Phong);
         assert_eq!(options.model, HyperbolicModel::Disk);
         assert_eq!(options.centre, None);
+        assert_eq!(options.view, None);
         assert_eq!(options.fill, Fill::One(Colour::WHITE));
     }
 
@@ -593,6 +624,27 @@ mod tests {
     fn centre_is_kept_for_every_position() {
         for corner in [0, 1, 3, u32::MAX] {
             assert_eq!(accepted(builder().centre(corner)).centre, Some(corner));
+        }
+    }
+
+    #[test]
+    fn view_is_kept_and_refused_beside_a_centre_corner_or_a_rotation() {
+        let view = View::HOME;
+        assert_eq!(accepted(builder().view(view)).view, Some(view));
+        assert_eq!(
+            accepted(builder().view(view).rotation(0.0, -0.0, 0.0)).view,
+            Some(view)
+        );
+        for other in [
+            builder().centre(0),
+            builder().rotation(0.0, 0.0, 1.0e-300),
+            builder().rotation(0.5, 0.0, 0.0),
+        ] {
+            rejected(
+                other.view(view),
+                ErrorKind::InvalidOption,
+                "cannot build render options: a view excludes a centre corner and a rotation",
+            );
         }
     }
 

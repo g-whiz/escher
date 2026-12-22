@@ -1,11 +1,13 @@
 use core::fmt;
+use core::iter;
 use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
+use std::sync::Arc;
 
 use glam::DVec2;
 
 use crate::error::{DECODE, Error, Result};
 use crate::options::check_size;
-use crate::view::MARGIN;
+use crate::screen::MARGIN;
 
 const TEXEL_BYTES: usize = 4;
 
@@ -29,7 +31,8 @@ const DECODER_BYTES: usize = 1 << 24;
 ///
 /// Build it with [`Image::decode_png`]. It has at least 1 by 1 and at most
 /// 16384 by 16384 texels. Its [`Debug`](fmt::Debug) output shows only its
-/// size.
+/// size. A clone shares the texels with the original, so cloning an image, or
+/// a [`Fill`](crate::Fill) that holds one, does not copy them.
 ///
 /// # Examples
 ///
@@ -45,7 +48,7 @@ const DECODER_BYTES: usize = 1 << 24;
 pub struct Image {
     width: u32,
     height: u32,
-    texels: Vec<u8>,
+    texels: Arc<[u8]>,
 }
 
 impl fmt::Debug for Image {
@@ -172,10 +175,11 @@ fn decode_stream(stream: &mut Stream<'_>) -> core::result::Result<Image, Failure
     let mut reader = decoder.read_info()?;
     let pixels = usize::try_from(u64::from(width) * u64::from(height))
         .expect("internal error: the pixel count of a checked size fits a usize");
-    let mut texels = vec![0; pixels * TEXEL_BYTES];
-    let output = reader.next_frame(&mut texels)?;
+    let mut texels: Arc<[u8]> = iter::repeat_n(0, pixels * TEXEL_BYTES).collect();
+    let buffer = Arc::make_mut(&mut texels);
+    let output = reader.next_frame(buffer)?;
     reader.finish()?;
-    expand(&mut texels, pixels, output.color_type.samples());
+    expand(buffer, pixels, output.color_type.samples());
     Ok(Image {
         width,
         height,
@@ -363,10 +367,12 @@ fn to_index(floor: f64) -> i64 {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use glam::DVec2;
 
     use super::{Image, Placement, sample};
-    use crate::colour::{Colour, decode_table};
+    use crate::colour::{Colour, Paint, decode_table};
     use crate::encode::encode_png;
 
     const WIDTH: u32 = 5;
@@ -776,6 +782,24 @@ mod tests {
         ] {
             assert_eq!(placement.inside(position), None, "{position}");
         }
+    }
+
+    #[test]
+    fn clone_of_an_image_and_of_its_paint_shares_the_texels() {
+        let file = match encode_png(2, 1, &[255, 0, 0, 0, 0, 255]) {
+            Ok(file) => file,
+            Err(error) => panic!("{error}"),
+        };
+        let image = match Image::decode_png(file.as_slice()) {
+            Ok(image) => image,
+            Err(error) => panic!("{error}"),
+        };
+        let copy = image.clone();
+        assert!(Arc::ptr_eq(&image.texels, &copy.texels));
+        let Paint::Image(painted) = Paint::Image(image.clone()).clone() else {
+            panic!("an image paint has no image");
+        };
+        assert!(Arc::ptr_eq(&image.texels, &painted.texels));
     }
 
     #[test]

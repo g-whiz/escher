@@ -10,9 +10,9 @@
 
 This document specifies the crate `escher-render`, which turns every `FundamentalDomain` that `escher-domain` builds into 8-bit sRGB pixels. It draws a hyperbolic domain in the Poincare disk, the half-plane, the band, or the Klein disk, a Euclidean domain in the plane, and a spherical domain as a lit ball. It also draws the polygon masks and face masks on which a user paints, decodes PNG images for fills, and encodes PNG files in memory. Section 4 of the domain design lists the domains with their limits.
 
-A caller that renders, such as a user interface, needs Section 3.1 for the public interface, Section 3.2 for the bands of rows, Section 4.1 for the options, and Sections 5.1, 5.8, 5.9, 5.16, and 5.34 for the view and the projections.
+A caller that renders, such as a user interface, needs Section 3.1 for the public interface, Section 3.2 for the bands of rows, Section 4.1 for the options, Sections 5.1, 5.8, 5.9, and 5.16 for the projections, and Sections 5.34 and 5.38 for the view and its movements.
 
-The command line owns its options, the split into bands, and every file (the command-line design), and `escher-scene` the parsing of colours, the default colours, and the choice of a colouring or an arrangement (`docs/design/scene.md`). `escher-geometry` owns the isometries, the model maps, and the wall distances, `escher-domain` the domains, and `escher-group` the search of colourings and arrangements. Section 4 of `docs/design/roadmap.md` lists what comes later, such as analytic antialiasing and a free shift or zoom of the view.
+The command line owns its options, the split into bands, and every file (the command-line design), and `escher-scene` the parsing of colours, the default colours, and the choice of a colouring or an arrangement (`docs/design/scene.md`). `escher-geometry` owns the isometries, the model maps, and the wall distances, `escher-domain` the domains, and `escher-group` the search of colourings and arrangements. Section 4 of `docs/design/roadmap.md` lists what comes later, such as analytic antialiasing.
 
 ## 2. Requirements Language
 
@@ -48,9 +48,13 @@ Samples and views:
 - screen tangents: The vectors $T_1$ and $T_2$, the change of the point of the linear model for a step of one pixel along each axis of the screen. The fold carries them with the point.
 - hyperbolic model: The variant of `HyperbolicModel` in which a hyperbolic domain is drawn (Section 5.16).
 - viewing matrix: The rotation $V$ that turns the ball (Section 5.9).
+- view: The part of the tiling that an image shows, with its turn and magnification. The public type `View` holds one.
+- screen map: The private map from the screen position of a sample to its point of the linear model and its screen tangents.
 - canonical view: The view of Section 5.1, 5.8, 5.9, or 5.16, by the geometry and the hyperbolic model, with the centre of the domain at the centre of the image and, on the ball, no viewing rotation (`DEC-12`, `DEC-76`).
+- home view: `View::HOME`, which gives the canonical view.
 - centre corner: The vertex $V_k$ that the option `centre` names by its position $k$ in `vertices()`, counted from 0.
 - centred view: The canonical view composed with the placement isometry that maps the origin to the centre corner (Section 5.34).
+- pan limit: The largest distance of the centre of a view from the origin that a movement of the view allows (Section 5.38).
 - placed point: The point of a sample after the placement isometry, which enters the fold.
 - outside sample: A sample of a hyperbolic domain whose model position or disk position the map to the hyperboloid rejects (Sections 5.2 and 5.16), or a sample on or outside the rim of the ball (Section 5.9).
 - rim distance: The distance $(1 - \lvert z \rvert) / h$ in pixels from a sample at the ball position $z$ to the rim of the ball.
@@ -207,6 +211,15 @@ pub enum HyperbolicModel { Disk, HalfPlane, Band, Klein }
 #[non_exhaustive]
 pub enum BorderUnit { Pixels, Intrinsic }
 
+pub struct View;
+impl View {
+    pub const HOME: Self;
+    pub fn new(centre: DVec3, turn: f64, zoom: f64) -> Result<Self>;
+    pub fn centre(self) -> DVec3;
+    pub fn turn(self) -> f64;
+    pub fn zoom(self) -> f64;
+}
+
 pub struct RenderOptions;
 impl RenderOptions {
     pub fn builder(fill: Fill) -> RenderOptionsBuilder;
@@ -228,6 +241,7 @@ impl RenderOptionsBuilder {
     pub fn shading(self, shading: Shading) -> Self;
     pub fn model(self, model: HyperbolicModel) -> Self;
     pub fn centre(self, corner: u32) -> Self;
+    pub fn view(self, view: View) -> Self;
     pub fn build(self) -> Result<RenderOptions>;
 }
 
@@ -236,6 +250,9 @@ impl Renderer {
     pub fn new(domain: &FundamentalDomain, options: RenderOptions) -> Result<Self>;
     pub fn render_rows(&self, first_row: u32, pixels: &mut [u8]) -> Result<RenderStats>;
     pub fn render(&self) -> (Vec<u8>, RenderStats);
+    pub fn dragged(&self, view: View, from: DVec2, to: DVec2) -> Option<View>;
+    pub fn zoomed(&self, view: View, at: DVec2, factor: f64) -> Option<View>;
+    pub fn turned(&self, view: View, angle: f64) -> Option<View>;
 }
 
 pub struct RenderStats;
@@ -271,9 +288,9 @@ pub enum ErrorKind { InvalidOption, LimitExceeded, InvalidBuffer, Encoding, Deco
 pub type Result<T> = core::result::Result<T, Error>;
 ```
 
-`DVec3` is the `glam` type of `DEC-4`, and `FundamentalDomain`, `Colouring`, `Presentation`, and `Word` come from `escher-domain` and `escher-group`. The crate re-exports none of these crates, so a caller declares each that it names.
+`DVec2` and `DVec3` are the `glam` types of `DEC-4`, and `FundamentalDomain`, `Colouring`, `Presentation`, and `Word` come from `escher-domain` and `escher-group`. The crate re-exports none of these crates, so a caller declares each that it names.
 
-`Fill` is not `Copy`, and cloning it copies the texels of every image fill. The Wythoff and whole-face fills keep their construction in a `Box`, because it is much larger than the other variants. An image exists only as a paint of a coset fill or a whole-face fill (`DEC-91`, `DEC-68`).
+`Fill` is not `Copy`. The clones of an `Image` share its texels through an `Arc`, so a caller can build a new `Renderer` for each view from a clone of the fill without copying them. The Wythoff and whole-face fills keep their construction in a `Box`, because it is much larger than the other variants. An image exists only as a paint of a coset fill or a whole-face fill (`DEC-91`, `DEC-68`).
 
 `Wythoff` and `WholeFace` are types apart from their fills, because a caller needs the number of face types to choose default colours, and the presentation, stabilizer words, and index to search the arrangements, before it can build a fill (`DEC-115`).
 
@@ -292,7 +309,7 @@ RND-3. The colour of each pixel MUST depend only on the domain, the options, and
 
 A `Renderer` keeps no reference to its domain. Every public type is `Send`, `Sync`, and `'static` (CONC-1 of the coding standard). Every constructor checks its input and never panics, so no caller checks an invariant of a built value.
 
-`Renderer::new` checks the centre corner first (RND-80) and then the fill against the domain (RND-41, RND-68, RND-76). Every other combination of options and domain is valid.
+`Renderer::new` checks the centre corner first (RND-80), then the centre of the view (RND-88), and then the fill against the domain (RND-41, RND-68, RND-76). Every other combination of options and domain is valid.
 
 This table states what the signatures do not show:
 
@@ -325,14 +342,15 @@ The crate has these private modules, each a file under `src/`:
 
 - `lib.rs`: The crate documentation and the re-exports. Under `#[cfg(test)]` it loads `tests/render/reference.rs` and `tests/render/golden_images.rs` through `#[path]`, so that the unit tests share them with the integration tests.
 - `error.rs`: `Error`, `ErrorKind`, `Result`, and the private detail enum.
-- `colour.rs`: `Colour`, `Fill`, `Paint`, `CosetFill` with its checks, and the sRGB transfer function.
+- `colour.rs`: `Colour`, `Fill`, `Paint`, `CosetFill` with its checks, and the sRGB transfer function with its table.
 - `image.rs`: `Image`, its decoding and limits, the mask and arrangement placements, and the bilinear sampling.
 - `mask.rs`: `Masks`, the mask polygon, the mask map, the seam classes, and the private function that draws every mask.
 - `wythoff.rs`: `Wythoff`, `WythoffFill`, and the face of a sample.
 - `whole_face.rs`: `WholeFace`, `FaceType`, `EdgeMeeting`, `WholeFaceFill`, the reading of an arrangement, and the picture of a sample.
 - `options.rs`: The options with their defaults and limits.
 - `fold.rs`: `Fold`, `fold`, and the one private fold.
-- `view.rs`: The private view, which maps a sample to a point of the linear model with its screen tangents.
+- `view.rs`: `View`, its limits, and its placement isometry.
+- `screen.rs`: The private screen map, the movements of a view, and the pan limits.
 - `renderer.rs`: `Renderer`, `RenderStats`, the border tests, the shading, and the colour of a sample and of a pixel.
 - `encode.rs`: `encode_png`.
 
@@ -340,7 +358,7 @@ The crate has these private modules, each a file under `src/`:
 
 These items stay private or belong to other crates:
 
-- The view. Each geometry has one canonical view, and the options carry everything that a caller can change: the viewing rotation, the hyperbolic model, and the centre corner. A change that lets the caller place the view freely, such as a shift or a zoom, makes the view public.
+- The screen map and the placement isometry, because the options and `View` carry everything that a caller can change about the view.
 - The mask polygon, the mask map, and the sampler of an image fill, because `Renderer::new` builds them from the domain (`DEC-88`).
 - The generator point, the perpendiculars, the face of a sample, the flat face polygon, and the picture point.
 - The search of colourings and arrangements, their ids, and default colours, which belong to `escher-group` and `escher-scene`.
@@ -367,6 +385,7 @@ RND-4. `RenderOptionsBuilder::build` MUST return `InvalidOption` or `LimitExceed
 | `shading` | `Shading` | `Shading::Phong` | Any | None |
 | `model` | `HyperbolicModel` | `HyperbolicModel::Disk` | Any | None |
 | `centre` | A position in `vertices()` of the domain, counted from 0 | None, the canonical view | Any `u32` | None from `build`. `Renderer::new` checks it (RND-80) |
+| `view` | `View` | None, the canonical view | Any `View`, without the option `centre` and with a `rotation` of 0, because the options would name two views | `InvalidOption`. `Renderer::new` checks the centre of the view (RND-88) |
 | `fill` | `Fill` | None, given to `builder` | Any | None |
 
 `build` checks the options in the order of the rows and reports the first that fails. `Masks::render`, `WholeFace::render_mask`, and `Image::decode_png` check their sizes against the row `size`.
@@ -385,18 +404,18 @@ RND-5. The crate MUST take every colour as 8-bit sRGB through `Colour::from_srgb
 
 ## 5. Rendering a Sample
 
-The view maps each sample to a point of the linear model with two screen tangents. Four projections do this, chosen by the geometry and the hyperbolic model:
+The screen map takes each sample to a point of the linear model with two screen tangents. Four projections do this, chosen by the geometry and the hyperbolic model:
 
-| View | Section |
+| Projection | Section |
 | --- | --- |
 | The Poincare disk | 5.1 and 5.2 |
 | The half-plane, the band, and the Klein disk | 5.16 |
 | The Euclidean plane | 5.8 |
 | The ball | 5.9, with the shading of Section 5.10 |
 
-A centre corner then moves the point (Section 5.34). Every later step is the same for every view: the fold (Section 5.3), the border test (Section 5.4, 5.17, or 5.26), the colour of the sample (Section 5.5), and the mean of the samples (Section 5.6).
+These sections give the scales $h$ and $g$ at the zoom 1. The zoom of a `View` divides them, and a centre corner or a `View` then moves the point (Section 5.34). Every later step is the same for every view: the fold (Section 5.3), the border test (Section 5.4, 5.17, or 5.26), the colour of the sample (Section 5.5), and the mean of the samples (Section 5.6).
 
-RND-23. `Renderer::new` MUST choose the view from `geometry()` of the domain, and for a hyperbolic domain from the option `model`, because the fold and the border test accept the walls of any domain, and a domain drawn through the view of another geometry gives a plausible but wrong image without an error. The choice is a `match` with no wildcard arm (TYPE-7 of the coding standard).
+RND-23. `Renderer::new` MUST choose the projection from `geometry()` of the domain, and for a hyperbolic domain from the option `model`, because the fold and the border test accept the walls of any domain, and a domain drawn through the projection of another geometry gives a plausible but wrong image without an error. The choice is a `match` with no wildcard arm (TYPE-7 of the coding standard).
 
 ### 5.1. Screen to Disk
 
@@ -416,7 +435,7 @@ The grid follows the 4 by 4 grid of [NS] (Section 7.3 of the rendering reference
 
 ### 5.2. Disk to Hyperboloid
 
-The renderer maps $z$ to the point $x =$ `hyperbolic::from_disk(z)`. When `from_disk` returns `None`, the sample is an outside sample (GEO-9 of the geometry design). The view applies no isometry, because the domain design places the centre of the domain at `hyperbolic::ORIGIN` (Section 6.3 of the domain design).
+The renderer maps $z$ to the point $x =$ `hyperbolic::from_disk(z)`. When `from_disk` returns `None`, the sample is an outside sample (GEO-9 of the geometry design). The canonical view applies no isometry, because the domain design places the centre of the domain at `hyperbolic::ORIGIN` (Section 6.3 of the domain design).
 
 The screen tangents are the partial derivatives of that map in $z_1$ and $z_2$, times $h$. With $d = 1 - \lvert z \rvert^2$, computed as `from_disk` computes it, they are
 
@@ -485,6 +504,14 @@ The parity colouring rests on `UNV-18`, with the flip parity of [ZUCKER] and [NS
 The colour of a pixel is the mean of its $n^2$ samples in linear light, each channel separately, after the shading. `Colour::to_srgb8` encodes it with the sRGB transfer function, clamps the result to the range 0 to 1, and rounds $255$ times it to the nearest integer. `Colour::from_srgb8` decodes each byte divided by 255.
 
 RND-11. The crate MUST implement the sRGB transfer function as Section 7.5 of the rendering reference states it, in both directions, and MUST NOT take a constant of the function from any other place, because a constant that differs from the source shifts every colour of every image in a way that a human would not notice.
+
+A `Renderer` holds a table that replaces most calls of the power function, which take a large part of the time at one sample for each pixel. The masks call `encode`, the direct form, for every channel. The table works in these steps:
+
+1. For each byte $b$ from 1 to 255, `Renderer::new` computes the threshold at which the encoded value rounds up to $b$, by decoding $(b - 1/2)/255$.
+2. It divides $[0, 1]$ into 4096 equal cells, each of which holds the byte at its start. One more cell holds the byte of 1.
+3. To encode a value, the renderer compares it with the next threshold after the start of its cell. A cell holds at most one. For a value within $10^{-9}$ of that threshold, outside $[0, 1]$, or NaN, it calls `encode` instead.
+
+RND-90. The table MUST give the byte of `encode` for every input, because another byte would change a committed image.
 
 RND-12. `encode_png` MUST write an RGB image of bit depth 8 with the sRGB chunk and no gAMA or cHRM chunk, and MUST return the file as bytes in memory, because a viewer that lacks the sRGB chunk may show the pixels in another colour space, and the library leaves every file to the command line. The sRGB chunk names the perceptual rendering intent. The PNG specification recommends a gAMA chunk beside the sRGB chunk, and leaving it out is a choice of this design.
 
@@ -642,7 +669,7 @@ That each construction gives the group of its signature is `UNV-11` and `UNV-34`
 
 The option `model` chooses the hyperbolic model. Every model leads to the same point of the hyperboloid, with screen tangents of its own, so every later step runs unchanged.
 
-RND-50. With `HyperbolicModel::Disk` and no centre corner, the renderer MUST compute the points and screen tangents of a hyperbolic domain by the operations of Sections 5.1 and 5.2 and no other, because another order of operations, such as a multiplication by an identity Jacobian, can move a sample across a border and change a committed image.
+RND-50. With `HyperbolicModel::Disk` at the canonical view, the renderer MUST compute the points and screen tangents of a hyperbolic domain by the operations of Sections 5.1 and 5.2 and no other, because another order of operations, such as a multiplication by an identity Jacobian, can move a sample across a border and change a committed image.
 
 For the other models, the renderer maps each sample in these steps:
 
@@ -661,7 +688,7 @@ The canonical view of each model is the owner's decision `DEC-76`:
 | Band | $2/H$ | $w = v$ | The band position 0 | The lines $w_2 = \pm 1$ lie on the bottom and top edges |
 | Klein | Section 5.1 | $w = v$ | The centre of the Klein disk | A margin $m$ on the shorter side |
 
-In every model the centre of the image is the image of the centre of the disk. A wider image shows more of the half-plane or the band along the first axis.
+The centre of the image is then the image of the centre of the disk in every model. At another zoom, the position $v$ is magnified about the centre of the image, so the edges of the model no longer lie on those of the image. A wider image shows more of the half-plane or the band along the first axis.
 
 RND-51. For the half-plane, the band, and the Klein model, the renderer MUST compute each sample by the steps of this section, and MUST take the disk position and the model Jacobian from `escher-geometry` only, because a second copy of a model map could differ from the one that the tests of `escher-geometry` check.
 
@@ -683,7 +710,7 @@ RND-56. The intrinsic border test MUST NOT read the hyperbolic model, the image 
 
 Where a tile is smaller than a pixel, such as near the limit circle, an intrinsic border is narrower than the spacing of the samples, so it breaks into separate samples or vanishes. Supersampling does not prevent this.
 
-On a hyperbolic or spherical domain, the intrinsic unit calls an inverse hyperbolic sine or an arcsine of the platform mathematics library for each sample and side, and the band model a complex hyperbolic tangent for each sample. In every other case the library enters an image only through the domain, the viewing matrix, and the sRGB transfer function.
+On a hyperbolic or spherical domain, the intrinsic unit calls an inverse hyperbolic sine or an arcsine of the platform mathematics library for each sample and side, and the band model a complex hyperbolic tangent for each sample. In every other case the library enters an image only through the domain, the viewing matrix, the placement isometry, and the sRGB transfer function.
 
 ### 5.19. Polygon Masks
 
@@ -1003,25 +1030,43 @@ RND-76. `Renderer::new` MUST refuse with `InvalidOption` a `Fill::WholeFace` who
 
 RND-79. A change to the support of several pictures MUST NOT change any result or face mask of an arrangement with one picture (`DEC-124`), or anything of the other fills or of `Masks`, for the reason of RND-32.
 
-### 5.34. Centred View
+### 5.34. Placement of the View
+
+One of two options moves the canonical view.
 
 The option `centre` names the centre corner $V_k$, entry $k$ of `vertices()` (`DEC-130`, `DEC-131`, `DEC-134`). Its position is that of the corner angle on the line `Corner angles in degrees` of `escher info`, counted from 0. A flat vertex of angle $\pi$ is a corner too. The centred view shows $V_k$ where the canonical view shows the centre of the domain.
 
+The option `view` holds a `View` with these values:
+
+| Value | Meaning | In `View::HOME` | Accepted |
+| --- | --- | --- | --- |
+| `centre` | The tiling point at the centre of the image, as a vector of the linear model | $(0, 0, 1)$ | A positive multiple of a point of the geometry, within distance 7 of the origin in the hyperbolic plane and 65 in the Euclidean plane |
+| `turn` | The counterclockwise turn of the picture about the centre of the image, in radians | 0 | Any finite number |
+| `zoom` | The magnification about the centre of the image | 1 | 0.25 to 64 |
+
+`View::HOME` fits every geometry. Any other centre belongs to one geometry, so a caller resets the view when the geometry changes. The limits do not depend on the image, so a stored view is valid at every size, in every shape, and in every hyperbolic model.
+
+RND-88. `View::new` MUST return `InvalidOption` for a turn or a zoom outside this table, and `Renderer::new` MUST return it for a centre outside the table, after the check of RND-80 and before the checks of the fill, because the samples around a centre farther out can take a wrong tile, and only `Renderer::new` knows the geometry.
+
 RND-80. `Renderer::new` MUST return `InvalidOption` when $k$ is not below the number of vertices of the domain, which includes every position on the domain of `1`, and MUST make this check before the checks of the fill, because a picture drawn in another view than the one that the user named would hide the mistake.
 
-`Renderer::new` builds the placement isometry once (`DEC-135`):
+`Renderer::new` builds the placement isometry once (`DEC-135`). Let $T(x)$ and $R(\varphi)$ be the matrices that `translation` and `rotation` of the module of `escher-geometry` for the geometry give for the point $x$ and the angle $\varphi$. The isometry is $P = T(V_k)$ for a centre corner, and for a `View` with the centre $c$ and the turn $\theta$
 
-| Geometry | Placement isometry | Where the view applies it |
-| --- | --- | --- |
-| Hyperbolic, in every model | $P$ = `hyperbolic::translation(V_k)` | $P x$, $P T_1$, and $P T_2$, after the lift of Section 5.2 or step 5 of Section 5.16 |
-| Euclidean | $P$ = `euclidean::translation(V_k)` | $P x$, $P T_1$, and $P T_2$, after Section 5.8 |
-| Spherical | $K$ = `spherical::translation(V_k)` | The product $K V^{\mathsf{T}}$, computed once, takes the place of $V^{\mathsf{T}}$ in Section 5.9 |
+$$P = T(c) \, R(-\theta)$$
 
-The design adds no further turn about the corner. On the ball, the placement brings the corner to the front, and the viewing rotation then turns the ball. The light does not move.
+| Geometry | Where the renderer applies $P$ |
+| --- | --- |
+| Hyperbolic, in every model | $P x$, $P T_1$, and $P T_2$, after the lift of Section 5.2 or step 5 of Section 5.16 |
+| Euclidean | $P x$, $P T_1$, and $P T_2$, after Section 5.8 |
+| Spherical | In Section 5.9, $P V^{\mathsf{T}}$, computed once, takes the place of $V^{\mathsf{T}}$ for a centre corner, and $P$ alone for a `View` |
 
-RND-81. Without a centre corner, the renderer MUST compute every sample by the operations of the canonical view, and MUST NOT multiply by an identity placement, because an extra product can move a sample across a border and change a committed image. No test can detect such a product, so a reviewer checks this rule by reading the code.
+The design adds no further turn about a centre corner. On the ball, the placement brings the corner to the front, and the viewing rotation then turns the ball. The light does not move.
 
-RND-82. With a centre corner, the renderer MUST apply the placement isometry to the point and to both screen tangents as the table states, after the lift and before the fold, and the fold, the border test, the fills, and the shading MUST NOT read the centre corner, because the centred view draws the same tiling, and a later branch would give a centred picture a rule of its own (`DEC-136`).
+The sources of the form of $P$ are in the geometry reference: Section 6.1 and equation 13 of [HT] in Section 7.1 for the hyperbolic plane, Section 12 for the Euclidean plane, and Section 11.1 for the matrices of the sphere.
+
+RND-81. Without a centre corner, and with no `View` or one whose normalized centre is exactly the origin and whose turn is exactly 0, the renderer MUST compute every sample by the operations of the canonical view, and MUST NOT multiply by an identity placement, because an extra product can move a sample across a border and change a committed image, and the image of the home view would then differ from that of `escher render`. No test can detect every such product, so a reviewer checks this rule by reading the code.
+
+RND-82. With a centre corner or a `View`, the renderer MUST apply the placement isometry to the point and to both screen tangents as the table states, after the lift and before the fold, and the fold, the border test, the fills, and the shading MUST NOT read the centre corner or the `View`, because every view draws the same tiling, and a later branch would give a moved picture a rule of its own (`DEC-136`).
 
 The domain itself stays at the origin, because its walls and pairings are most accurate there (Section 6.3 of the domain design).
 
@@ -1115,6 +1160,57 @@ RND-86. For a construction with several face types, the renderer MUST compute th
 
 RND-87. A change to the support of several face types MUST NOT change any listing, id, edge pairing, decision, colour, statistic, or face mask of a regular construction, except where the arrangement placement places several pictures, or anything of the other fills or of `Masks`, for the reason of RND-32. For a regular construction, `WholeFace` MUST keep the steps of Sections 5.29 to 5.32 for the same reason.
 
+### 5.38. Movements of the View
+
+The renderer turns pointer movements into views, because it owns the screen map:
+
+| Method of `Renderer` | Result |
+| --- | --- |
+| `dragged(view, from, to)` | The view in which the tiling point that `view` shows at `from` is at `to` |
+| `zoomed(view, at, factor)` | `view` with its zoom multiplied by `factor` and clamped to its range, and the tiling point at `at` kept in place |
+| `turned(view, angle)` | `view` with `angle` added to `turn` |
+
+A position is in pixels from the top left corner of the image, as $p$ in Section 5.1. Each method starts from the `View` that the caller gives. It reads the size and the hyperbolic model of the options but not their view, so one renderer serves a whole drag.
+
+Let $P$ be the placement isometry of `view`, and let $A$ and $B$ be the points to which the screen map lifts `from` and `to` at the zoom of `view`, before the placement. The new placement is $P' = P M$, where the movement $M$ is an isometry with $M B = A$. Many isometries meet that condition, and the choice decides how much the picture turns under the pointer:
+
+| Projection | Movement $M$ |
+| --- | --- |
+| Euclidean plane | The translation by $A - B$ |
+| Poincare and Klein disk | $T(C)$, with $C$ the point of the disk position $c$ below |
+| Half-plane | $w \mapsto s w + t$, with $s = a_2 / b_2$ and $t = a_1 - s b_1$ for the half-plane positions $a$ and $b$ of $A$ and $B$ |
+| Band | $T(A) \, T(B)^{-1}$ |
+| Ball | $(2 N N^{\mathsf{T}} - I)(2 B B^{\mathsf{T}} - I)$ for $N = (A + B) / \lvert A + B \rvert$, the least rotation from $B$ to $A$ |
+
+In the disk, with the disk positions $a$ and $b$ of $A$ and $B$ as complex numbers and $q = a - b$,
+
+$$c = \frac{q + a b \bar{q}}{1 - \lvert a b \rvert^2}$$
+
+solves $(b + c)/(1 + \bar{c} b) = a$, the translation of [HT], equation 18, applied to $b$. The rule of the band would hold the point too, but it visibly turns the picture near the rim of the disk and in the half-plane.
+
+The new view keeps $c' = P' O$, normalized, for the origin $O$, and the angle $\theta'$ for which $T(c')^{-1} P' = R(-\theta')$. Storing the centre and the angle keeps rounding errors from collecting over many movements. In the half-plane, a drag changes the stored turn, although the picture only slides and scales. There and in the band, `turned` is a hyperbolic rotation about the centre of the view, so the picture does not turn rigidly. In hyperbolic and spherical geometry, a drag along a loop can leave the picture turned.
+
+`zoomed` applies the same movement, with $A$ and $B$ lifted from `at` under the old and the new zoom. When the movement cannot be computed, such as for a position outside the model at either zoom, it magnifies about the centre of the image.
+
+The pan limits keep the samples inside the range of accuracy of Section 6.4. They depend on the width $W$, the height $H$, and the zoom $z$:
+
+| Geometry or model | Pan limit |
+| --- | --- |
+| Hyperbolic, every model | 7. Samples within distance 7.5 of the centre then stay accurate, and in the disk the rest is a ring about a thousandth of the radius wide |
+| Band, in addition | $14.5 - \pi W / (2 H z)$ |
+| Euclidean | 65 less half the diagonal of the visible part of the plane |
+| Spherical | None |
+
+Where a limit would be negative it is 0, which allows only the origin.
+
+RND-89. `dragged` MUST return no view whose centre lies beyond the pan limit and farther from the origin than that of the given view, and `zoomed` MUST move a centre beyond the limit at the new zoom straight toward the origin to $10^{-9}$ inside the limit, or to the origin when the limit is smaller than that, because samples beyond a limit can take a wrong tile, and zooming out would otherwise stick. The margin keeps rounding from making `Renderer::new` refuse the centre. `dragged` does not clamp, and `Renderer::new` and `turned` apply no pan limit.
+
+All three methods return `None` for a view that `Renderer::new` refuses. Besides that:
+
+- `dragged` returns `None` when `from` or `to` lies outside the model or the ball, when the new centre cannot be computed, and under RND-89.
+- `zoomed` returns `None` only for a factor that is not finite and positive.
+- `turned` returns `None` when the new turn is not finite.
+
 ## 6. Numerical Behaviour
 
 The tests hold the bounds that this section names, measured against the reference arithmetic of Section 8.3. The tests print the measured values.
@@ -1146,7 +1242,7 @@ A non-finite value gives an unconverged fold, a border sample, or an outside sam
 | An infinite $f_i$ with a finite $g_i$ | Not a border sample by side $i$ |
 | A NaN disk position or ball position | Outside sample |
 
-RND-14. `fold` and the renderer MUST NOT panic for any input, including any `f64` bit pattern of the point and any domain that `build` or `build_with` returns, because a panic stops the caller's whole program (ERR-5 of the coding standard).
+RND-14. `fold`, the renderer, and the movements of Section 5.38 MUST NOT panic for any input, including any `f64` bit pattern of a point, a view, or a position, and any domain that `build` or `build_with` returns, because a panic stops the caller's whole program (ERR-5 of the coding standard).
 
 ### 6.4. Range of Accuracy
 
@@ -1155,14 +1251,14 @@ The range of accuracy depends on the domain and the view:
 | Domain or view | Range of accuracy | Section |
 | --- | --- | --- |
 | Hyperbolic | Disk positions with $\lvert z \rvert \le 1 - 10^{-6}$, a hyperbolic distance of about 14.5 from the centre (Section 4.7 of the rendering reference) | 6.4 |
-| Euclidean | Plane positions within distance 65 of the centre | 6.6 |
+| Euclidean | Plane positions within distance 65 of the origin | 6.6 |
 | Spherical | Vectors of largest coordinate at least $10^{-300}$ whose fold converges | 6.7 |
 | Rotation domain | That of its geometry, except near some vertices of large order | 6.8 |
 | Reflection polygon and its double | As hyperbolic, for the shapes of the polygon domain set only | 6.9 |
 | Wallpaper domain | As Euclidean, for the settings of the wallpaper domain set only | 6.10 |
 | Spherical group domain | As spherical, for the spherical group domain set only | 6.11 |
 | Another hyperbolic model | The samples whose disk position lies in the range | 6.12 |
-| Centred view | The samples whose placed point lies in the range, with the distances measured from the origin and not from the centre of the image | 6.13 |
+| Centre corner or `View` | The samples whose placed point lies in the range, with the distances measured from the origin and not from the centre of the image | 6.13 |
 
 RND-15, RND-25, and RND-30 cover the reflection triangles, rectangles, and lunes. Sections 6.8 to 6.11 state the bounds of the other domains.
 
@@ -1174,11 +1270,11 @@ The tests bound the folded point against the replay of its side sequence, the nu
 
 ### 6.6. Euclidean Domains
 
-The error of the folded point grows faster than linearly with the distance from the centre, because both the coordinates and the step count grow. The last coordinate stays exactly 1, because the last row of every pairing is exactly $(0, 0, 1)$.
+The error of the folded point grows faster than linearly with the distance from the origin, because both the coordinates and the step count grow. The last coordinate stays exactly 1, because the last row of every pairing is exactly $(0, 0, 1)$.
 
 For `*2222` with `aspect` 1 or 4, an image whose sides are powers of two, and a sample grid of 1, 2, 4, 8, or 16, every value of the construction, the view, the fold, and the border estimate is a dyadic rational that `f64` holds exactly. The image then does not depend on the platform, and the periodicity tests assert exact equality. A change of $S$ or of the placement of these domains breaks this.
 
-RND-25. For a Euclidean domain, the renderer and `fold` MUST meet the bounds of the tests for plane positions within distance 65 of the centre of the image, and beyond it MUST only return without a panic and report the fold as converged or unconverged, because samples far away reach the fold cap, and a promise there would be false.
+RND-25. For a Euclidean domain, the renderer and `fold` MUST meet the bounds of the tests for plane positions within distance 65 of the origin, and beyond it MUST only return without a panic and report the fold as converged or unconverged, because samples far away reach the fold cap, and a promise there would be false.
 
 The canonical view of an image whose longer side is at most 16 times its shorter side lies within the range. In a more elongated image, samples beyond it can reach the cap and take the border colour.
 
@@ -1206,7 +1302,7 @@ RND-42. For a reflection polygon and its double, the renderer and `fold` MUST me
 
 The step count and the error of the fold depend on `aspect` and `skew`, which are untrusted. For the rectangular groups with `aspect` 1 or 4, the exactness of Section 6.6 holds too, because their translations, half-turns, and glide reflections have exact entries (DOM-51 of the domain design). It does not hold for a slanted side or a kite.
 
-RND-45. For a wallpaper domain, the renderer and `fold` MUST meet the bounds of the tests for the settings of the wallpaper domain set at plane positions within distance 65 of the centre of the image, and for every other setting and beyond that distance MUST only return without a panic and report the fold as converged or unconverged, because a bound measured on some settings would be false for others. For a wallpaper domain, RND-45 takes the place of RND-25.
+RND-45. For a wallpaper domain, the renderer and `fold` MUST meet the bounds of the tests for the settings of the wallpaper domain set at plane positions within distance 65 of the origin, and for every other setting and beyond that distance MUST only return without a panic and report the fold as converged or unconverged, because a bound measured on some settings would be false for others. For a wallpaper domain, RND-45 takes the place of RND-25.
 
 The tests also hold a step bound for each group at distance 65, with a small margin, because 8 times the largest count of `o` exceeds the default cap. A change that moves one fold decision can break it (point 41 of Section 12.3).
 
@@ -1226,11 +1322,13 @@ RND-53. In the half-plane, the band, and the Klein model, the renderer MUST meet
 
 The bound on the tangents is the largest for the Klein model, whose Jacobian loses accuracy as $1/(1 - \lvert w \rvert^2)$ near the unit circle.
 
-### 6.13. Centred Views
+### 6.13. Moved Views
 
-A centred view moves the samples relative to the domain, and not the fold. It adds the rounding of one product with the placement matrix to the point and to each tangent, which no test bounds on its own.
+A centre corner or a `View` moves the samples relative to the domain, and not the fold. It adds the rounding of one product with the placement matrix to the point and to each tangent, which no test bounds on its own.
 
-RND-83. With a centre corner, the renderer MUST meet the bounds of Section 6 for every sample whose placed point lies in the range of accuracy of its domain, and for every other sample MUST only return without a panic and give a colour of Section 5.5, because the bounds are measured on points relative to the domain.
+The tests bound by how many pixels a movement misses the tiling point that it holds. For the band, the bound holds on the views of the tests only, and a zoom of another view can miss the point by more.
+
+RND-83. With a centre corner or a `View`, the renderer MUST meet the bounds of Section 6 for every sample whose placed point lies in the range of accuracy of its domain, and for every other sample MUST only return without a panic and give a colour of Section 5.5, because the bounds are measured on points relative to the domain.
 
 ## 7. Errors
 
@@ -1247,8 +1345,9 @@ RND-18. `Display` for `Error` MUST be `cannot `, the operation, `: `, and the te
 | Kind | Operation | When |
 | --- | --- | --- |
 | `InvalidOption`, `LimitExceeded` | `build render options` | A value outside the accepted values of Section 4.1 |
+| `InvalidOption` | `build view` | A turn or a zoom outside the table of Section 5.34 (RND-88) |
 | `InvalidOption` | `build coset fill` | A condition of Section 5.12 fails |
-| `InvalidOption` | `build renderer` | A centre corner that the domain does not have (RND-80), a fill of another domain or side presentation (RND-41, RND-68, RND-76), or an image fill on a domain without a mask polygon (RND-41) |
+| `InvalidOption` | `build renderer` | A centre corner that the domain does not have (RND-80), a centre of the view outside the table of Section 5.34 (RND-88), a fill of another domain or side presentation (RND-41, RND-68, RND-76), or an image fill on a domain without a mask polygon (RND-41) |
 | `InvalidBuffer` | `render rows` | A buffer that does not hold whole rows, or a band outside the image (Section 3.2) |
 | `InvalidBuffer` | `encode image` | A width or a height of 0, or a buffer whose length is not $3WH$ |
 | `Encoding` | `encode image` | `png` reports an error |
@@ -1289,6 +1388,8 @@ The tests form these layers:
 | Wythoff constructions | The face rule and the regions of the faces in the reference, on whole images | A wrong face rule or generator point, and a face or border on the wrong side |
 | Whole faces, with one and several face types | A walk over the faces in the reference, orbits computed from the coset table without the code of the crate, and arrangements worked by hand | A wrong stabilizer, picture, meeting, or flag, a picture split, doubled, or turned, and a mask at a scale of its own |
 | Centred views | The position of the corner and of the centre in the reference | A placement on the fold side, by the inverse, or in the wrong order with the viewing rotation |
+| Views and movements | The held point at the pointer after a drag or a zoom, the character of each movement, the bytes of the canonical view, the image of a centre corner, and the same view moved near the origin by a group element | A wrong movement, order of factors, sign, or model map, a needless product, and a pan limit that is too wide |
+| sRGB table | `encode`, near every threshold and cell end and on random inputs | A changed output byte |
 | Golden images | Section 8.4 | A change of any pixel beyond the allowance |
 | Perturbation | Golden images rendered with every input moved by one unit in the last place | An image that depends on the last bit of the platform mathematics library |
 | Failure paths | The kinds of Section 7.2 and the texts of `src/error.rs` | A missing check, a wrong order of checks, and a changed text |
@@ -1356,8 +1457,8 @@ RND-22. The crate MUST declare only the dependencies of this section, each from 
 | `escher-domain` | Normal, public | `FundamentalDomain` and its sides |
 | `escher-geometry` | Normal | The model maps, the isometries of the views, and the wall distances |
 | `escher-group` | Normal, public | `Colouring`, `Presentation`, `Word`, and `colour_of` |
-| `escher-signature` | Normal | `Geometry`, on which `Renderer::new` chooses the view |
-| `glam` | Normal, public | `DVec3` (`DEC-4`) |
+| `escher-signature` | Normal | `Geometry`, by which `Renderer::new` chooses the projection |
+| `glam` | Normal, public | `DVec2` and `DVec3` (`DEC-4`) |
 | `png` | Normal | Encoding and decoding |
 | `thiserror` | Normal | The `Display` of the private detail of the error |
 | `proptest`, `astro-float-num`, `escher-reference` | Dev | The property tests and the reference arithmetic |
@@ -1421,6 +1522,12 @@ PLAN-3 of the plan requires this list. Each row names a statement that the code 
 | This design | $\mu$ is the image in the default view of the tangent toward the midpoint of edge 0, so a picture appears the same way up as Sections 5.31 and 5.37 state | 5.31, 5.37 |
 | This design | Masks laid edge to edge with their marks together show the seam of the render | 5.19, 5.32, 5.37 |
 | This design | The centred view shows the corner at the centre of the image with no added turn, and draws the same tiling | 5.34 |
+| This design | The functions `translation` map the origin to the given point (Section 13.1 of the geometry design), and every orientation-preserving isometry of the sphere has the form $T(c) R(-\theta)$, which the geometry reference states for the two planes only | 5.34, 5.38 |
+| This design | The rotation of the Euclidean plane about a point, for which Section 12 of the geometry reference has a secondary source only, [W-EUCLISO] | 5.34 |
+| This design | The closed form of $c$ in the disk, solved from equation 18 of [HT], and that the movement of the half-plane carries $b$ to $a$. That the latter is an isometry is Theorem 7.4.1 of [BEA] (Section 6.3 of the geometry reference) | 5.38 |
+| This design | The product of the two half-turns of the ball is the least rotation from $B$ to $A$ | 5.38 |
+| This design | The band shows points at a distance of up to $\pi W / (2 H z)$ along its axis | 5.38 |
+| This design | No cell of the sRGB table holds two thresholds, and the byte of `encode` changes only within $10^{-9}$ of a computed threshold | 5.6 |
 | This design | The bounds of the tests and the golden allowance hold on platforms other than Linux x86-64, where they were measured and where CI runs | 6, 8.4 |
 | Rendering reference | The constants of the sRGB transfer function, which rest on secondary sources, and the rounding of an encoder (items 22, 23, and 25 of Section 13.1 of the rendering reference) | 5.6 |
 
@@ -1523,10 +1630,10 @@ Point 68. The constructions with several face types on `*n22` and `*222` are acc
 
 ## 13. Security Considerations
 
-The options, the domain settings, and every PNG stream are untrusted. The library reads no environment variable and keeps no state between calls. The limits of Section 4.1 bound the memory of one image, about 201 MB for the largest render. These costs stay unbounded, so a caller with untrusted input or a deadline sets limits of its own:
+The options, the views, the domain settings, and every PNG stream are untrusted. The library reads no environment variable and keeps no state between calls. The limits of Section 4.1 bound the memory of one image, about 201 MB for the largest render. These costs stay unbounded, so a caller with untrusted input or a deadline sets limits of its own:
 
 - Time. With every option at its limit, an image whose samples do not converge takes about $1.7 \times 10^{15}$ steps.
-- The number of image fills. The texels of one image take up to $2^{28}$ bytes, and a fill holds one image for each colour or picture.
+- The number of image fills. The texels of one image take up to $2^{28}$ bytes, and a fill holds one image for each colour or picture. They stay in memory until the last clone is dropped.
 - The length of a PNG stream. A long stream of skipped chunks, or a reader that blocks, holds the caller until it ends.
 
 ## 15. References
@@ -1543,6 +1650,6 @@ The tags of the mathematical and software sources resolve to the reference secti
 - [CBGS2008], [CLM1954], [FRETTLOH2008], [HAREL1993], [SCHULTE2016], [YUNCKEN2003]: Section 15 of `docs/research/colourings.md`.
 - [DAVIS], [NS], [SYMMHUB], [VGRG], [ZUCKER]: Section 14 of `docs/research/rendering.md`.
 - [PHONG75]: Section 16.4 of `docs/research/geometry-models.md`.
-- [RAT]: Section 16.1 of `docs/research/geometry-models.md`.
+- [BEA], [HT], [RAT]: Section 16.1 of `docs/research/geometry-models.md`.
 - [SERIES2013], [SOLOMYAK2020]: Section 14.1 of `docs/research/fundamental-domains.md`.
-- [W-PHONG]: Section 16.3 of `docs/research/geometry-models.md`.
+- [W-EUCLISO], [W-PHONG]: Section 16.3 of `docs/research/geometry-models.md`.

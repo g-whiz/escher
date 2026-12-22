@@ -26,7 +26,7 @@ Best Current Practice (BCP) 14 defines the key words in this section.
 
 The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "SHOULD NOT", "RECOMMENDED", "NOT RECOMMENDED", "MAY", and "OPTIONAL" in this document are to be interpreted as described in BCP 14 [RFC2119] [RFC8174] when, and only when, they appear in all capitals, as shown here.
 
-The labels GUI-1 and GUI-2 are withdrawn and are not reused.
+The labels GUI-1, GUI-2, GUI-4, GUI-5, and GUI-8 are withdrawn and are not reused.
 
 ### 2.1. Terminology
 
@@ -40,11 +40,10 @@ The labels GUI-1 and GUI-2 are withdrawn and are not reused.
 - picture area: The rectangle on the canvas that shows the tiling. It has the shape of the exported image.
 - document: The value that holds the state of the application (Section 6).
 - edited tile: The one tile, chosen by a click, on which a drag moves the picture of its slot.
-- home view: The canonical view of `docs/design/render.md`, with zoom 1.
 - fast pass: The rendering of a frame with one sample for each pixel.
 - full pass: The rendering of a frame with a grid of 4 by 4 samples for each pixel.
 
-The terms mask polygon, mask placement, mask map, face mask map, coset fill, Wythoff fill, whole-face fill, flat face polygon, arrangement, and regular construction are those of `docs/design/render.md`.
+The terms view, home view, screen map, pan limit, mask polygon, mask placement, mask map, face mask map, coset fill, Wythoff fill, whole-face fill, flat face polygon, arrangement, and regular construction are those of `docs/design/render.md`.
 
 ## 3. Decisions
 
@@ -69,88 +68,9 @@ Milestone G6 adds the default arrangement of Section 6.3 to `escher-scene`, alth
 
 ## 5. Changes to the Renderer
 
+Sections 5.34 and 5.38 of `docs/design/render.md` specify the view, its movements, and the pan limits. This section specifies what `escher-render` still lacks.
+
 GUI-3. The changes of this section MUST NOT change any byte that `escher render` or `escher render-masks` writes, because the golden images and the users of the command line rely on them (RND-32).
-
-### 5.1. View
-
-`escher-render` gains a public type `View` and a builder option `view`, which is absent by default:
-
-```rust
-pub struct View {
-    centre: DVec3,
-    turn: f64,
-    zoom: f64,
-}
-```
-
-| Field | Meaning | Home | Accepted |
-| --- | --- | --- | --- |
-| `centre` | The tiling point at the middle of the image, in the linear model of the geometry | `ORIGIN` of the geometry | Within distance 7 of the origin in the hyperbolic plane and 65 in the plane, and any point of the sphere |
-| `turn` | The counterclockwise turn of the picture about its middle, in radians | 0 | Any finite number |
-| `zoom` | The magnification | 1 | 0.25 to 64 |
-
-A value outside these limits, or a centre that cannot be normalized, gives the error kind `InvalidOption`. So does `view` together with the option `centre` or a nonzero `rotation`, because the options would name two different views. The limits do not depend on the image, so a stored view is valid at every size and shape. The size, the sample grid, and the hyperbolic model stay options of their own.
-
-The texels of `Image` move behind an `Arc`, so that the GUI can build a new `Renderer` for each view from a clone of the fill without copying texels.
-
-With the centre $c$ and the turn $\theta$, the placement isometry is
-
-$$P = T(c) \, R(-\theta)$$
-
-where $T$ is `translation` and $R$ is `rotation` of the module of `escher-geometry` for the geometry. $P$ takes the place of the placement isometry in the table of Section 5.34 of `docs/design/render.md`, and on the ball it takes the place of $V^{\mathsf{T}}$. RND-82 then applies unchanged. The zoom divides the scale $h$ or $g$ of the screen map, so it magnifies about the middle of the image.
-
-GUI-4. When the centre is exactly the home centre and the turn is exactly 0, the renderer MUST omit the product with $P$, as RND-81 requires of the canonical view, so that an export at the home view equals the image of `escher render` with the same options.
-
-The sources are in `docs/research/geometry-models.md`. For the hyperbolic plane, Section 6.1 gives the matrices and their product, and equation 13 of [HT] in Section 7.1 the general orientation-preserving isometry as a rotation and a translation. Section 12 gives the Euclidean form $\phi(x) = a + Ax$, and Section 11.1 the orthogonal matrices of the sphere.
-
-### 5.2. Moving the View
-
-The renderer turns pointer movements into views, because it owns the screen maps. Each method starts from the `View` that the caller gives, not from that of the renderer, and returns a new one, or none when the movement is not possible:
-
-| Method of `Renderer` | Result |
-| --- | --- |
-| `dragged(view, from, to)` | The view in which the tiling point that `view` shows at the pixel position `from` is at `to` |
-| `zoomed(view, at, factor)` | `view` at the new zoom, with the tiling point at `at` kept in place |
-| `turned(view, angle)` | `view` with `angle` added to `turn` |
-
-Let $P$ be the placement of `view`, and let $A$ and $B$ be the points that the screen map lifts from `from` and `to` at the zoom of `view`, before the placement. The new placement is $P' = P M$, where the movement $M$ is an isometry with $M B = A$. Many isometries meet that condition, and the choice decides how much the picture turns under the pointer:
-
-| Model | Movement $M$ |
-| --- | --- |
-| Plane | $T(A) \, T(-B)$, the translation by $A - B$ |
-| Poincare and Klein disk | $T(C)$ for the disk position $c$ below |
-| Half-plane | $w \mapsto s w + t$, with $s = a_2 / b_2$ and $t = a_1 - s b_1$ for the half-plane positions $a$ and $b$ of $A$ and $B$ |
-| Band | $T(A) \, T(B)^{-1}$ |
-| Ball | $(2 N N^{\mathsf{T}} - I)(2 B B^{\mathsf{T}} - I)$ for $N = (A + B) / \lvert A + B \rvert$, the least rotation from $B$ to $A$ |
-
-In the disk, with the disk positions $a$ and $b$ of $A$ and $B$ as complex numbers and $q = a - b$,
-
-$$c = \frac{q + a b \bar{q}}{1 - \lvert a b \rvert^2}$$
-
-solves $(b + c)/(1 + \bar{c} b) = a$, the translation of [HT], equation 18, applied to $b$. The rule $T(A) \, T(B)^{-1}$ would hold the point too, but it visibly turns the picture near the rim of the disk and in the half-plane.
-
-The view keeps $c' = P' O$, normalized, for the origin $O$, and the angle $\theta'$ of the rotation $T(c')^{-1} P'$. For the half-plane, the angle comes from the images under $M$ of the origin and one other point, so $M$ needs no matrix. A drag in the half-plane changes the stored turn, although the picture only slides and scales, so no test expects the turn to stay constant. Storing the centre and the angle keeps rounding errors from collecting over many gestures.
-
-A drag with any button starts from the view at the start of the gesture. The wheel and the keys start from the view in the document, so that quick steps add up before the next frame appears.
-
-In the half-plane and the band, `turned` is a hyperbolic rotation about the centre of the view, so the picture does not turn rigidly. In hyperbolic and spherical geometry, a drag along a loop can leave the picture turned, which the home action undoes.
-
-`zoomed` applies the same movement with $A$ and $B$ lifted from `at` under the old and the new zoom. When `at` lies outside the model at either zoom, it magnifies about the middle.
-
-`dragged` returns none when `from` or `to` lies outside the model, or when the new centre cannot be normalized. The GUI then keeps the last view.
-
-The pan limits keep the visible samples inside the range of accuracy of Section 6.4 of `docs/design/render.md`. They depend on the width $W$, the height $H$, and the zoom $z$ of the image:
-
-| Geometry or model | Limit on the centre |
-| --- | --- |
-| Hyperbolic, every model | Distance at most 7 from the origin. Samples within distance 7.5 of the centre then stay accurate, and in the disk the rest is a ring about a thousandth of the radius wide |
-| Band, in addition | Distance from the origin plus $\pi W / (2 H z)$ at most 14.5 |
-| Euclidean | Distance from the origin plus half the visible diagonal at most 65 |
-| Spherical | None |
-
-Where the visible part alone exceeds the bound of 14.5 or 65, only the origin is allowed.
-
-GUI-5. `dragged` MUST return no view that lies beyond a pan limit and farther from the origin than the given one, and `zoomed` MUST move a centre beyond a limit straight toward the origin to $10^{-9}$ inside the limit, because samples beyond a limit can take a wrong tile, and zooming out would otherwise stick. The margin keeps rounding from making `View` refuse the centre. No other operation applies these limits. A resize, a change of shape, a half-size pass, and an export draw any valid `View`.
 
 ### 5.3. Picture Placement
 
@@ -197,16 +117,6 @@ The tests check that no two neighbouring tiles of the supported domains come wit
 
 `Renderer::tile_rows(tile, first_row, coverage)` writes one byte for each pixel, which says whether the pixel centre lies in the tile. The GUI draws the outline of the edited tile from the changes between neighbouring pixels.
 
-### 5.5. sRGB Encoding
-
-A table replaces most calls of the power function, which take a large part of a fast pass:
-
-1. For each byte $b$ from 1 to 255, compute the threshold where the encoded value rounds up to $b$, with the present decoding formula at $(b - 1/2)/255$ (Section 7.5 of `docs/research/rendering.md`).
-2. Divide $[0, 1]$ into 4096 equal cells. Each cell holds the byte at its start and the threshold inside it, of which there is at most one.
-3. To encode a value, compare it with the threshold of its cell. When it lies within $10^{-9}$ of the threshold, or outside $[0, 1)$, or is not a number, call the present function `encode` instead.
-
-GUI-8. The table MUST give the byte of `encode` for every input, so that no output changes.
-
 ## 6. State
 
 The application state is one document, which holds everything that a picture depends on:
@@ -239,7 +149,7 @@ GUI-9. The GUI MUST give the border width relative to the shorter side of the pi
 
 On a change of symmetry:
 
-1. The view returns home, because its centre means nothing in another tiling. The hyperbolic model stays for the next hyperbolic symmetry.
+1. The view returns to the home view, because the present centre shows nothing meaningful in another tiling, and the renderer can refuse it in another geometry. The hyperbolic model stays for the next hyperbolic symmetry.
 2. The shape parameters and the colouring take their defaults. The choice between basic tiles and polygons stays where the new symmetry offers the same construction (Section 6.3), and returns to the basic tiles otherwise. A thumbnail sets it.
 3. Each new slot takes the colour, picture, and placement of the slot with the same letter. A slot without a predecessor starts with its default colour and no picture.
 4. A picture without a place stays in the slot list, greyed, with the reason. This happens to slots beyond the new number, and to every picture on a domain without a mask polygon (Section 5.22 of `docs/design/render.md`). It returns when a later choice has a place for it.
@@ -319,11 +229,13 @@ A click on the canvas selects the slot of the tile under the pointer and makes t
 
 A press becomes a drag after 4 logical pixels of movement. Until then it is a click.
 
+The GUI moves the view through `dragged`, `zoomed`, and `turned` of `Renderer` (Section 5.38 of `docs/design/render.md`), and keeps the last view when one of them returns `None`. A drag with any button starts from the view at the start of the gesture. The wheel and the keys start from the view in the document, so that quick steps add up before the next frame appears. The home action also undoes the turn that a drag along a loop can leave.
+
 During a picture drag, the GUI converts the pointer movement to a movement on the mask polygon or flat face polygon with the derivative of `Location::picture` at the start of the drag. It takes that derivative by differences over half a pixel inside the tile. The drag can then leave the tile and continue without a jump. The picture follows the pointer exactly in the plane, and to first order elsewhere. When the tile is too small for the differences, the drag pans.
 
 The arrow keys and the turn of a picture act as seen on the edited tile, also when it is mirrored or turned. They take the same derivative at the pixel of the tile nearest to the mean of its visible pixels. An arrow key moves the picture along the derivative of its screen direction, and a turn takes the sign of the determinant. When no pixel of the tile is visible, they follow the axes of the mask, as if the tile were neither mirrored nor turned.
 
-When the view changes during a drag, such as by the wheel, the gesture starts again at the present pointer position and from the new view. Each frame carries its scale, which converts pointer positions to its pixels, and its renderer, on which the GUI calls `locate`. Section 5.2 says from which view a movement starts.
+When the view changes during a drag, such as by the wheel, the gesture starts again at the present pointer position and from the new view. Each frame carries its scale, which converts pointer positions to its pixels, and its renderer, on which the GUI calls `locate`.
 
 ### 7.3. Source Panel
 
@@ -440,12 +352,9 @@ The development container lacks `libXcursor`, so the application runs there on W
 
 | Layer | Oracle | What it catches |
 | --- | --- | --- |
-| View property tests in `escher-render` | The defining property: `locate` finds the same tiling point at `to` after a drag as at `from` before it, and at the pointer after a zoom. The rebuilt placement equals $P M$ | A wrong movement, order of factors, or model map |
 | Default arrangement in `escher-scene` | The listing of `escher info` and the steps of Section 6.3 | A choice that needs more pictures or mirrors without need |
-| View comparison | The home view against the canonical bytes, and a view centred on a corner against the option `centre` | A needless product, and another meaning of the centre |
 | Picture placement | The default placement against `Paint::Image` up to rounding, and quarter turns and shifts against a picture whose texels were moved | A wrong direction or unit |
 | `locate`, on basic tiles and polygons | The colour of a rendered pixel at the same position, border pixels left out | A second path from the screen to the tiling |
-| sRGB table | `encode`, near every threshold and on random inputs | A changed output byte |
 | State tests, without a window | The rules of Section 6.2 and the table of Section 6.1 | Lost pictures, and stale parts |
 | Render and search threads, with a fake renderer and clock | The order of the frames and the dropped results | Old frames, torn frames, and a starved preview |
 | Window tests with `i-slint-backend-testing` | The document after simulated input | A control that is connected wrongly |
@@ -459,9 +368,8 @@ Each milestone merges on its own.
 
 | Milestone | Result | Needs |
 | --- | --- | --- |
-| G2 | `escher-render` has `View`, its movements, shared texels, and the sRGB table | None |
-| G3 | `escher-gui` opens a window, takes a signature, shows the tiling with the preview of Section 8.1 without the coverage of the edited tile, and pans, zooms, turns, and switches the model. A test by hand shows whether `renderer-femtovg-wgpu` stalls when the window is hidden | G2 |
-| G4 | `escher-render` has picture placement, `locate`, and `tile_rows`, for basic tiles and polygons | G2 |
+| G3 | `escher-gui` opens a window, takes a signature, shows the tiling with the preview of Section 8.1 without the coverage of the edited tile, and pans, zooms, turns, and switches the model. A test by hand shows whether `renderer-femtovg-wgpu` stalls when the window is hidden | None |
+| G4 | `escher-render` has picture placement, `locate`, and `tile_rows`, for basic tiles and polygons | None |
 | G5 | Slots, plain colours, and pictures on the basic tiles, with `rfd` and the file thread, dragging, the source panel, and carrying over between symmetries | G3, G4 |
 | G6 | Whole pictures on the polygons of a regular tiling, with the default arrangement added to `escher-scene` | G5 |
 | G7 | PNG export with its panel and its thread | G5 |
@@ -480,14 +388,7 @@ Milestones whose needs are met can run in parallel: G3 with G4, and G6 with G7. 
 
 | Statement | Used in | Handling |
 | --- | --- | --- |
-| `hyperbolic::translation` and `spherical::translation` map the origin to the given point (Section 13.1 of `docs/design/geometry.md`, and item 27 of Section 15.1 of `geometry-models.md`) | 5.1, 5.2 | The existing reference tests check both |
-| Every orientation-preserving isometry of the sphere is $T(c) R(-\theta)$. The reference states this form for the hyperbolic and the Euclidean plane only | 5.2 | The view tests |
-| The closed form of $c$ for the disk, solved from equation 18 of [HT]. A prototype confirmed it on random pairs | 5.2 | The view tests |
-| The movement $w \mapsto s w + t$ of the half-plane carries $b$ to $a$. That it is an isometry is Theorem 7.4.1 of [BEA] (Section 6.3 of `geometry-models.md`) | 5.2 | The view tests |
-| The product of two half-turns on the sphere is the least rotation from $B$ to $A$ | 5.2 | The view tests check $M B = A$ and that $M$ fixes $A \times B$ |
-| The band shows points at a distance of up to $\pi W / (2 H z)$ along its axis. A prototype measured wrong pixels without this limit | 5.2 | An accuracy test at the limit |
 | The chord form of the hyperbolic distance rests on the code of [HR] only | 5.4 | A test against the reference arithmetic |
-| The rotation of the plane about a point has a secondary source only [W-EUCLISO] in Section 12 of `geometry-models.md` | 5.1 | The view tests check it |
 | The placement of a picture keeps the match across the edges that the masks show. The mask map is unchanged, and no source covers it | 5.3 | A golden image |
 | Panning without a limit: the view is moved back near the origin by a group element, whose word is then put before the side sequence of each sample so that the colour stays right. SymmHub does the first part (Section 4.8 of `rendering.md`), and no source read states the rule for the colour (`UNV-17`) | G15 | Not built until a source or a Lean proof covers it |
 
@@ -504,6 +405,6 @@ A picture is an untrusted file. `Image::decode_png` bounds its size before it al
 
 ### 15.2. Informative References
 
-The tags [BEA], [HR], [HT], and [W-EUCLISO] are those of the reference list of `docs/research/geometry-models.md`.
+The tag [HR] is that of the reference list of `docs/research/geometry-models.md`.
 
 - [SLINT-API] docs.rs, "slint 1.19.1", <https://docs.rs/slint/1.19.1/slint/>, accessed 2026-12-22.

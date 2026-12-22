@@ -79,7 +79,7 @@ Section 3 of each crate design document specifies the public surface of the crat
 - `escher-geometry`: It has no vector or matrix type of its own (`DEC-4`), and one module per geometry, `hyperbolic`, `spherical`, and `euclidean`, of free functions over the `glam` types. The lift onto the ball of the sphere and its screen tangents are private to `escher-render`.
 - `escher-group`: A search that stops at its budget or at a limit on what it stores returns a result complete to a lower colour count, and no error. `colour_of` maps a side sequence to a colour.
 - `escher-domain`: `FundamentalDomain` holds its geometry, sides, vertices, and centre, and `verify()` evaluates numerically the checklist of Section 4.8 of `docs/research/fundamental-domains.md`. Each side holds its unit normal, covector, pairing isometry, partner side, pairing kind, and orientation. `side_presentation()` returns a `Result`. A `ParameterSpec` has a name, a range, and a default, and a kind and a unit from the first parameter that needs them. Ideal vertices are not part of it yet.
-- `escher-render`: The view and its canonical placement, the mask polygon, and the mask map stay private (`DEC-88`). `render_rows` renders a band of rows into a buffer that the caller owns.
+- `escher-render`: The type `View` is public. The screen map, the mask polygon, and the mask map stay private (`DEC-88`). `render_rows` renders a band of rows into a buffer that the caller owns.
 - `escher-cli`: The library target exposes only `run(args, stdout, stderr)` and its status type, so that most tests run the commands without starting a process.
 
 ### 3.3. Dependency Graph
@@ -339,7 +339,7 @@ Image content:
 - Antialiasing uses supersampling with a configurable grid first. Analytic smoothing is the roadmap item `M14`.
 - The star, ring, and bent band models of the hyperbolic plane go to the roadmap.
 - The sphere is a lit ball in orthographic projection with a single light, and its viewing rotation is adjustable on the command line.
-- Each signature and model has one canonical view, centred on the fundamental domain, and a view centred on a corner (`DEC-130`). Other view control, which is rotation, shift, and zoom, goes to the roadmap.
+- Each signature and model has one canonical view, centred on the fundamental domain, and a view centred on a corner (`DEC-130`). Other view control, which is rotation, shift, and zoom, is part of `escher-render` (Sections 5.34 and 5.38 of `docs/design/render.md`), and on the command line it is a roadmap item.
 - The proof of concept fills each polygon with a solid colour for its coset, except for the image fills of `DEC-66` and `DEC-110`. The owner abstracts a later motif as a colour sampler (Section 3.3 of `docs/design/roadmap.md`), and the proof of concept defines no interface for one (`DEC-88`).
 
 Engineering:

@@ -3,12 +3,13 @@ use core::fmt;
 use crate::options::{
     LARGEST_BORDER_WIDTH, LARGEST_FOLD_CAP, LARGEST_GRID, LARGEST_PIXELS, LARGEST_SIDE,
 };
+use crate::view::{LARGEST_ZOOM, SMALLEST_ZOOM};
 
 /// A specialized [`Result`](core::result::Result) whose error is [`Error`].
 pub type Result<T> = core::result::Result<T, Error>;
 
 /// The reason why an operation failed. The operations are building options,
-/// a coset fill, a renderer, polygon masks, a Wythoff construction, a
+/// a view, a coset fill, a renderer, polygon masks, a Wythoff construction, a
 /// Wythoff fill, a whole face, or a whole-face fill, reading an edge pairing,
 /// rendering rows, a mask, or a face mask, and encoding or decoding an image.
 ///
@@ -36,6 +37,7 @@ pub struct Error {
 }
 
 const BUILD: &str = "build render options";
+const VIEW: &str = "build view";
 const COSET_FILL: &str = "build coset fill";
 const RENDERER: &str = "build renderer";
 const RENDER: &str = "render rows";
@@ -89,6 +91,38 @@ impl Error {
 
     pub(crate) fn light_direction() -> Self {
         Self::build(Detail::LightDirection)
+    }
+
+    pub(crate) fn two_views() -> Self {
+        Self::build(Detail::TwoViews)
+    }
+
+    pub(crate) fn view_turn(turn: f64) -> Self {
+        Self {
+            operation: VIEW,
+            detail: Detail::ViewTurn(turn),
+        }
+    }
+
+    pub(crate) fn view_zoom(zoom: f64) -> Self {
+        Self {
+            operation: VIEW,
+            detail: Detail::ViewZoom(zoom),
+        }
+    }
+
+    pub(crate) fn view_centre() -> Self {
+        Self {
+            operation: RENDERER,
+            detail: Detail::ViewCentre,
+        }
+    }
+
+    pub(crate) fn far_view(distance: f64, reach: f64) -> Self {
+        Self {
+            operation: RENDERER,
+            detail: Detail::FarView { distance, reach },
+        }
     }
 
     pub(crate) fn generator_count(generators: usize, sides: usize) -> Self {
@@ -317,6 +351,11 @@ impl Error {
             | Detail::NegativeBorder(_)
             | Detail::RotationAngle(_)
             | Detail::LightDirection
+            | Detail::TwoViews
+            | Detail::ViewTurn(_)
+            | Detail::ViewZoom(_)
+            | Detail::ViewCentre
+            | Detail::FarView { .. }
             | Detail::NoPresentation(_)
             | Detail::GeneratorCount { .. }
             | Detail::BrokenRelator(_)
@@ -378,6 +417,11 @@ impl core::error::Error for Error {
             | Detail::LargeCap(_)
             | Detail::RotationAngle(_)
             | Detail::LightDirection
+            | Detail::TwoViews
+            | Detail::ViewTurn(_)
+            | Detail::ViewZoom(_)
+            | Detail::ViewCentre
+            | Detail::FarView { .. }
             | Detail::GeneratorCount { .. }
             | Detail::BrokenRelator(_)
             | Detail::ColourCount { .. }
@@ -424,7 +468,9 @@ pub enum ErrorKind {
     /// An option has a value that means nothing, such as an empty image, an
     /// empty sample grid, a negative or non-finite border width, a rotation
     /// angle that is not finite, a light direction that is zero or not
-    /// finite, a centre corner that the domain does not have, a coset fill or
+    /// finite, a centre corner that the domain does not have, a view with a
+    /// turn, a zoom, or a centre outside its limits, a view together with a
+    /// centre corner or a rotation, a coset fill or
     /// polygon masks whose colouring does not fit the domain, a coset fill
     /// whose paints do not fit the colouring, a coset
     /// fill used with a domain of another side presentation, polygon masks or
@@ -484,6 +530,16 @@ enum Detail {
     RotationAngle(f64),
     #[error("the light direction is zero or not finite")]
     LightDirection,
+    #[error("a view excludes a centre corner and a rotation")]
+    TwoViews,
+    #[error("the turn {0} is not finite")]
+    ViewTurn(f64),
+    #[error("the zoom {0} is not between {SMALLEST_ZOOM} and {LARGEST_ZOOM}")]
+    ViewZoom(f64),
+    #[error("the centre of the view gives no point of the geometry of the domain")]
+    ViewCentre,
+    #[error("the centre of the view lies {distance} from the origin, farther than {reach}")]
+    FarView { distance: f64, reach: f64 },
     #[error("the domain has no side presentation")]
     NoPresentation(escher_domain::Error),
     #[error(
@@ -594,6 +650,7 @@ mod tests {
     fn errors() -> Vec<(Error, ErrorKind, &'static str)> {
         let mut errors = option_errors();
         errors.extend(centre_errors());
+        errors.extend(view_errors());
         errors.extend(coset_errors());
         errors.extend(buffer_errors());
         errors.extend(mask_errors());
@@ -915,6 +972,36 @@ mod tests {
                 Error::no_corner(),
                 ErrorKind::InvalidOption,
                 "cannot build renderer: the domain has no corner",
+            ),
+        ]
+    }
+
+    fn view_errors() -> Vec<(Error, ErrorKind, &'static str)> {
+        vec![
+            (
+                Error::two_views(),
+                ErrorKind::InvalidOption,
+                "cannot build render options: a view excludes a centre corner and a rotation",
+            ),
+            (
+                Error::view_turn(f64::INFINITY),
+                ErrorKind::InvalidOption,
+                "cannot build view: the turn inf is not finite",
+            ),
+            (
+                Error::view_zoom(64.5),
+                ErrorKind::InvalidOption,
+                "cannot build view: the zoom 64.5 is not between 0.25 and 64",
+            ),
+            (
+                Error::view_centre(),
+                ErrorKind::InvalidOption,
+                "cannot build renderer: the centre of the view gives no point of the geometry of the domain",
+            ),
+            (
+                Error::far_view(7.5, 7.0),
+                ErrorKind::InvalidOption,
+                "cannot build renderer: the centre of the view lies 7.5 from the origin, farther than 7",
             ),
         ]
     }
