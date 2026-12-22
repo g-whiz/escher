@@ -22,11 +22,17 @@ mod image_fills;
 #[cfg(test)]
 mod images;
 #[cfg(test)]
+mod locations;
+#[cfg(test)]
 mod masks;
+#[cfg(test)]
+mod placed_pictures;
 #[cfg(test)]
 mod properties;
 #[cfg(test)]
 mod reference;
+#[cfg(test)]
+mod seams;
 #[cfg(test)]
 mod whole_faces;
 #[cfg(test)]

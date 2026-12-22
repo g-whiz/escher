@@ -3,6 +3,7 @@ use escher_group::{Colouring, CosetTable, Presentation};
 
 use crate::error::{Error, Result};
 use crate::image::Image;
+use crate::texture::PicturePlacement;
 use crate::whole_face::WholeFaceFill;
 use crate::wythoff::WythoffFill;
 
@@ -108,7 +109,8 @@ pub enum Fill {
     WholeFace(WholeFaceFill),
 }
 
-/// The fill of one coset of a [`CosetFill`]: a solid colour or an image.
+/// The fill of one coset of a [`CosetFill`] or of one picture of a
+/// [`WholeFaceFill`]: a solid colour or an image.
 ///
 /// The enum is `#[non_exhaustive]`, so a `match` on it needs a wildcard arm.
 ///
@@ -138,6 +140,23 @@ pub enum Paint {
     /// alpha. Where a point lies outside the image, the sample takes the
     /// background colour.
     Image(Image),
+    /// Every tile of the coset shows the image as [`Paint::Image`] does, but
+    /// moved under the tile by a placement, over a backing colour.
+    ///
+    /// The placement scales and turns the image about its centre and then
+    /// shifts it, all relative to the flat polygon of the tile, which stays
+    /// where it is. With the default placement the image lies where
+    /// [`Paint::Image`] shows it.
+    Placed {
+        /// The image.
+        image: Image,
+        /// The place of the image relative to the tile.
+        placement: PicturePlacement,
+        /// The colour that shows through the image by its alpha, outside the
+        /// image, and where the tile has no point of the image. `None` stands
+        /// for the background colour of the options.
+        backing: Option<Colour>,
+    },
 }
 
 /// A colouring of a tile by its coset of a subgroup of finite index, with one
@@ -233,15 +252,12 @@ impl CosetFill {
 
     #[expect(
         clippy::expect_used,
-        reason = "the renderer uses a coset fill only with a domain of the side presentation that the fill checked, whose sides are the generators of the table, and the table has one paint for each coset"
+        reason = "the renderer uses a coset fill only with a domain of the side presentation that the fill checked, whose sides are the generators of the table"
     )]
-    pub(crate) fn paint(&self, sides: &[u8]) -> (usize, &Paint) {
+    pub(crate) fn coset(&self, sides: &[u8]) -> usize {
         self.colouring
             .colour_of(sides)
-            .and_then(|coset| {
-                let coset = usize::try_from(coset).ok()?;
-                Some((coset, self.paints.get(coset)?))
-            })
+            .and_then(|coset| usize::try_from(coset).ok())
             .expect(
                 "internal error: every side sequence of the domain of a coset fill has a colour",
             )

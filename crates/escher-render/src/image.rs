@@ -27,7 +27,8 @@ const TEXEL_BYTES: usize = 4;
 const DECODER_BYTES: usize = 1 << 24;
 
 /// A decoded image of 8-bit sRGB texels with an 8-bit alpha, which a
-/// [`Paint::Image`](crate::Paint::Image) shows.
+/// [`Paint::Image`](crate::Paint::Image) or a
+/// [`Paint::Placed`](crate::Paint::Placed) shows.
 ///
 /// Build it with [`Image::decode_png`]. It has at least 1 by 1 and at most
 /// 16384 by 16384 texels. Its [`Debug`](fmt::Debug) output shows only its
@@ -247,6 +248,29 @@ impl Seek for Stream<'_> {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Frame {
+    centre: DVec2,
+    unit: f64,
+}
+
+impl Frame {
+    fn of(size: DVec2) -> Self {
+        Self {
+            centre: size / 2.0,
+            unit: size.min_element(),
+        }
+    }
+
+    pub(crate) fn relative(&self, position: DVec2) -> DVec2 {
+        (position - self.centre) / self.unit
+    }
+
+    pub(crate) fn position(&self, relative: DVec2) -> DVec2 {
+        self.centre + self.unit * relative
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Placement {
     scale: f64,
     centre: DVec2,
@@ -300,6 +324,22 @@ impl Placement {
             self.centre.x + (position.x - self.size.x / 2.0) / self.scale,
             self.centre.y - (position.y - self.size.y / 2.0) / self.scale,
         )
+    }
+
+    pub(crate) fn frame(&self) -> Frame {
+        Frame::of(self.size)
+    }
+
+    pub(crate) fn relative(&self, point: DVec2) -> Option<DVec2> {
+        let position = self.frame().relative(self.position(point));
+        position.is_finite().then_some(position)
+    }
+
+    pub(crate) fn outline(&self, polygon: &[DVec2]) -> Option<Vec<DVec2>> {
+        polygon
+            .iter()
+            .map(|&vertex| self.relative(vertex))
+            .collect()
     }
 
     pub(crate) fn inside(&self, position: DVec2) -> Option<DVec2> {

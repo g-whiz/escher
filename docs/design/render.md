@@ -10,7 +10,7 @@
 
 This document specifies the crate `escher-render`, which turns every `FundamentalDomain` that `escher-domain` builds into 8-bit sRGB pixels. It draws a hyperbolic domain in the Poincare disk, the half-plane, the band, or the Klein disk, a Euclidean domain in the plane, and a spherical domain as a lit ball. It also draws the polygon masks and face masks on which a user paints, decodes PNG images for fills, and encodes PNG files in memory. Section 4 of the domain design lists the domains with their limits.
 
-A caller that renders, such as a user interface, needs Section 3.1 for the public interface, Section 3.2 for the bands of rows, Section 4.1 for the options, Sections 5.1, 5.8, 5.9, and 5.16 for the projections, and Sections 5.34 and 5.38 for the view and its movements.
+A caller that renders, such as a user interface, needs Section 3.1 for the public interface, Section 3.2 for the bands of rows, Section 4.1 for the options, Sections 5.1, 5.8, 5.9, and 5.16 for the projections, Sections 5.34 and 5.38 for the view and its movements, Section 5.20 for the placement of an image, and Section 5.39 for what lies at a position.
 
 The command line owns its options, the split into bands, and every file (the command-line design), and `escher-scene` the parsing of colours, the default colours, and the choice of a colouring or an arrangement (`docs/design/scene.md`). `escher-geometry` owns the isometries, the model maps, and the wall distances, `escher-domain` the domains, and `escher-group` the search of colourings and arrangements. Section 4 of `docs/design/roadmap.md` lists what comes later, such as analytic antialiasing.
 
@@ -92,7 +92,8 @@ Domains:
 Colourings and masks:
 
 - side presentation, coset colour: The group presentation with one generator for each side, and the coset number that `colour_of` gives for a side sequence (GRP-38 of the group design).
-- paint: The fill of one coset or picture, `Paint::Solid` or `Paint::Image`. An image paint is an image fill.
+- paint: The fill of one coset or picture, `Paint::Solid`, `Paint::Image`, or `Paint::Placed`. The last two are image fills.
+- picture placement: The offset, angle, and scale by which `Paint::Placed` moves its image under the mask polygon or flat face polygon (Section 5.20).
 - reversal parity colouring: The colouring with two colours in which side $i$ moves coset 0 exactly when it reverses orientation.
 - mask polygon: The flat convex polygon $P$ that stands for the domain (Section 5.22). Edge $j$ runs from vertex $j - 1$ to vertex $j$ and stands for side $j$.
 - mask map: The map $M$ from the domain onto its mask polygon (Section 5.23).
@@ -123,7 +124,7 @@ Wythoff constructions and whole faces:
 
 ### 3.1. Items
 
-RND-1. The crate MUST export exactly the items of this section from its root, each through one path, and MUST give no type a public field, because a public field lets a caller build options or statistics that break the invariants of Section 3.2, and the renderer uses them without a check (API-10 of the coding standard).
+RND-1. The crate MUST export exactly the items of this section from its root, each through one path, and MUST give no struct a public field, because a public field lets a caller build options or statistics that break the invariants of Section 3.2, and the renderer uses them without a check (API-10 of the coding standard).
 
 This listing shows the public items with their signatures. Bodies, private fields, derives, and `#[must_use]` are omitted:
 
@@ -140,7 +141,19 @@ impl Colour {
 pub enum Fill { One(Colour), Parity([Colour; 2]), Cosets(CosetFill), Wythoff(WythoffFill), WholeFace(WholeFaceFill) }
 
 #[non_exhaustive]
-pub enum Paint { Solid(Colour), Image(Image) }
+pub enum Paint {
+    Solid(Colour),
+    Image(Image),
+    Placed { image: Image, placement: PicturePlacement, backing: Option<Colour> },
+}
+
+pub struct PicturePlacement;
+impl PicturePlacement {
+    pub fn new(offset: DVec2, angle: f64, scale: f64) -> Result<Self>;
+    pub fn offset(self) -> DVec2;
+    pub fn angle(self) -> f64;
+    pub fn scale(self) -> f64;
+}
 
 pub struct CosetFill;
 impl CosetFill {
@@ -253,7 +266,19 @@ impl Renderer {
     pub fn dragged(&self, view: View, from: DVec2, to: DVec2) -> Option<View>;
     pub fn zoomed(&self, view: View, at: DVec2, factor: f64) -> Option<View>;
     pub fn turned(&self, view: View, angle: f64) -> Option<View>;
+    pub fn locate(&self, position: DVec2, width: u32, height: u32) -> Option<Location>;
+    pub fn picture_outline(&self, colour: u32, width: u32, height: u32) -> Option<Vec<DVec2>>;
+    pub fn tile_rows(&self, tile: Tile, first_row: u32, coverage: &mut [u8]) -> Result<()>;
 }
+
+pub struct Location;
+impl Location {
+    pub fn colour(self) -> u32;
+    pub fn picture(self) -> Option<DVec2>;
+    pub fn tile(self) -> Option<Tile>;
+}
+
+pub struct Tile;
 
 pub struct RenderStats;
 impl RenderStats {
@@ -300,6 +325,8 @@ RND-2. The crate MUST NOT start a thread, because the caller chooses the paralle
 
 RND-3. The colour of each pixel MUST depend only on the domain, the options, and the position of the pixel, and MUST NOT depend on the band that contains it or on any other sample, because the caller renders bands in parallel in any order and expects the same bytes for every split. The fold of a pixel is therefore never seeded from a neighbouring pixel.
 
+RND-94. A change made for another caller, such as the GUI, MUST NOT change any byte that `escher render` or `escher render-masks` writes, because the golden images and the users of the command line rely on them.
+
 `Renderer::render_rows(first_row, pixels)` renders the band that starts at `first_row` into the buffer of the caller:
 
 - The buffer holds 8-bit sRGB, 3 bytes for each pixel, red first, and the top row first.
@@ -343,7 +370,9 @@ The crate has these private modules, each a file under `src/`:
 - `lib.rs`: The crate documentation and the re-exports. Under `#[cfg(test)]` it loads `tests/render/reference.rs` and `tests/render/golden_images.rs` through `#[path]`, so that the unit tests share them with the integration tests.
 - `error.rs`: `Error`, `ErrorKind`, `Result`, and the private detail enum.
 - `colour.rs`: `Colour`, `Fill`, `Paint`, `CosetFill` with its checks, and the sRGB transfer function with its table.
-- `image.rs`: `Image`, its decoding and limits, the mask and arrangement placements, and the bilinear sampling.
+- `image.rs`: `Image`, its decoding and limits, the mask and arrangement placements, the centre and unit of a picture, and the bilinear sampling.
+- `texture.rs`: `PicturePlacement` with its limits, the resolved paint, and the value of an image fill at a flat point.
+- `location.rs`: `Location`, `Tile` with its comparison, and the carrying of a marked point to its place in the tiling.
 - `mask.rs`: `Masks`, the mask polygon, the mask map, the seam classes, and the private function that draws every mask.
 - `wythoff.rs`: `Wythoff`, `WythoffFill`, and the face of a sample.
 - `whole_face.rs`: `WholeFace`, `FaceType`, `EdgeMeeting`, `WholeFaceFill`, the reading of an arrangement, and the picture of a sample.
@@ -351,7 +380,7 @@ The crate has these private modules, each a file under `src/`:
 - `fold.rs`: `Fold`, `fold`, and the one private fold.
 - `view.rs`: `View`, its limits, and its placement isometry.
 - `screen.rs`: The private screen map, the movements of a view, and the pan limits.
-- `renderer.rs`: `Renderer`, `RenderStats`, the border tests, the shading, and the colour of a sample and of a pixel.
+- `renderer.rs`: `Renderer`, `RenderStats`, the marked points of the tiles, the border tests, the shading, and the colour of a sample and of a pixel.
 - `encode.rs`: `encode_png`.
 
 ### 3.4. Items Outside This Surface
@@ -359,8 +388,8 @@ The crate has these private modules, each a file under `src/`:
 These items stay private or belong to other crates:
 
 - The screen map and the placement isometry, because the options and `View` carry everything that a caller can change about the view.
-- The mask polygon, the mask map, and the sampler of an image fill, because `Renderer::new` builds them from the domain (`DEC-88`).
-- The generator point, the perpendiculars, the face of a sample, the flat face polygon, and the picture point.
+- The mask map and the sampler of an image fill, because `Renderer::new` builds them from the domain (`DEC-88`). `picture_outline` gives the outline of the mask polygon or flat face polygon on a picture (Section 5.39).
+- The generator point, the perpendiculars, and the picture point. `locate` gives the face type and the image position at a position of the screen (Section 5.39).
 - The search of colourings and arrangements, their ids, and default colours, which belong to `escher-group` and `escher-scene`.
 
 `fold` is public so that the integration tests can read the side sequence.
@@ -605,13 +634,13 @@ RND-36. `CosetFill::new` MUST return `InvalidOption` for the first of these cond
 
 Condition 3 traces the base of each relator once from each coset and requires the exponent to be a multiple of the length of each cycle of that permutation, so its cost does not grow with the exponent.
 
-RND-41. `Renderer::new` MUST return `InvalidOption` for a coset fill built for another side presentation than that of the domain, and for a coset fill with an image fill on a domain without a mask polygon (RND-63), because the colouring does not colour the tiles of that domain, and an image fill takes its value through the mask polygon. Apart from the centre corner (RND-80) and the fills of another domain (RND-68, RND-76), it MUST give no other error, because every other combination of options is valid (Section 3.2). It compares side presentations and not domains, so `*2222` with another `aspect` shares every colouring.
+RND-41. `Renderer::new` MUST return `InvalidOption` for a coset fill built for another side presentation than that of the domain, and for a coset fill with an image fill on a domain without a mask polygon (RND-63), because the colouring does not colour the tiles of that domain, and an image fill takes its value through the mask polygon. Apart from the centre corner (RND-80), the centre of the view (RND-88), and the fills of another domain (RND-68, RND-76), it MUST give no other error, because every other combination of options is valid (Section 3.2). It compares side presentations and not domains, so `*2222` with another `aspect` shares every colouring.
 
 RND-37. For `Fill::Cosets`, the renderer MUST give a converged sample that is not a border sample the paint at the index that `colour_of` returns for the side sequence of its fold, and MUST compute the coset colour through `colour_of` only, because a second trace in this crate could read the sequence in another order. RND-36 and RND-41 ensure that every side sequence has a coset colour, so the renderer has no fallback colour and states the invariant as an `expect` whose message starts with `internal error:`.
 
 The domain itself takes coset colour 0. The first side of the sequence acts last in the element of the tile, so the coset cannot be carried forward through the fold as one number, and the renderer traces the sequence after the fold and the border test. A border sample runs no trace.
 
-RND-38. For a coset fill or a whole-face fill, the renderer MUST record the side sequence of each sample in a buffer that each call of `render_rows` or `render` allocates once, clears before each sample, and grows to at most the fold cap, with one byte for each side index, and MUST carry no value from one sample to the next, because the colour of a sample must depend only on its own fold (RND-3). With any other fill it records nothing. A domain with a side presentation has at most 256 sides (DOM-35 of the domain design), so an index fits a byte, which the code states as an `expect`.
+RND-38. For a coset fill or a whole-face fill, the renderer MUST record the side sequence of each rendered sample in a buffer that each call of `render_rows` or `render` allocates once, clears before each sample, and grows to at most the fold cap, with one byte for each side index, and MUST carry no value from one sample to the next, because the colour of a sample must depend only on its own fold (RND-3). With any other fill, a render records nothing. `locate` and `tile_rows` record the sequence for every fill, because it gives the tile (Section 5.39). Every built domain has a side presentation, and so at most 256 sides (DOM-35 of the domain design). An index therefore fits a byte, which the code states as an `expect`.
 
 RND-39. A change to the coset fill MUST NOT change any decision, colour, or statistic of `Fill::One` or `Fill::Parity`, for the reason of RND-32.
 
@@ -754,26 +783,43 @@ Two masks laid edge to edge with their marks together show the seam of the rende
 
 ### 5.20. Image Fills
 
-An image fill is a texture on the domain. Its value at a folded point $x$ is the image sampled at the image position of $M(x)$ under the mask placement at the pixel size of the image (`DEC-88`). Every tile of the colour shows the same picture, and a mirrored tile shows it mirrored (`DEC-66`). On the ball the value is shaded like every fill colour.
+An image fill is a texture on the domain. Its value at a folded point $x$ is the image sampled at the image position of $M(x)$ under the mask placement at the pixel size of the image (`DEC-88`), which a picture placement can move. Every tile of the colour shows the same picture, and a mirrored tile shows it mirrored (`DEC-66`). On the ball the value is shaded like every fill colour.
 
 The value comes from these steps:
 
 1. Compute $M(x)$ by Section 5.23. A step that gives the fallback gives it here.
 2. Compute the image position $q$ of $M(x)$ by the mask placement at the width $W$ and the height $H$ of the image.
-3. When a coordinate of $q$ is not finite, or $q$ lies outside $[0, W] \times [0, H]$, give the fallback, which is the background colour $b$ (`DEC-89`).
-4. Otherwise, sample the image bilinearly at $q$.
+3. For `Paint::Placed`, replace $q$ by the position $q'$ of the picture placement below.
+4. When a coordinate of $q$ is not finite, or $q$ lies outside $[0, W] \times [0, H]$, give the fallback, which is the backing colour $b$: the `backing` of a `Paint::Placed` that has one, and the background otherwise (`DEC-89`).
+5. Otherwise, sample the image bilinearly at $q$.
 
-Texel $(u, v)$, counted from the top left, has its centre at $(u + 1/2, \ v + 1/2)$. Its value is its colour $l$ in linear light composited over the background, $t = \omega l + (1 - \omega) b$, with $\omega$ the alpha byte divided by 255. With $a = q_1 - 1/2$, $u_0 = \lfloor a \rfloor$, $f = a - u_0$, and $v_0$ and $e$ formed in the same way from $q_2$, the value is
+A `PicturePlacement` moves the image under the flat polygon, which stays where it is:
+
+| Value | Meaning | Default | Accepted |
+| --- | --- | --- | --- |
+| `offset` | The shift $d$ to the right and down on the mask, in units of the shorter side of the image | $(0, 0)$ | Each coordinate from -10 to 10 |
+| `angle` | The clockwise turn $\alpha$ on the mask about the centre of the image, in radians | 0 | Any finite number |
+| `scale` | The magnification $s$ about the centre of the image | 1 | 0.05 to 20 |
+
+With the centre $k = (W/2, H/2)$ and the shorter side $S = \min(W, H)$, the position is by definition
+
+$$q' = k + \frac{1}{s} R(-\alpha) \, (q - k - S d), \qquad R(\alpha) = \begin{pmatrix} \cos \alpha & -\sin \alpha \\ \sin \alpha & \cos \alpha \end{pmatrix}$$
+
+The mask placement keeps the polygon inside the image, so at the default placement the image covers the whole tile. The offset is relative to the size of the image, so an image of the same shape and another size keeps its place.
+
+Texel $(u, v)$, counted from the top left, has its centre at $(u + 1/2, \ v + 1/2)$. Its value is its colour $l$ in linear light composited over the backing colour, $t = \omega l + (1 - \omega) b$, with $\omega$ the alpha byte divided by 255. With $a = q_1 - 1/2$, $u_0 = \lfloor a \rfloor$, $f = a - u_0$, and $v_0$ and $e$ formed in the same way from $q_2$, the value is
 
 $$(1 - f)(1 - e) \, t_{u_0 v_0} + f (1 - e) \, t_{u_1 v_0} + (1 - f) e \, t_{u_0 v_1} + f e \, t_{u_1 v_1}$$
 
 with $u_1 = u_0 + 1$ and $v_1 = v_0 + 1$, each index clamped to the texels of the image.
 
-RND-59. The value of an image fill MUST come from the steps of this section, from the folded point and the image of its colour only, and MUST NOT depend on the hyperbolic model, the viewing rotation, the size of the render, the sample grid, or the border, because the texture is fixed to the domain, and an image painted over a mask fills the tiles as the mask shows only then.
+RND-59. The value of an image fill MUST come from the steps of this section, from the folded point, the paint of its colour, and the background only, and MUST NOT depend on the hyperbolic model, the viewing rotation, the size of the render, the sample grid, or the border, because the texture is fixed to the domain, and an image painted over a mask fills the tiles as the mask shows only then.
 
-RND-60. The sampling MUST interpolate in linear light the texels composited over the background, MUST give the background as the fallback, and MUST return a finite colour with each channel in $[0, 1]$ for every folded point, because the crate averages samples in linear light, and a value outside that range breaks the invariant of `Colour`.
+RND-60. The sampling MUST interpolate in linear light the texels composited over the backing colour, MUST give that colour as the fallback, and MUST return a finite colour with each channel in $[0, 1]$ for every folded point, because the crate averages samples in linear light, and a value outside that range breaks the invariant of `Colour`.
 
 RND-61. A change to the image fills MUST NOT change any decision, colour, or statistic of a coset fill of solid paints, for the reason of RND-32.
+
+RND-91. `Paint::Image` MUST read the image at $q$ with no product with a default placement, for the reason of RND-81.
 
 The renderer computes no level of detail, so where a tile is much smaller than the image, the samples alias it. An image of any size works, because the polygon is placed at that size. A domain with other shape parameters than those of the masks can have another mask polygon, so the painted images then no longer match.
 
@@ -821,7 +867,7 @@ No rule applies to these domains, which have no mask polygon (`DEC-96`):
 
 Rule 4 covers the spherical group domains of `3*2`, every `2*n`, and `n*` with $n \ge 3$, and the kites of `n22` with $n \ge 3$.
 
-RND-63. `Masks::new` and `Renderer::new` MUST build the mask polygon by the rules of this section only, and MUST refuse with `InvalidOption` a domain to which no rule applies, or whose centre $C$ or a chart position of $C$ or of a vertex cannot be computed, because the masks and the image fills of one domain must use one polygon for a painted image to fill the tiles as the mask shows. `Renderer::new` needs the polygon only for an image fill.
+RND-63. `Masks::new` and `Renderer::new` MUST build the mask polygon by the rules of this section only, and MUST refuse with `InvalidOption` a domain to which no rule applies, or whose centre $C$ or a chart position of $C$ or of a vertex cannot be computed, because the masks and the image fills of one domain must use one polygon for a painted image to fill the tiles as the mask shows. `Renderer::new` builds the polygon and its mask map for `Fill::One`, `Fill::Parity`, and every coset fill, because `locate` reads them (Section 5.39), but refuses a domain without them only for an image fill.
 
 ### 5.23. Mask Map
 
@@ -1002,9 +1048,9 @@ The value of a converged sample that is not a border sample comes from these ste
 
 1. Compute the coset $a$ = `trace(0, w)` for the side sequence as the word $w = s_{i_1} \cdots s_{i_k}$. This is the forward trace, and not the reversed trace of inverse columns of `colour_of`.
 2. Take the stabilizer element of $a$, the picture $X$ and the word $w_a$, with its flat matrix, which `WholeFaceFill::new` computes once for each coset.
-3. Compute $M_F(x)$. The fallback of Section 5.23, or a whole face without a face mask map, gives the background here, for a solid paint too.
+3. Compute $M_F(x)$. The fallback of Section 5.23, or a whole face without a face mask map, gives the backing colour $b$ of Section 5.20 here, and the background for a solid paint.
 4. The picture point is $q = R_X A_{w_a} M_F(x)$, a point of $Q_X$.
-5. Take the paint of picture $X$: its colour, or the value that steps 2 to 4 of Section 5.20 give for $q$, with the placement of $Q_X$ of Section 5.32 at the size of the image.
+5. Take the paint of picture $X$: its colour, or the value that steps 2 to 5 of Section 5.20 give for the flat point $q$, with the placement of $Q_X$ of Section 5.32 at the size of the image.
 
 RND-59 and RND-60 hold for this value. The picture is whole on each face: it neither splits nor doubles at the lines between the $2n$ wedges, and it continues across an edge as the masks laid edge to edge show. That the steps give the right point of the picture is `UNV-46` for one picture and `UNV-53` for several.
 
@@ -1140,7 +1186,7 @@ The value of a converged sample that is not a border sample comes from these ste
 1. Take the face type of the sample from the face that RND-66 gave for its border, with its corner $k$.
 2. Compute the coset $a$ of the forward trace (step 1 of Section 5.31).
 3. Take the stabilizer element of $a$ for that type, the picture $X$ and the word $w_a$, with its flat matrix.
-4. Compute $M_k(x)$. The fallback of Section 5.23, or a type without a region map, gives the background here.
+4. Compute $M_k(x)$. The fallback of Section 5.23, or a type without a region map, gives the colour of step 3 of Section 5.31.
 5. The picture point is $q = R_X A_{w_a} M_k(x)$, a point of $Q_X = R_X Q_k$.
 6. Take the paint of picture $X$ at $q$ as step 5 of Section 5.31 does.
 
@@ -1210,6 +1256,32 @@ All three methods return `None` for a view that `Renderer::new` refuses. Besides
 - `dragged` returns `None` when `from` or `to` lies outside the model or the ball, when the new centre cannot be computed, and under RND-89.
 - `zoomed` returns `None` only for a factor that is not finite and positive.
 - `turned` returns `None` when the new turn is not finite.
+
+### 5.39. Locations and Tiles
+
+`Renderer::locate(position, width, height)` says what the image shows at a position in pixels, as in Section 5.38. The size is that of an image, which need not be a paint of the fill. The result is `None` outside the model or the ball and where the fold does not converge, and otherwise a `Location`:
+
+| Part of `Location` | Meaning |
+| --- | --- |
+| `colour` | The index of the paint or colour: the coset of a coset fill, the picture of a whole-face fill, the face type of a Wythoff fill, the parity for `Fill::Parity`, and 0 for `Fill::One` |
+| `picture` | The image position $q$ of Section 5.20 before any picture placement, as $(q - k) / S$. `None` for a Wythoff fill, for a domain without a mask polygon, where the map gives its fallback or does not exist, and when a side of the given size is 0 |
+| `tile` | The `Tile` at the position: a copy of the domain, or a face for a Wythoff or whole-face fill. `None` only for a copy of a domain without a mask polygon |
+
+`Renderer::picture_outline(colour, width, height)` gives the vertices of the mask polygon or flat face polygon of the paint with the index `colour`, in the unit and from the origin of `Location::picture`, before any picture placement. Edge $j$ runs from vertex $j - 1$ to vertex $j$, numbered as in the masks. The result is `None` for an index at or above the number of paints, for a Wythoff fill, for a domain without a mask polygon, and when a side of the given size is 0. A whole face without a face mask map still has an outline, although `locate` gives no `picture` there.
+
+`Renderer::tile_rows(tile, first_row, coverage)` writes one byte for each pixel of a band of whole rows: 1 when `locate` at the centre of the pixel gives `tile`, and 0 otherwise. It returns `InvalidBuffer` under the conditions of `render_rows`, with $W$ bytes for each row.
+
+RND-92. `locate` and `tile_rows` MUST use the screen map, placement, fold, and mask map or face mask map of a rendered sample, and MUST ignore the borders, because a second path could select another tile than the one that the user sees, and a position on a border needs the tile below it.
+
+A `Tile` holds the place in the tiling of one marked point $m$: the centre $C$ of Section 5.23 for a copy of the domain, and the face corner for a face, so all parts of one face give one `Tile`. For the side sequence $i_1, \ldots, i_k$, that place is $g_{i_1}^{-1} \cdots g_{i_k}^{-1} m$, with the pairing of the partner side as each inverse. It does not depend on the view, the model, or the image size, so a `Tile` stays valid when they change.
+
+Two tiles are equal when their marked points $x$ and $y$ are less than $10^{-3}$ apart. With $d = x - y$, the distance is $\lvert d \rvert$ in the plane and on the sphere, and in the hyperbolic plane
+
+$$2 \operatorname{arsinh}\left(\tfrac{1}{2} \sqrt{\max(d \ast d, 0)}\right)$$
+
+with $\ast$ the Minkowski form, as `hdist` of [HR] computes it (Section 13.4 of the geometry reference). The maximum is an addition of this design, because rounding can make $d \ast d$ slightly negative for equal tiles. The comparison means something only for two tiles of one domain that are both copies of it or both faces of one construction, inside the range of accuracy (Section 6.4).
+
+RND-93. The renderer MUST NOT compare tiles with `hyperbolic::distance`, because its rounding error far from the origin exceeds the tolerance, and equal tiles would count as different.
 
 ## 6. Numerical Behaviour
 
@@ -1348,7 +1420,8 @@ RND-18. `Display` for `Error` MUST be `cannot `, the operation, `: `, and the te
 | `InvalidOption` | `build view` | A turn or a zoom outside the table of Section 5.34 (RND-88) |
 | `InvalidOption` | `build coset fill` | A condition of Section 5.12 fails |
 | `InvalidOption` | `build renderer` | A centre corner that the domain does not have (RND-80), a centre of the view outside the table of Section 5.34 (RND-88), a fill of another domain or side presentation (RND-41, RND-68, RND-76), or an image fill on a domain without a mask polygon (RND-41) |
-| `InvalidBuffer` | `render rows` | A buffer that does not hold whole rows, or a band outside the image (Section 3.2) |
+| `InvalidOption` | `build picture placement` | A value outside the table of Section 5.20 |
+| `InvalidBuffer` | `render rows`, `find tile rows` | A buffer that does not hold whole rows, or a band outside the image (Sections 3.2 and 5.39) |
 | `InvalidBuffer` | `encode image` | A width or a height of 0, or a buffer whose length is not $3WH$ |
 | `Encoding` | `encode image` | `png` reports an error |
 | `InvalidOption` | `build masks` | A condition 1 to 3 of Section 5.12 fails, and then a domain without a mask polygon (RND-63) |
@@ -1384,6 +1457,8 @@ The tests form these layers:
 | Group invariance | The image moved by an element of the group | A wrong view, pairing, or group |
 | Exact equalities | Images that must have equal bytes, such as every split into bands and the equal pictures of Sections 5.12, 5.14, and 5.15 | A colour that depends on its band, and a fill that changes another |
 | Masks and image fills | The mask polygon, the mask map, and its inverse in the reference, and the masks laid edge to edge | A wrong polygon rule, a map that is not one to one, a wrong mark, and a seam that does not match the masks |
+| Placed images | The image of `Paint::Image` for the default placement, and that of an image whose texels were moved for quarter turns and shifts by whole texels, each up to one stored step. Discs at the positions that the formula of Section 5.20 gives, and the colours on both sides of an edge at the points where the masks join | A wrong direction, unit, or order of the placement, a backing outside the tiles, and a seam that differs from the masks |
+| Locations and tiles | The rendered pixel at the same position, the regions that the drawn borders enclose, the number of basic tiles in each polygon, the same point after a drag, the distance of two tiles in the reference, the outline at border points, and the masks on both sides of an edge | A second path from the screen to the tiling, a tile that is split, merged, or lost when the view moves, and an outline that differs from the tile or the mask |
 | Decoding | Images and malformed streams that the tests write | A wrong expansion, a check after the allocation, and a panic |
 | Wythoff constructions | The face rule and the regions of the faces in the reference, on whole images | A wrong face rule or generator point, and a face or border on the wrong side |
 | Whole faces, with one and several face types | A walk over the faces in the reference, orbits computed from the coset table without the code of the crate, and arrangements worked by hand | A wrong stabilizer, picture, meeting, or flag, a picture split, doubled, or turned, and a mask at a scale of its own |
@@ -1483,7 +1558,7 @@ PLAN-3 of the plan requires this list. Each row names a statement that the code 
 | `UNV-14` | The wall distances on the hyperboloid and the sphere | 5.17, 5.26, 8.1 |
 | `UNV-15` | The gradient form of the border estimate through a chain of folds, in every model, for sides and perpendiculars | 5.4, 5.16, 5.26 |
 | `UNV-16` | The lift onto the ball, and the Phong model, whose primary paper is unread | 5.9, 5.10 |
-| `UNV-17` | The colouring by cosets is perfect beyond Frettloh's triangle tilings, the side sequence gives the element of the tile, and `colour_of` gives its coset | 5.12, 5.19, 5.31 |
+| `UNV-17` | The colouring by cosets is perfect beyond Frettloh's triangle tilings, the side sequence gives the element of the tile, and `colour_of` gives its coset | 5.12, 5.19, 5.31, 5.39 |
 | `UNV-18` | The parity colouring is that of the two cosets of the orientation-preserving subgroup | 5.5, 5.14, 5.15 |
 | `UNV-19` | The steps of the low-index search, in the tests only | 5.12 |
 | `UNV-25` | The correct rounding of the reference crate, in the tests only | 8.3 |
@@ -1499,10 +1574,10 @@ PLAN-3 of the plan requires this list. Each row names a statement that the code 
 | `UNV-39` | The perpendiculars cut the triangle into one region for each corner with a face | 5.25 to 5.27, 5.35 |
 | `UNV-40` | The generator point of a Euclidean or hyperbolic construction is the unique point on the inactive mirrors at equal distance from the active ones | 5.24 |
 | `UNV-41`, `UNV-42`, `UNV-43` | A colouring in whose table no stabilizer element other than the identity fixes a coset maps no face onto itself, and an index of $2nm$ gives $m$ orbits | 5.30 |
-| `UNV-44` | The stabilizer of the reference face is the group of order $2n$ of its two mirrors, and the face is the union of the images of the domain under it. No test checks that no other element fixes the face | 5.29, 5.30, 5.31 |
+| `UNV-44` | The stabilizer of the reference face is the group of order $2n$ of its two mirrors, and the face is the union of the images of the domain under it. No test checks that no other element fixes the face | 5.29, 5.30, 5.31, 5.39 |
 | `UNV-45` | The edge pairing for one picture, with its flags, is that of the tiling, and an involution | 5.30, 5.32 |
 | `UNV-46` | The picture point of a sample for one picture | 5.31 |
-| `UNV-47`, `UNV-48` | As `UNV-44`, for the face of each type and its region | 5.35 to 5.37 |
+| `UNV-47`, `UNV-48` | As `UNV-44`, for the face of each type and its region | 5.35 to 5.37, 5.39 |
 | `UNV-49`, `UNV-50` | As `UNV-41`, for several face types, with $t / (2 n_k)$ pictures of each type | 5.35, 5.36 |
 | `UNV-51` | The pictures are the orbits of the stabilizer on the cosets, each of $2n$ cosets | 5.30, 5.31 |
 | `UNV-52` | A base word of even length preserves orientation and carries $P$ onto the reference face of its picture, and the meetings between pictures, with their flags, are those of the tiling | 5.30, 5.32 |
@@ -1527,6 +1602,8 @@ PLAN-3 of the plan requires this list. Each row names a statement that the code 
 | This design | The closed form of $c$ in the disk, solved from equation 18 of [HT], and that the movement of the half-plane carries $b$ to $a$. That the latter is an isometry is Theorem 7.4.1 of [BEA] (Section 6.3 of the geometry reference) | 5.38 |
 | This design | The product of the two half-turns of the ball is the least rotation from $B$ to $A$ | 5.38 |
 | This design | The band shows points at a distance of up to $\pi W / (2 H z)$ along its axis | 5.38 |
+| This design | A placement moves an image under the flat polygon only, so the tiles meet across their edges as the masks show. The tests compare the image positions, the mask marks, and the colours on both sides of an edge | 5.20 |
+| This design | The chord form of the hyperbolic distance, which rests on the code of [HR] only, and that no two neighbouring tiles of a supported domain have marked points within the tolerance. The tests check both on their input sets | 5.39 |
 | This design | No cell of the sRGB table holds two thresholds, and the byte of `encode` changes only within $10^{-9}$ of a computed threshold | 5.6 |
 | This design | The bounds of the tests and the golden allowance hold on platforms other than Linux x86-64, where they were measured and where CI runs | 6, 8.4 |
 | Rendering reference | The constants of the sRGB transfer function, which rest on secondary sources, and the rounding of an encoder (items 22, 23, and 25 of Section 13.1 of the rendering reference) | 5.6 |
@@ -1596,9 +1673,9 @@ Point 43. No picture is known to tell `n*` from `n22` or `nx` from `*nn` (`DEC-6
 
 Point 44. The step bounds of the spherical group domains (Section 6.11) have a margin of at most one step. The alternatives are the cap as the bound, which checks only convergence, or a wider margin.
 
-Point 46. The fallback of an image fill (`DEC-89`, Section 5.20) is the background. The alternatives are the nearest edge texel, or the solid colour that the colour would have without the image.
+Point 46. The fallback of an image fill without a `backing` (`DEC-89`, Section 5.20) is the background. The alternatives are the nearest edge texel, or the solid colour that the colour would have without the image.
 
-Point 47. The alpha of an image fill (`DEC-89`, Section 5.20) is composited over the background. The alternative composites over the default colour of the coset.
+Point 47. The alpha of such an image fill (`DEC-89`, Section 5.20) is composited over the background. The alternative composites over the default colour of the coset.
 
 Point 51. A seam class whose carrying reaches an edge with both ends shows marks at both ends (`DEC-98`, Section 5.19), which asks for artwork that matches itself reversed. The alternatives are to refuse such a colouring, or a mark of another form that tells the two directions apart.
 
@@ -1620,7 +1697,7 @@ Point 63. The centred view adds no turn (`DEC-135`, Section 5.34). The alternati
 
 Point 64. On the ball, the centring comes before the viewing rotation (`DEC-135`, Section 5.34), so `--rotation` turns the centred ball. The alternative applies the rotation first, so the corner always faces the viewer.
 
-Point 65. Every mask of an arrangement with several pictures has one scale (`DEC-144`, Sections 5.32 and 5.37), so a square beside dodecagons is small in its image. One alternative fits each mask to its own image, so the user scales masks to lay them together. The other applies the one scale to several face types only.
+Point 65. Every mask of an arrangement with several pictures has one scale (`DEC-144`, Sections 5.32 and 5.37). One alternative fits each mask to its own image, so the user scales masks to lay them together. The other applies the one scale to several face types only.
 
 Point 66. The centre mirror of a face with $2n$ sides is side $k + 1$ (`DEC-141`, Section 5.35). The alternative takes side $k$, which numbers the edges from the other kind.
 
@@ -1650,6 +1727,6 @@ The tags of the mathematical and software sources resolve to the reference secti
 - [CBGS2008], [CLM1954], [FRETTLOH2008], [HAREL1993], [SCHULTE2016], [YUNCKEN2003]: Section 15 of `docs/research/colourings.md`.
 - [DAVIS], [NS], [SYMMHUB], [VGRG], [ZUCKER]: Section 14 of `docs/research/rendering.md`.
 - [PHONG75]: Section 16.4 of `docs/research/geometry-models.md`.
-- [BEA], [HT], [RAT]: Section 16.1 of `docs/research/geometry-models.md`.
+- [BEA], [HR], [HT], [RAT]: Section 16.1 of `docs/research/geometry-models.md`.
 - [SERIES2013], [SOLOMYAK2020]: Section 14.1 of `docs/research/fundamental-domains.md`.
 - [W-EUCLISO], [W-PHONG]: Section 16.3 of `docs/research/geometry-models.md`.

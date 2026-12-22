@@ -111,10 +111,12 @@ mod encode;
 mod error;
 mod fold;
 mod image;
+mod location;
 mod mask;
 mod options;
 mod renderer;
 mod screen;
+mod texture;
 mod view;
 mod whole_face;
 mod wythoff;
@@ -132,9 +134,11 @@ pub use encode::encode_png;
 pub use error::{Error, ErrorKind, Result};
 pub use fold::{Fold, fold};
 pub use image::Image;
+pub use location::{Location, Tile};
 pub use mask::Masks;
 pub use options::{BorderUnit, HyperbolicModel, RenderOptions, RenderOptionsBuilder, Shading};
 pub use renderer::{RenderStats, Renderer};
+pub use texture::PicturePlacement;
 pub use view::View;
 pub use whole_face::{EdgeMeeting, FaceType, WholeFace, WholeFaceFill};
 pub use wythoff::{Wythoff, WythoffFill};
@@ -143,8 +147,9 @@ pub use wythoff::{Wythoff, WythoffFill};
 mod tests {
     use super::{
         BorderUnit, Colour, CosetFill, EdgeMeeting, Error, ErrorKind, FaceType, Fill, Fold,
-        HyperbolicModel, Image, Masks, Paint, RenderOptions, RenderOptionsBuilder, RenderStats,
-        Renderer, Shading, View, WholeFace, WholeFaceFill, Wythoff, WythoffFill,
+        HyperbolicModel, Image, Location, Masks, Paint, PicturePlacement, RenderOptions,
+        RenderOptionsBuilder, RenderStats, Renderer, Shading, Tile, View, WholeFace, WholeFaceFill,
+        Wythoff, WythoffFill,
     };
 
     fn assert_auto_traits<T: Send + Sync + 'static>() {}
@@ -165,6 +170,9 @@ mod tests {
         assert_auto_traits::<Renderer>();
         assert_auto_traits::<RenderStats>();
         assert_auto_traits::<View>();
+        assert_auto_traits::<PicturePlacement>();
+        assert_auto_traits::<Location>();
+        assert_auto_traits::<Tile>();
         assert_auto_traits::<Fold>();
         assert_auto_traits::<Wythoff>();
         assert_auto_traits::<WythoffFill>();

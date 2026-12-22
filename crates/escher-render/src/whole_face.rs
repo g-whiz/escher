@@ -9,9 +9,10 @@ use glam::{DMat2, DMat3, DVec2, DVec3};
 
 use crate::colour::{Colour, Paint, check_colouring, decode_table};
 use crate::error::{EDGE_PAIRING, Error, FACE_MASK, Result, WHOLE_FACE, WHOLE_FACE_FILL};
-use crate::image::{Placement, sample};
+use crate::image::Placement;
 use crate::mask::{EdgeStyle, MASK_GRID, MaskMap, Tick, draw_mask, seam_classes};
 use crate::options::check_size;
+use crate::texture::Shown;
 use crate::wythoff::{Face, Wythoff};
 
 const VERTEX_MIRROR: usize = 1;
@@ -1068,8 +1069,9 @@ pub(crate) fn face_mask_styles(edges: &[EdgeMeeting], firsts: &[usize]) -> Vec<E
 /// side sequence of the fold selects in the arrangement, and by the turn of
 /// the face mask of the picture that it selects. A
 /// [`Paint::Image`](crate::Paint::Image) is read where that point lies in the
-/// face mask of its picture at the size of the image, so an image painted
-/// over the face mask of a picture shows whole on every face of that
+/// face mask of its picture at the size of the image, and a
+/// [`Paint::Placed`](crate::Paint::Placed) is moved there first, so an image
+/// painted over the face mask of a picture shows whole on every face of that
 /// picture, turned or mirrored as the arrangement says. The reference face of
 /// each picture shows it as its face mask does, and a solid paint gives every
 /// face of its picture its colour.
@@ -1105,8 +1107,8 @@ pub struct WholeFaceFill {
     arrangement: Colouring,
     elements: Vec<Vec<(usize, DMat2)>>,
     turns: Vec<DMat2>,
-    paints: Vec<Paint>,
-    placements: Vec<Option<Placement>>,
+    polygons: Vec<Vec<DVec2>>,
+    shown: Vec<Shown>,
     linear: Box<[f64; 256]>,
 }
 
@@ -1147,23 +1149,23 @@ impl WholeFaceFill {
             })
             .collect();
         let polygons = face.picture_polygons_of(&reading.pictures);
-        let placements = paints
-            .iter()
+        let shown = paints
+            .into_iter()
             .enumerate()
-            .map(|(picture, paint)| match paint {
-                Paint::Image(image) => {
-                    Some(Placement::arrangement(&polygons, image.width(), image.height())[picture])
-                }
-                Paint::Solid(_) => None,
+            .map(|(picture, paint)| {
+                Shown::of(paint, |image| {
+                    let (width, height) = (image.width(), image.height());
+                    Ok(Placement::arrangement(&polygons, width, height)[picture])
+                })
             })
-            .collect();
+            .collect::<Result<_>>()?;
         Ok(Self {
             face: Box::new(face),
             arrangement,
             elements,
             turns,
-            paints,
-            placements,
+            polygons,
+            shown,
             linear: Box::new(decode_table()),
         })
     }
@@ -1181,7 +1183,7 @@ impl WholeFaceFill {
         face: usize,
         sides: &[u8],
         point: DVec3,
-    ) -> Option<(usize, DVec2)> {
+    ) -> (usize, Option<DVec2>) {
         let table = self.arrangement.table();
         let &(picture, matrix) = sides
             .iter()
@@ -1189,8 +1191,34 @@ impl WholeFaceFill {
             .and_then(|coset| usize::try_from(coset).ok())
             .and_then(|coset| self.elements.get(face)?.get(coset))
             .expect("internal error: every side sequence of the domain of a whole-face fill reaches a coset");
-        let flat = matrix * self.face.kinds[face].map.as_ref()?.map(point)?;
-        Some((picture, self.turns[picture] * flat))
+        let flat = self.face.kinds[face]
+            .map
+            .as_ref()
+            .and_then(|map| map.map(point))
+            .map(|flat| self.turns[picture] * (matrix * flat));
+        (picture, flat)
+    }
+
+    pub(crate) fn position(
+        &self,
+        face: usize,
+        sides: &[u8],
+        point: DVec3,
+        width: u32,
+        height: u32,
+    ) -> (usize, Option<DVec2>) {
+        let (picture, flat) = self.picture(face, sides, point);
+        let position = flat.and_then(|flat| {
+            Placement::arrangement(&self.polygons, width, height)[picture].relative(flat)
+        });
+        (picture, position)
+    }
+
+    pub(crate) fn outline(&self, picture: usize, width: u32, height: u32) -> Option<Vec<DVec2>> {
+        let polygon = self.polygons.get(picture)?;
+        Placement::arrangement(&self.polygons, width, height)
+            .get(picture)?
+            .outline(polygon)
     }
 
     pub(crate) fn value(
@@ -1200,16 +1228,10 @@ impl WholeFaceFill {
         point: DVec3,
         background: Colour,
     ) -> Colour {
-        let Some((picture, at)) = self.picture(face, sides, point) else {
-            return background;
-        };
-        match &self.paints[picture] {
-            Paint::Solid(colour) => *colour,
-            Paint::Image(image) => self.placements[picture]
-                .and_then(|placement| placement.inside(placement.position(at)))
-                .map_or(background, |position| {
-                    Colour::from_linear(sample(image, position, background.linear(), &self.linear))
-                }),
+        let (picture, flat) = self.picture(face, sides, point);
+        match &self.shown[picture] {
+            Shown::Solid(colour) => flat.map_or(background, |_| *colour),
+            Shown::Texture(texture) => texture.value(flat, background, &self.linear),
         }
     }
 }
@@ -1299,17 +1321,18 @@ mod tests {
         FOUR_PICTURES_ID, MARKINGS, MEETING_KINDS, PictureTiling, REGULAR, SEVERAL_PICTURES,
         SQUARES_TWO, TRIANGLES_OF_732_THREE, WHOLE_FACE_GOLDEN_IMAGES, WYTHOFF_DOMAINS,
         arrangements, arrangements_with, bilinear, domain_with_settings, exact_face,
-        exact_pictures, face_corner, face_orbits, face_triangle_mask, find_colouring,
+        exact_pictures, face_corner, face_orbits, face_picture, face_triangle_mask, find_colouring,
         gradient_pixels, image_of, letter, linear_table, marks_text, named_arrangements,
         picture_arrangements, picture_bases, picture_count, picture_direction, picture_tilings,
         reference_walls, several_firsts, signature_orders, stabilizer_words, texel_index,
-        trace_from, type_rules, whole_face, word_matrix,
+        trace_from, type_rules, whole_face, whole_face_fill, word_matrix,
     };
     use crate::reference::{
         ExactFace, ExactMask, ExactPlacement, Flat, FlatMatrix, Measure, centre_mirror, edge_side,
         flat_apply, flat_between, flat_turn, oriented, transpose_apply,
     };
     use crate::renderer::Renderer;
+    use crate::texture::{PicturePlacement, Shown};
     use crate::wythoff::Wythoff;
 
     const DISTINCT: f64 = 1e-6;
@@ -2376,6 +2399,32 @@ mod tests {
     }
 
     #[test]
+    fn a_face_without_a_map_shows_the_backing_of_a_placed_picture_and_else_the_background() {
+        let domain = domain_with_settings("*732", &[]);
+        let face = whole_face(&domain, REGULAR);
+        let arrangement = find_colouring(&arrangements(&face), "14a");
+        let (_, image) = face_picture(&face, &arrangement, 0, 64);
+        let [background, backing, solid] =
+            [10, 90, 170].map(|level| Colour::from_srgb8(level, 40, 200));
+        let placed = |backing| Paint::Placed {
+            image: image.clone(),
+            placement: PicturePlacement::default(),
+            backing,
+        };
+        for (paint, expected) in [
+            (placed(Some(backing)), backing),
+            (placed(None), background),
+            (Paint::Image(image.clone()), background),
+            (Paint::Solid(solid), background),
+        ] {
+            let mut fill = whole_face_fill(face.clone(), arrangement.clone(), vec![paint]);
+            fill.face.kinds[0].map = None;
+            assert_eq!(fill.value(0, &[], domain.centre(), background), expected);
+            assert_eq!(fill.position(0, &[], domain.centre(), 4, 3), (0, None));
+        }
+    }
+
+    #[test]
     fn whole_face_golden_configurations_draw_the_arrangement_that_their_names_state() {
         let named = |signature: &str, marks: [bool; 3], arrangement: &str| {
             let orders = signature_orders(signature).map(|order| order.to_string());
@@ -2407,15 +2456,15 @@ mod tests {
                 image.golden.file
             );
             assert_eq!(
-                fill.paints.len(),
+                fill.shown.len(),
                 usize::try_from(image.pictures).unwrap_or(0),
                 "{}",
                 image.golden.file
             );
             assert!(
-                fill.paints
+                fill.shown
                     .iter()
-                    .all(|paint| matches!(paint, Paint::Image(_))),
+                    .all(|shown| matches!(shown, Shown::Texture(_))),
                 "{}",
                 image.golden.file
             );
@@ -3117,9 +3166,8 @@ mod tests {
                     let moved = apply(&matrix, &centre);
                     let point = DVec3::from_array(moved.map(|value| reference.approximate(&value)));
                     let (sides, folded) = folded(&scene.domain, point);
-                    let (shown, at) = fill
-                        .picture(0, &sides, folded)
-                        .unwrap_or_else(|| panic!("{name}: picture {picture} has no point"));
+                    let (shown, at) = fill.picture(0, &sides, folded);
+                    let at = at.unwrap_or_else(|| panic!("{name}: picture {picture} has no point"));
                     assert_eq!(shown, picture, "{name}");
                     let direction = picture_direction(&scene.domain, scene.corner, &matrix);
                     let wanted =

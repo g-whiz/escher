@@ -526,6 +526,10 @@ impl MaskMap {
         Some(map)
     }
 
+    pub(crate) fn centre(&self) -> DVec3 {
+        self.centre
+    }
+
     pub(crate) fn polygon(&self) -> &[DVec2] {
         &self.polygon
     }
@@ -2333,11 +2337,11 @@ mod tests {
                     );
                     for (value, expected) in [
                         (
-                            render.texture(first, &images[first], inside),
+                            render.coset_colour(first, inside),
                             value_on_edge(first, side, fraction),
                         ),
                         (
-                            render.texture(second, &images[second], folded),
+                            render.coset_colour(second, folded),
                             value_on_edge(second, partner, along),
                         ),
                     ] {

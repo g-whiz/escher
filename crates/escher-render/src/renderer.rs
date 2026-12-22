@@ -3,13 +3,15 @@ use escher_geometry::{euclidean, hyperbolic, spherical};
 use escher_signature::Geometry;
 use glam::{DVec2, DVec3};
 
-use crate::colour::{Colour, CosetFill, Encoding, Fill, Paint, decode_table};
-use crate::error::{Error, Result};
+use crate::colour::{Colour, Encoding, Fill, decode_table};
+use crate::error::{Error, Result, TILE_ROWS};
 use crate::fold::{Fold, PointSize, Wall, fold_carrying};
-use crate::image::{Image, Placement, sample};
+use crate::image::Placement;
+use crate::location::{Location, Tile, Tiles};
 use crate::mask::MaskMap;
 use crate::options::{BorderUnit, RenderOptions, Shading};
 use crate::screen::{Lift, ScreenMap};
+use crate::texture::Shown;
 use crate::view::View;
 use crate::wythoff::Wythoff;
 
@@ -77,42 +79,58 @@ pub struct Renderer {
     options: RenderOptions,
     border: Border,
     row_bytes: usize,
-    textures: Option<Textures>,
     encoding: Encoding,
+    linear: Box<[f64; 256]>,
+    shown: Vec<Shown>,
+    tiling: Tiling,
+    tiles: Tiles,
 }
 
 #[derive(Clone, Debug)]
-struct Textures {
-    map: MaskMap,
-    placements: Vec<Option<Placement>>,
-    linear: Box<[f64; 256]>,
+enum Tiling {
+    Copies {
+        mask: Option<MaskMap>,
+    },
+    Faces {
+        wythoff: Box<Wythoff>,
+        centres: Vec<DVec3>,
+    },
 }
 
-impl Textures {
-    fn of(fill: &CosetFill, domain: &FundamentalDomain) -> Result<Option<Self>> {
-        let images = fill
-            .paints()
-            .iter()
-            .any(|paint| matches!(paint, Paint::Image(_)));
-        if !images {
-            return Ok(None);
+impl Tiling {
+    fn of(fill: &Fill, domain: &FundamentalDomain) -> Self {
+        let wythoff = match fill {
+            Fill::One(_) | Fill::Parity(_) | Fill::Cosets(_) => {
+                return Self::Copies {
+                    mask: MaskMap::new(domain),
+                };
+            }
+            Fill::Wythoff(fill) => fill.wythoff(),
+            Fill::WholeFace(fill) => fill.wythoff(),
+        };
+        let vertices = domain.vertices();
+        Self::Faces {
+            wythoff: Box::new(wythoff.clone()),
+            centres: wythoff
+                .faces()
+                .iter()
+                .map(|face| vertices[face.corner])
+                .collect(),
         }
-        let map = MaskMap::new(domain).ok_or_else(Error::no_mask_polygon)?;
-        let placements = fill
-            .paints()
-            .iter()
-            .map(|paint| match paint {
-                Paint::Solid(_) => None,
-                Paint::Image(image) => {
-                    Some(Placement::new(map.polygon(), image.width(), image.height()))
-                }
-            })
-            .collect();
-        Ok(Some(Self {
-            map,
-            placements,
-            linear: Box::new(decode_table()),
-        }))
+    }
+
+    fn mask(&self) -> Option<&MaskMap> {
+        match self {
+            Self::Copies { mask } => mask.as_ref(),
+            Self::Faces { .. } => None,
+        }
+    }
+
+    fn mark(&self, point: DVec3) -> Option<DVec3> {
+        match self {
+            Self::Copies { mask } => mask.as_ref().map(MaskMap::centre),
+            Self::Faces { wythoff, centres } => Some(centres[wythoff.face_of(point)]),
+        }
     }
 }
 
@@ -166,11 +184,10 @@ impl Renderer {
     /// The renderer chooses the view from the geometry of the domain, which is
     /// the hyperbolic model of the options for a hyperbolic domain, the plane
     /// for a Euclidean one, and the ball for a spherical one. It copies what it
-    /// needs from the sides of the domain, so it keeps no reference to the
-    /// domain. For a coset fill with a [`Paint::Image`](crate::Paint::Image),
-    /// it also builds the flat polygon of the domain that
-    /// [`Masks`](crate::Masks) draws, and the map that carries each point of
-    /// the domain onto that polygon.
+    /// needs from the domain, so it keeps no reference to it. For a fill of the
+    /// copies of the domain, it also builds the flat polygon of the domain that
+    /// [`Masks`](crate::Masks) draws, when there is one, and the map that
+    /// carries each point of the domain onto that polygon.
     ///
     /// # Errors
     ///
@@ -181,8 +198,10 @@ impl Renderer {
     /// no side presentation, because the colouring of such a fill does not
     /// colour the tiles of this domain. A domain with the same side
     /// presentation, such as the same signature with other shape parameters,
-    /// is accepted. Returns the same kind for a coset fill with an image paint
-    /// when the domain has no flat polygon, as
+    /// is accepted. Returns the same kind for a coset fill with a
+    /// [`Paint::Image`](crate::Paint::Image) or a
+    /// [`Paint::Placed`](crate::Paint::Placed) when the domain has no flat
+    /// polygon, as
     /// [`Masks::new`](crate::Masks::new) states, and for a
     /// [`Fill::Wythoff`] or a [`Fill::WholeFace`] whose construction was
     /// built for a domain with other walls than this one. Every other fill
@@ -218,9 +237,23 @@ impl Renderer {
         {
             return Err(Error::other_whole_face_domain());
         }
-        let textures = match &options.fill {
-            Fill::Cosets(fill) => Textures::of(fill, domain)?,
-            Fill::One(_) | Fill::Parity(_) | Fill::Wythoff(_) | Fill::WholeFace(_) => None,
+        let tiling = Tiling::of(&options.fill, domain);
+        let shown = match &options.fill {
+            Fill::Cosets(fill) => fill
+                .paints()
+                .iter()
+                .map(|paint| {
+                    Shown::of(paint.clone(), |image| {
+                        let mask = tiling.mask().ok_or_else(Error::no_mask_polygon)?;
+                        Ok(Placement::new(
+                            mask.polygon(),
+                            image.width(),
+                            image.height(),
+                        ))
+                    })
+                })
+                .collect::<Result<_>>()?,
+            Fill::One(_) | Fill::Parity(_) | Fill::Wythoff(_) | Fill::WholeFace(_) => Vec::new(),
         };
         let walls = domain.sides().iter().map(|&side| Wall::new(side)).collect();
         let mut renderer = Self::with_walls(walls, domain.geometry(), options);
@@ -234,7 +267,9 @@ impl Renderer {
             }
         }
         Ok(Self {
-            textures,
+            shown,
+            tiling,
+            tiles: Tiles::new(domain),
             ..renderer
         })
     }
@@ -247,8 +282,11 @@ impl Renderer {
             border: Border::of(&options, geometry),
             row_bytes: length(3 * u64::from(options.width)),
             options,
-            textures: None,
             encoding: Encoding::new(),
+            linear: Box::new(decode_table()),
+            shown: Vec::new(),
+            tiling: Tiling::Copies { mask: None },
+            tiles: Tiles::none(geometry),
         }
     }
 
@@ -267,11 +305,15 @@ impl Renderer {
     /// or when the band extends past the last row of the image. The buffer is
     /// then left unchanged.
     pub fn render_rows(&self, first_row: u32, pixels: &mut [u8]) -> Result<RenderStats> {
-        let length = pixels.len();
-        if length == 0 || !length.is_multiple_of(self.row_bytes) {
-            return Err(Error::partial_rows(length, self.row_bytes));
+        self.check_rows(first_row, pixels.len(), self.row_bytes)?;
+        Ok(self.fill(first_row, pixels))
+    }
+
+    fn check_rows(&self, first_row: u32, length: usize, row_bytes: usize) -> Result<()> {
+        if length == 0 || !length.is_multiple_of(row_bytes) {
+            return Err(Error::partial_rows(length, row_bytes));
         }
-        let rows = u64::try_from(length / self.row_bytes).unwrap_or(u64::MAX);
+        let rows = u64::try_from(length / row_bytes).unwrap_or(u64::MAX);
         let last = u64::from(first_row).saturating_add(rows - 1);
         if last >= u64::from(self.options.height) {
             return Err(Error::rows_outside(
@@ -280,7 +322,7 @@ impl Renderer {
                 self.options.height,
             ));
         }
-        Ok(self.fill(first_row, pixels))
+        Ok(())
     }
 
     /// Renders the whole image on the calling thread and returns its pixels
@@ -407,6 +449,184 @@ impl Renderer {
         view.turned(angle)
     }
 
+    /// Returns what the image shows at a position, or `None` outside the model
+    /// or the ball and where the [`fold`](crate::fold) does not converge. The
+    /// fold carries the point at the position into the domain, across one side
+    /// at a time, and gives up after as many steps as
+    /// [`RenderOptionsBuilder::max_folds`](crate::RenderOptionsBuilder::max_folds)
+    /// allows.
+    ///
+    /// The position is in pixels from the top left corner of the image, so the
+    /// middle of the top left pixel is `(0.5, 0.5)`. A sample of the image at
+    /// the same position takes the paint or colour that
+    /// [`Location::colour`] names, except on a border: this method ignores
+    /// borders and gives the tile below one.
+    ///
+    /// The parameters `width` and `height` are the size of a picture. They
+    /// decide only [`Location::picture`], which depends on the shape of the
+    /// picture and not on its number of pixels. The picture need not be a paint
+    /// of the fill.
+    ///
+    /// The derivative of [`Location::picture`] by the position turns a movement
+    /// of the pointer into the change of the offset of a
+    /// [`PicturePlacement`](crate::PicturePlacement) that lets the picture
+    /// follow it. Its determinant is negative on a tile that shows the
+    /// picture mirrored.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use escher_domain::FundamentalDomain;
+    /// use escher_render::{Colour, Fill, RenderOptions, Renderer};
+    /// use escher_signature::Signature;
+    /// use glam::DVec2;
+    ///
+    /// let domain = FundamentalDomain::build(&"*732".parse::<Signature>()?)?;
+    /// let options = RenderOptions::builder(Fill::One(Colour::WHITE)).size(80, 80).build()?;
+    /// let renderer = Renderer::new(&domain, options)?;
+    /// assert!(renderer.locate(DVec2::new(40.0, 40.0), 640, 480).is_some());
+    /// assert!(renderer.locate(DVec2::ZERO, 640, 480).is_none());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[must_use]
+    pub fn locate(&self, position: DVec2, width: u32, height: u32) -> Option<Location> {
+        let mut sides = Vec::new();
+        let result = self.folded(position, &mut sides)?;
+        let point = result.point();
+        let (colour, picture) = match &self.options.fill {
+            Fill::One(_) => (0, self.mask_position(point, width, height)),
+            Fill::Parity(_) => (
+                usize::from(!result.reversals().is_multiple_of(2)),
+                self.mask_position(point, width, height),
+            ),
+            Fill::Cosets(fill) => (fill.coset(&sides), self.mask_position(point, width, height)),
+            Fill::Wythoff(fill) => (fill.wythoff().face_of(point), None),
+            Fill::WholeFace(fill) => {
+                let face = fill.wythoff().face_of(point);
+                fill.position(face, &sides, point, width, height)
+            }
+        };
+        Some(Location::new(
+            u32::try_from(colour).unwrap_or(u32::MAX),
+            picture,
+            self.tile(point, &sides),
+        ))
+    }
+
+    /// Returns the outline of the flat polygon through which the tiles of a
+    /// paint show a picture of the given size, or `None` where there is none.
+    ///
+    /// It holds the vertices of the polygon in the unit and from the origin of
+    /// [`Location::picture`], so a tile of the paint shows the part of a
+    /// [`Paint::Image`](crate::Paint::Image) inside the outline, and its
+    /// border shows the outline. Edge `j` runs from vertex `j - 1` to vertex
+    /// `j`, and edge 0 from the last vertex to vertex 0, with the edges
+    /// numbered as in [`Masks`](crate::Masks) and [`WholeFace`](crate::WholeFace).
+    ///
+    /// The parameter `colour` is the index of the paint or colour in the fill,
+    /// as [`Location::colour`] gives it. The result is `None` for an index at
+    /// or above their number, for a [`Fill::Wythoff`], for a domain that
+    /// [`Masks::new`](crate::Masks::new) refuses because it has no flat
+    /// polygon, and when the width or the height is 0.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use escher_domain::FundamentalDomain;
+    /// use escher_render::{Colour, Fill, RenderOptions, Renderer};
+    /// use escher_signature::Signature;
+    ///
+    /// let domain = FundamentalDomain::build(&"*732".parse::<Signature>()?)?;
+    /// let options = RenderOptions::builder(Fill::One(Colour::WHITE)).size(80, 80).build()?;
+    /// let renderer = Renderer::new(&domain, options)?;
+    /// let outline = renderer.picture_outline(0, 640, 480).ok_or("no outline")?;
+    /// assert_eq!(outline.len(), 3);
+    /// assert!(renderer.picture_outline(1, 640, 480).is_none());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[must_use]
+    pub fn picture_outline(&self, colour: u32, width: u32, height: u32) -> Option<Vec<DVec2>> {
+        let index = usize::try_from(colour).ok()?;
+        let count = match &self.options.fill {
+            Fill::One(_) => 1,
+            Fill::Parity(colours) => colours.len(),
+            Fill::Cosets(fill) => fill.paints().len(),
+            Fill::Wythoff(_) => return None,
+            Fill::WholeFace(fill) => return fill.outline(index, width, height),
+        };
+        let polygon = self.tiling.mask().filter(|_| index < count)?.polygon();
+        Placement::new(polygon, width, height).outline(polygon)
+    }
+
+    /// Finds the pixels of a tile in a band of whole rows, and writes 1 for
+    /// each pixel whose centre lies in the tile and 0 for every other pixel.
+    ///
+    /// The band starts at row `first_row`, counted from the top row 0, and
+    /// has as many rows as the buffer holds, with one byte for each pixel. The
+    /// byte of a pixel is 1 exactly when [`locate`](Renderer::locate) at the
+    /// centre of the pixel gives `tile`, so pixels on a border belong to the
+    /// tile below it. The tile can come from another renderer of the same
+    /// domain and the same kind of tiles, such as one with another view.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use escher_domain::FundamentalDomain;
+    /// use escher_render::{Colour, Fill, RenderOptions, Renderer};
+    /// use escher_signature::Signature;
+    /// use glam::DVec2;
+    ///
+    /// let domain = FundamentalDomain::build(&"*2222".parse::<Signature>()?)?;
+    /// let options = RenderOptions::builder(Fill::One(Colour::WHITE)).size(80, 80).build()?;
+    /// let renderer = Renderer::new(&domain, options)?;
+    /// let location = renderer.locate(DVec2::new(40.0, 40.0), 1, 1).ok_or("no location")?;
+    /// let mut coverage = vec![0; 80 * 80];
+    /// renderer.tile_rows(location.tile().ok_or("no tile")?, 0, &mut coverage)?;
+    /// assert_eq!(coverage.iter().filter(|&&inside| inside == 1).count(), 100);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns an error of kind
+    /// [`ErrorKind::InvalidBuffer`](crate::ErrorKind::InvalidBuffer) when the
+    /// buffer is empty or its length is not a multiple of the width of the
+    /// image, or when the band extends past the last row of the image. The
+    /// buffer is then left unchanged.
+    pub fn tile_rows(&self, tile: Tile, first_row: u32, coverage: &mut [u8]) -> Result<()> {
+        let width = length(u64::from(self.options.width));
+        self.check_rows(first_row, coverage.len(), width)
+            .map_err(|error| error.during(TILE_ROWS))?;
+        let mut sides = Vec::new();
+        for (row, bytes) in (first_row..).zip(coverage.chunks_exact_mut(width)) {
+            for (column, byte) in (0..).zip(bytes) {
+                let centre = DVec2::new(f64::from(column) + 0.5, f64::from(row) + 0.5);
+                let shown = self
+                    .folded(centre, &mut sides)
+                    .and_then(|result| self.tile(result.point(), &sides));
+                *byte = u8::from(shown == Some(tile));
+            }
+        }
+        Ok(())
+    }
+
+    fn folded(&self, position: DVec2, sides: &mut Vec<u8>) -> Option<Fold> {
+        let lift = self.screen.point(self.screen.at_pixel(position))?;
+        sides.clear();
+        let (result, _) = self.fold(&lift, |side| sides.push(side_byte(side)));
+        result.converged().then_some(result)
+    }
+
+    fn tile(&self, point: DVec3, sides: &[u8]) -> Option<Tile> {
+        let mark = self.tiling.mark(point)?;
+        Some(self.tiles.tile(mark, sides))
+    }
+
+    fn mask_position(&self, point: DVec3, width: u32, height: u32) -> Option<DVec2> {
+        let mask = self.tiling.mask()?;
+        Placement::new(mask.polygon(), width, height).relative(mask.map(point)?)
+    }
+
     pub(crate) fn home_screen(&self) -> ScreenMap {
         ScreenMap::canonical(&self.options, self.screen.geometry())
     }
@@ -497,10 +717,7 @@ impl Renderer {
                     *odd
                 }
             }
-            Fill::Cosets(fill) => match fill.paint(sides) {
-                (_, Paint::Solid(colour)) => *colour,
-                (coset, Paint::Image(image)) => self.texture(coset, image, result.point()),
-            },
+            Fill::Cosets(fill) => self.coset_colour(fill.coset(sides), result.point()),
         }
     }
 
@@ -513,34 +730,15 @@ impl Renderer {
         (!self.border(wythoff.perpendiculars_of(face), point, tangents)).then_some(face)
     }
 
-    #[expect(
-        clippy::expect_used,
-        reason = "the renderer builds a placement for each image paint of its coset fill, at the index of that paint"
-    )]
-    pub(crate) fn texture(&self, coset: usize, image: &Image, point: DVec3) -> Colour {
-        let textures = self
-            .textures
-            .as_ref()
-            .expect("internal error: a renderer with an image paint has textures");
-        let placement = textures
-            .placements
-            .get(coset)
-            .copied()
-            .flatten()
-            .expect("internal error: every image paint of the fill has a placement");
-        let background = self.options.background;
-        textures
-            .map
-            .map(point)
-            .and_then(|flat| placement.inside(placement.position(flat)))
-            .map_or(background, |position| {
-                Colour::from_linear(sample(
-                    image,
-                    position,
-                    background.linear(),
-                    &textures.linear,
-                ))
-            })
+    pub(crate) fn coset_colour(&self, coset: usize, point: DVec3) -> Colour {
+        match &self.shown[coset] {
+            Shown::Solid(colour) => *colour,
+            Shown::Texture(texture) => texture.value(
+                self.tiling.mask().and_then(|mask| mask.map(point)),
+                self.options.background,
+                &self.linear,
+            ),
+        }
     }
 
     fn border(
@@ -561,11 +759,10 @@ impl Renderer {
 
 #[expect(
     clippy::expect_used,
-    reason = "a coset fill is rendered only with a domain that has a side presentation, which has at most 256 sides"
+    reason = "a domain is a polygon of at most eight corners or two copies of one, so it has far fewer than 256 sides"
 )]
 fn side_byte(side: usize) -> u8 {
-    u8::try_from(side)
-        .expect("internal error: a side of a domain with a side presentation fits a byte")
+    u8::try_from(side).expect("internal error: a side number of a domain fits a byte")
 }
 
 const AMBIENT: f64 = 0.25;
@@ -744,6 +941,7 @@ mod tests {
     use crate::options::{BorderUnit, HyperbolicModel, RenderOptions, Shading};
     use crate::reference::{self, ReferenceExt, count_bound, plane_border_distance};
     use crate::screen::ScreenMap;
+    use crate::texture::{PicturePlacement, Shown};
     use escher_reference::{Reference, Worst, error, int, num, sub, vector};
 
     const FOLD_TRIPLES: [&str; 7] = [
@@ -1988,22 +2186,56 @@ mod tests {
         for image in &IMAGE_FILL_GOLDEN_IMAGES {
             let domain = image.golden.domain();
             let renderer = renderer(&domain, image.options(&domain));
-            let Some(textures) = renderer.textures.as_ref() else {
-                panic!("{} has no texture", image.golden.file);
-            };
-            let solid: Vec<usize> = (0..textures.placements.len())
-                .filter(|&index| textures.placements[index].is_none())
+            let solid: Vec<usize> = (0..renderer.shown.len())
+                .filter(|&index| matches!(renderer.shown[index], Shown::Solid(_)))
                 .collect();
             assert_eq!(solid, image.solid, "{}", image.golden.file);
             assert!(
-                textures.placements.len() > image.solid.len(),
+                renderer.shown.len() > image.solid.len(),
                 "{}",
                 image.golden.file
             );
         }
+    }
+
+    #[test]
+    fn placed_picture_shows_its_backing_where_the_mask_map_or_the_picture_has_no_value() {
         let domain = domain("*732");
-        let solid = coset_renderer(&domain, coset_fill(&domain, colouring(&domain, "2a")));
-        assert!(solid.textures.is_none());
+        let colouring = golden_colouring(&domain, "2a");
+        let backings = [Some(Colour::from_srgb8(90, 60, 200)), None];
+        let paints = image_paints(&domain, &colouring, 64, &[])
+            .into_iter()
+            .zip(backings)
+            .map(|(paint, backing)| {
+                let Paint::Image(image) = paint else {
+                    panic!("a paint is not an image");
+                };
+                Paint::Placed {
+                    image,
+                    placement: PicturePlacement::default(),
+                    backing,
+                }
+            })
+            .collect();
+        let fill =
+            CosetFill::new(&domain, colouring, paints).unwrap_or_else(|error| panic!("{error}"));
+        let background = Colour::from_srgb8(10, 200, 30);
+        let options = RenderOptions::builder(Fill::Cosets(fill))
+            .background(background)
+            .build()
+            .unwrap_or_else(|error| panic!("{error}"));
+        let renderer = renderer(&domain, options);
+        let far = hyperbolic::normalize_point(DVec3::new(0.0, -30.0, 31.0))
+            .unwrap_or_else(|error| panic!("{error}"));
+        for point in [DVec3::ZERO, DVec3::new(f64::NAN, 0.0, 1.0), far] {
+            for (coset, backing) in backings.into_iter().enumerate() {
+                assert_eq!(
+                    renderer.coset_colour(coset, point),
+                    backing.unwrap_or(background),
+                    "{point}"
+                );
+            }
+        }
     }
 
     #[test]
@@ -2034,30 +2266,31 @@ mod tests {
             DVec3::new(0.0, 0.0, f64::NEG_INFINITY),
             DVec3::new(0.0, 0.0, -1.0),
         ] {
-            assert_eq!(renderer.texture(0, &image, point), background, "{point}");
+            assert_eq!(renderer.coset_colour(0, point), background, "{point}");
         }
-        let Some(textures) = renderer.textures.as_ref() else {
+        let (Shown::Texture(texture), Some(mask)) = (&renderer.shown[0], renderer.tiling.mask())
+        else {
             panic!("the renderer has no texture");
         };
-        let placement = textures.placements[0].unwrap_or_else(|| panic!("no placement"));
+        let placement = texture.placement();
         let far = hyperbolic::normalize_point(DVec3::new(0.0, -30.0, 31.0))
             .unwrap_or_else(|error| panic!("{error}"));
-        let Some(flat) = textures.map.map(far) else {
+        let Some(flat) = mask.map(far) else {
             panic!("{far} has no mask point");
         };
         assert_eq!(placement.inside(placement.position(flat)), None, "{flat}");
-        assert_eq!(renderer.texture(0, &image, far), background, "{far}");
+        assert_eq!(renderer.coset_colour(0, far), background, "{far}");
         let centre = hyperbolic::normalize_point(domain.vertices().iter().sum())
             .unwrap_or_else(|error| panic!("{error}"));
-        let value = renderer.texture(0, &image, centre);
-        let polygon = textures.map.polygon();
+        let value = renderer.coset_colour(0, centre);
+        let polygon = mask.polygon();
         let flat_centre = polygon.iter().sum::<DVec2>() / 3.0;
-        assert_eq!(textures.map.map(centre), Some(flat_centre));
+        assert_eq!(mask.map(centre), Some(flat_centre));
         let expected = sample(
             &image,
             placement.position(flat_centre),
             background.linear(),
-            &textures.linear,
+            &renderer.linear,
         );
         assert_eq!(value.linear(), expected);
         let centre = value;
@@ -2170,10 +2403,7 @@ mod tests {
                 let Fill::Cosets(fill) = &renderer.options.fill else {
                     panic!("the fill is not a coset fill");
                 };
-                match fill.paint(sides) {
-                    (coset, Paint::Image(image)) => renderer.texture(coset, image, point).linear(),
-                    (_, Paint::Solid(_)) => panic!("every paint is an image"),
-                }
+                renderer.coset_colour(fill.coset(sides), point).linear()
             },
         );
     }

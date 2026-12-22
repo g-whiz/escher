@@ -4,7 +4,7 @@
 | --- | --- |
 | Status | Living document |
 | Date | 2026-12-22 |
-| Applies to | The first iteration of the GUI application of Escher: the planned crate `escher-gui`, and the changes to `escher-render` and `escher-scene` that it needs |
+| Applies to | The first iteration of the GUI application of Escher: the planned crate `escher-gui`, and the change to `escher-scene` that it needs |
 
 ## 1. Scope
 
@@ -18,7 +18,7 @@ This document specifies the first iteration of the graphical user interface (GUI
 
 Painting in Escher, dragging tile edges, animation, and rendering on the graphics processing unit (GPU) belong to later phases of `docs/design/roadmap.md`.
 
-`docs/design/render.md` specifies the renderer, and `docs/design/scene.md` the defaults and the choice of colourings and arrangements that the GUI shares with the command-line tool. This document states only what changes. The change that builds each part moves its specification into the design document of its crate (Hard Rule 1 of `AGENTS.md`).
+`docs/design/render.md` specifies the renderer, and `docs/design/scene.md` the defaults and the choice of colourings and arrangements that the GUI shares with the command-line tool. This document states only what the GUI adds. The change that builds each part moves its specification into the design document of its crate (Hard Rule 1 of `AGENTS.md`).
 
 ## 2. Requirements Language
 
@@ -26,7 +26,7 @@ Best Current Practice (BCP) 14 defines the key words in this section.
 
 The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "SHOULD NOT", "RECOMMENDED", "NOT RECOMMENDED", "MAY", and "OPTIONAL" in this document are to be interpreted as described in BCP 14 [RFC2119] [RFC8174] when, and only when, they appear in all capitals, as shown here.
 
-The labels GUI-1, GUI-2, GUI-4, GUI-5, and GUI-8 are withdrawn and are not reused.
+The labels GUI-1 to GUI-8 and GUI-17 are withdrawn and are not reused.
 
 ### 2.1. Terminology
 
@@ -35,7 +35,6 @@ The labels GUI-1, GUI-2, GUI-4, GUI-5, and GUI-8 are withdrawn and are not reuse
 - tile: A basic tile or a polygon, whichever the artist fills.
 - slot: One colour of the current colouring, or one picture of the current arrangement, with its plain colour, its optional picture, and the placement of that picture. Slots are named A, B, and so on, in the order of the colours or pictures.
 - picture: An image that the artist opens to fill the tiles of a slot.
-- picture placement: The offset, angle, and scale of a picture relative to the mask polygon or the flat face polygon (Section 5.3).
 - canvas: The middle part of the window, which holds the picture area.
 - picture area: The rectangle on the canvas that shows the tiling. It has the shape of the exported image.
 - document: The value that holds the state of the application (Section 6).
@@ -43,7 +42,7 @@ The labels GUI-1, GUI-2, GUI-4, GUI-5, and GUI-8 are withdrawn and are not reuse
 - fast pass: The rendering of a frame with one sample for each pixel.
 - full pass: The rendering of a frame with a grid of 4 by 4 samples for each pixel.
 
-The terms view, home view, screen map, pan limit, mask polygon, mask placement, mask map, face mask map, coset fill, Wythoff fill, whole-face fill, flat face polygon, arrangement, and regular construction are those of `docs/design/render.md`.
+The terms view, home view, screen map, pan limit, picture placement, mask polygon, mask placement, mask map, face mask map, coset fill, Wythoff fill, whole-face fill, flat face polygon, arrangement, and regular construction are those of `docs/design/render.md`.
 
 ## 3. Decisions
 
@@ -66,57 +65,6 @@ The planned crate `escher-gui` is a binary of the same name with a thin library 
 
 Milestone G6 adds the default arrangement of Section 6.3 to `escher-scene`, although only the GUI uses it.
 
-## 5. Changes to the Renderer
-
-Sections 5.34 and 5.38 of `docs/design/render.md` specify the view, its movements, and the pan limits. This section specifies what `escher-render` still lacks.
-
-GUI-3. The changes of this section MUST NOT change any byte that `escher render` or `escher render-masks` writes, because the golden images and the users of the command line rely on them (RND-32).
-
-### 5.3. Picture Placement
-
-`Paint` gains a variant for a placed picture, with these values:
-
-| Value | Meaning | Default | Accepted |
-| --- | --- | --- | --- |
-| `offset` | The shift $d$, in units of the shorter side of the picture, to the right and down | $(0, 0)$ | Each coordinate from -10 to 10 |
-| `angle` | The turn $\alpha$ about the centre of the picture, clockwise on the mask | 0 | Any finite number |
-| `scale` | The magnification $s$ | 1 | 0.05 to 20 |
-| `backing` | The colour outside the picture, under its transparent parts, where the mask map gives its fallback, and on a whole face without a face mask map. In the last two cases, the existing paints keep the background (Section 5.31 of `docs/design/render.md`) | The background | Any colour |
-
-Let $q$ be the image position that the mask placement or the arrangement placement gives today, for a picture of $W$ by $H$ pixels with the shorter side $S$ and the centre $k = (W/2, H/2)$. The renderer reads the picture at
-
-$$q' = k + \frac{1}{s} R(-\alpha) \, (q - k - S d), \qquad R(\alpha) = \begin{pmatrix} \cos \alpha & -\sin \alpha \\ \sin \alpha & \cos \alpha \end{pmatrix}$$
-
-This is a definition. At the default placement, the polygon lies inside the picture, so the picture covers the tile. The offset is relative to the picture size, so replacing a picture by one of another size keeps the framing. The GUI always passes the plain colour of the slot as `backing`, and the command line keeps the background.
-
-GUI-6. `Paint::Image` MUST keep its present operations and background colour, with no product with a default placement, for the reason of RND-81. The new variant extends RND-59 and RND-60: its value depends on the folded point, the picture, its placement, and its backing only.
-
-The placement moves the picture inside the mask polygon, or inside the flat face polygon $Q_X$ of a whole-face fill. The mask map does not change, so the picture still meets itself across the edges as the masks show, and a mirrored tile shows it mirrored.
-
-### 5.4. From the Screen to the Tiling
-
-`Renderer::locate(position, size)` takes a position in pixels and the size of a picture, and returns a `Location`, or none for a point outside the model or a fold that did not converge:
-
-| Part of `Location` | Meaning |
-| --- | --- |
-| `colour` | The index of the paint of the tile, which is the slot. With a whole-face fill, it is the picture that Section 5.31 of `docs/design/render.md` finds |
-| `picture` | The position $q$ before the picture placement, in units of the shorter side of the picture `size` that the caller gives, relative to its centre. None when the fill has no polygon |
-| `tile` | An opaque `Tile` that identifies this copy of the domain or face. None when the domain has no mask polygon, as for `*55`, where the vertex sum behind $C$ can be zero |
-
-GUI-7. `locate` MUST use the screen map, placement, fold, and mask map or face mask map of a rendered sample, because a second path could select another tile than the one that the artist sees. It ignores the borders, so a click on a border takes the tile below it.
-
-A `Tile` holds the image $x$ in the tiling of one marked point: the centre $C$ of the mask map for a basic tile, and the face corner $V_c$ for a polygon, so every basic tile of one polygon gives the same `Tile`. Two tiles are equal when their marked points $x$ and $y$ are less than $10^{-3}$ apart. With $d = x - y$, the distance is $\lvert d \rvert$ in the plane and on the sphere, and in the hyperbolic plane
-
-$$2 \operatorname{arsinh}\left(\tfrac{1}{2} \sqrt{\max(d \ast d, 0)}\right)$$
-
-with $\ast$ the Minkowski form, as `hdist` of [HR] computes it (Section 13.4 of `geometry-models.md`). The maximum is an addition of this design, because rounding can make $d \ast d$ slightly negative for equal tiles.
-
-GUI-17. The renderer MUST NOT compare tiles with `hyperbolic::distance`, because its rounding error far from the origin exceeds the tolerance, and equal tiles would count as different.
-
-The tests check that no two neighbouring tiles of the supported domains come within the tolerance.
-
-`Renderer::tile_rows(tile, first_row, coverage)` writes one byte for each pixel, which says whether the pixel centre lies in the tile. The GUI draws the outline of the edited tile from the changes between neighbouring pixels.
-
 ## 6. State
 
 The application state is one document, which holds everything that a picture depends on:
@@ -129,6 +77,8 @@ The application state is one document, which holds everything that a picture dep
 | Look | The border width and colour, the background, and the light and shading of the ball | Border 2 thousandths of the shorter side of the picture area, in black, with the other defaults of `escher render` |
 | View | `View` and the hyperbolic model | The home view, in the Poincare disk |
 | Page | The shape of the picture area, and the size and samples of the export | The shape of the window (Section 9) |
+
+The GUI passes each picture as a `Paint::Placed` with the plain colour of its slot as the `backing` (Section 5.20 of `docs/design/render.md`).
 
 The document is cheap to clone, because the pictures are shared, so each frame, search, and export works on its own clone. The interface state, such as the edited tile and the size of the window, is not part of it.
 
@@ -209,7 +159,7 @@ A signature shows the parity colouring where it needs no search, and one colour 
 
 ### 7.2. Pointer and Keyboard
 
-A click on the canvas selects the slot of the tile under the pointer and makes that tile the edited tile. If the slot has a picture, the tile is outlined. A change of symmetry, tiles, or shape ends the editing, because that tile no longer exists.
+A click on the canvas selects the slot of the tile under the pointer, which is `Location::colour`, and makes that tile the edited tile. If the slot has a picture, the tile is outlined. A change of symmetry, tiles, or shape ends the editing, because that tile no longer exists.
 
 | Action | Effect |
 | --- | --- |
@@ -231,7 +181,7 @@ A press becomes a drag after 4 logical pixels of movement. Until then it is a cl
 
 The GUI moves the view through `dragged`, `zoomed`, and `turned` of `Renderer` (Section 5.38 of `docs/design/render.md`), and keeps the last view when one of them returns `None`. A drag with any button starts from the view at the start of the gesture. The wheel and the keys start from the view in the document, so that quick steps add up before the next frame appears. The home action also undoes the turn that a drag along a loop can leave.
 
-During a picture drag, the GUI converts the pointer movement to a movement on the mask polygon or flat face polygon with the derivative of `Location::picture` at the start of the drag. It takes that derivative by differences over half a pixel inside the tile. The drag can then leave the tile and continue without a jump. The picture follows the pointer exactly in the plane, and to first order elsewhere. When the tile is too small for the differences, the drag pans.
+During a picture drag, the GUI converts the pointer movement to a change of the `offset` with the derivative of `Location::picture` (Section 5.39 of `docs/design/render.md`) at the start of the drag. It takes that derivative by differences over half a pixel inside the tile. The drag can then leave the tile and continue without a jump. The picture follows the pointer exactly in the plane, and to first order elsewhere. When the tile is too small for the differences, the drag pans.
 
 The arrow keys and the turn of a picture act as seen on the edited tile, also when it is mirrored or turned. They take the same derivative at the pixel of the tile nearest to the mean of its visible pixels. An arrow key moves the picture along the derivative of its screen direction, and a turn takes the sign of the determinant. When no pixel of the tile is visible, they follow the axes of the mask, as if the tile were neither mirrored nor turned.
 
@@ -239,13 +189,13 @@ When the view changes during a drag, such as by the wheel, the gesture starts ag
 
 ### 7.3. Source Panel
 
-The source panel edits the same placement as the canvas, for exact work. It shows the whole picture at a fixed position, and the outline of the mask polygon or flat face polygon over the part that the tile shows:
+The source panel edits the same placement as the canvas, for exact work. It shows the whole picture at a fixed position, and over it the outline of the part that the tile shows. The outline is that of `Renderer::picture_outline` (Section 5.39 of `docs/design/render.md`) under the inverse of the picture placement, because the picture stays fixed in the panel. The outline follows these drags:
 
 - A drag inside the outline moves the outline.
 - A drag on a corner of the outline scales it about its centre.
 - A drag outside the outline turns it about its centre.
 
-The panel applies the inverse of these movements to the picture placement. The numeric fields show the placement itself, and a value outside the limits of Section 5.3 returns to the nearest accepted one.
+The panel applies the inverse of these movements to the picture placement. The numeric fields show the placement itself, and a value outside the limits of Section 5.20 of `docs/design/render.md` returns to the nearest accepted one.
 
 ### 7.4. Errors and Waiting
 
@@ -282,7 +232,7 @@ GUI-12. The UI thread MUST NOT render, build a domain, search, or read or write 
 
 1. Each change of the document or the window makes one render request. At most one request waits, and a newer one replaces it.
 2. The render thread takes the request and finishes its fast pass, also when a newer request arrives. The canvas therefore keeps moving during a long drag.
-3. When 140 milliseconds pass without a new request, it starts the full pass and computes the coverage of the edited tile.
+3. When 140 milliseconds pass without a new request, it starts the full pass and computes the coverage of the edited tile with `Renderer::tile_rows`. The outline of the tile runs where the coverage changes between neighbouring pixels.
 4. A new request stops the full pass. The render thread checks for one before each band of 16 rows.
 
 When the last fast pass took longer than 33 milliseconds, the next one renders at half the width and height, and Slint enlarges it. It never goes below half. The render thread returns to the full size when the time of the last pass predicts less than 25 milliseconds for it.
@@ -353,8 +303,6 @@ The development container lacks `libXcursor`, so the application runs there on W
 | Layer | Oracle | What it catches |
 | --- | --- | --- |
 | Default arrangement in `escher-scene` | The listing of `escher info` and the steps of Section 6.3 | A choice that needs more pictures or mirrors without need |
-| Picture placement | The default placement against `Paint::Image` up to rounding, and quarter turns and shifts against a picture whose texels were moved | A wrong direction or unit |
-| `locate`, on basic tiles and polygons | The colour of a rendered pixel at the same position, border pixels left out | A second path from the screen to the tiling |
 | State tests, without a window | The rules of Section 6.2 and the table of Section 6.1 | Lost pictures, and stale parts |
 | Render and search threads, with a fake renderer and clock | The order of the frames and the dropped results | Old frames, torn frames, and a starved preview |
 | Window tests with `i-slint-backend-testing` | The document after simulated input | A control that is connected wrongly |
@@ -369,8 +317,7 @@ Each milestone merges on its own.
 | Milestone | Result | Needs |
 | --- | --- | --- |
 | G3 | `escher-gui` opens a window, takes a signature, shows the tiling with the preview of Section 8.1 without the coverage of the edited tile, and pans, zooms, turns, and switches the model. A test by hand shows whether `renderer-femtovg-wgpu` stalls when the window is hidden | None |
-| G4 | `escher-render` has picture placement, `locate`, and `tile_rows`, for basic tiles and polygons | None |
-| G5 | Slots, plain colours, and pictures on the basic tiles, with `rfd` and the file thread, dragging, the source panel, and carrying over between symmetries | G3, G4 |
+| G5 | Slots, plain colours, and pictures on the basic tiles, with `rfd` and the file thread, dragging, the source panel, and carrying over between symmetries | G3 |
 | G6 | Whole pictures on the polygons of a regular tiling, with the default arrangement added to `escher-scene` | G5 |
 | G7 | PNG export with its panel and its thread | G5 |
 | G8 | Thumbnails of the signatures and tilings, and the look panel. The core is complete | G6, G7 |
@@ -382,14 +329,12 @@ Each milestone merges on its own.
 | G14 | Mask export | G10 |
 | G15 | Panning without a limit | G8, and a source or proof for its colour rule (Section 13) |
 
-Milestones whose needs are met can run in parallel: G3 with G4, and G6 with G7. The owner's order decides which of G10, G11, and G12 starts first.
+G6 and G7 can run in parallel. The owner's order decides which of G10, G11, and G12 starts first.
 
 ## 13. Unverified Statements
 
 | Statement | Used in | Handling |
 | --- | --- | --- |
-| The chord form of the hyperbolic distance rests on the code of [HR] only | 5.4 | A test against the reference arithmetic |
-| The placement of a picture keeps the match across the edges that the masks show. The mask map is unchanged, and no source covers it | 5.3 | A golden image |
 | Panning without a limit: the view is moved back near the origin by a group element, whose word is then put before the side sequence of each sample so that the colour stays right. SymmHub does the first part (Section 4.8 of `rendering.md`), and no source read states the rule for the colour (`UNV-17`) | G15 | Not built until a source or a Lean proof covers it |
 
 ## 14. Security Considerations
@@ -404,7 +349,5 @@ A picture is an untrusted file. `Image::decode_png` bounds its size before it al
 - [RFC8174] Leiba, B., "Ambiguity of Uppercase vs Lowercase in RFC 2119 Key Words", BCP 14, RFC 8174, May 2017, <https://www.rfc-editor.org/info/rfc8174>.
 
 ### 15.2. Informative References
-
-The tag [HR] is that of the reference list of `docs/research/geometry-models.md`.
 
 - [SLINT-API] docs.rs, "slint 1.19.1", <https://docs.rs/slint/1.19.1/slint/>, accessed 2026-12-22.

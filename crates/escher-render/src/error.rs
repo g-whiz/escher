@@ -3,15 +3,17 @@ use core::fmt;
 use crate::options::{
     LARGEST_BORDER_WIDTH, LARGEST_FOLD_CAP, LARGEST_GRID, LARGEST_PIXELS, LARGEST_SIDE,
 };
+use crate::texture::{LARGEST_OFFSET, LARGEST_SCALE, SMALLEST_SCALE};
 use crate::view::{LARGEST_ZOOM, SMALLEST_ZOOM};
 
 /// A specialized [`Result`](core::result::Result) whose error is [`Error`].
 pub type Result<T> = core::result::Result<T, Error>;
 
 /// The reason why an operation failed. The operations are building options,
-/// a view, a coset fill, a renderer, polygon masks, a Wythoff construction, a
-/// Wythoff fill, a whole face, or a whole-face fill, reading an edge pairing,
-/// rendering rows, a mask, or a face mask, and encoding or decoding an image.
+/// a view, a picture placement, a coset fill, a renderer, polygon masks, a
+/// Wythoff construction, a Wythoff fill, a whole face, or a whole-face fill,
+/// reading an edge pairing, rendering rows, a mask, or a face mask, finding
+/// the rows of a tile, and encoding or decoding an image.
 ///
 /// Match on [`Error::kind`] to tell the causes apart. The
 /// [`Display`](fmt::Display) text starts with `cannot `, names the operation
@@ -38,9 +40,11 @@ pub struct Error {
 
 const BUILD: &str = "build render options";
 const VIEW: &str = "build view";
+const PICTURE_PLACEMENT: &str = "build picture placement";
 const COSET_FILL: &str = "build coset fill";
 const RENDERER: &str = "build renderer";
 const RENDER: &str = "render rows";
+pub(crate) const TILE_ROWS: &str = "find tile rows";
 const ENCODE: &str = "encode image";
 pub(crate) const MASKS: &str = "build masks";
 pub(crate) const RENDER_MASK: &str = "render mask";
@@ -108,6 +112,27 @@ impl Error {
         Self {
             operation: VIEW,
             detail: Detail::ViewZoom(zoom),
+        }
+    }
+
+    pub(crate) fn picture_offset(coordinate: f64) -> Self {
+        Self {
+            operation: PICTURE_PLACEMENT,
+            detail: Detail::PictureOffset(coordinate),
+        }
+    }
+
+    pub(crate) fn picture_angle(angle: f64) -> Self {
+        Self {
+            operation: PICTURE_PLACEMENT,
+            detail: Detail::PictureAngle(angle),
+        }
+    }
+
+    pub(crate) fn picture_scale(scale: f64) -> Self {
+        Self {
+            operation: PICTURE_PLACEMENT,
+            detail: Detail::PictureScale(scale),
         }
     }
 
@@ -355,6 +380,9 @@ impl Error {
             | Detail::ViewTurn(_)
             | Detail::ViewZoom(_)
             | Detail::ViewCentre
+            | Detail::PictureOffset(_)
+            | Detail::PictureAngle(_)
+            | Detail::PictureScale(_)
             | Detail::FarView { .. }
             | Detail::NoPresentation(_)
             | Detail::GeneratorCount { .. }
@@ -421,6 +449,9 @@ impl core::error::Error for Error {
             | Detail::ViewTurn(_)
             | Detail::ViewZoom(_)
             | Detail::ViewCentre
+            | Detail::PictureOffset(_)
+            | Detail::PictureAngle(_)
+            | Detail::PictureScale(_)
             | Detail::FarView { .. }
             | Detail::GeneratorCount { .. }
             | Detail::BrokenRelator(_)
@@ -469,7 +500,8 @@ pub enum ErrorKind {
     /// empty sample grid, a negative or non-finite border width, a rotation
     /// angle that is not finite, a light direction that is zero or not
     /// finite, a centre corner that the domain does not have, a view with a
-    /// turn, a zoom, or a centre outside its limits, a view together with a
+    /// turn, a zoom, or a centre outside its limits, a picture placement with
+    /// a value outside its limits, a view together with a
     /// centre corner or a rotation, a coset fill or
     /// polygon masks whose colouring does not fit the domain, a coset fill
     /// whose paints do not fit the colouring, a coset
@@ -536,6 +568,12 @@ enum Detail {
     ViewTurn(f64),
     #[error("the zoom {0} is not between {SMALLEST_ZOOM} and {LARGEST_ZOOM}")]
     ViewZoom(f64),
+    #[error("the offset {0} is not between -{LARGEST_OFFSET} and {LARGEST_OFFSET}")]
+    PictureOffset(f64),
+    #[error("the angle {0} is not finite")]
+    PictureAngle(f64),
+    #[error("the scale {0} is not between {SMALLEST_SCALE} and {LARGEST_SCALE}")]
+    PictureScale(f64),
     #[error("the centre of the view gives no point of the geometry of the domain")]
     ViewCentre,
     #[error("the centre of the view lies {distance} from the origin, farther than {reach}")]
@@ -640,7 +678,8 @@ fn counted(count: usize, one: &str, many: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        DECODE, EDGE_PAIRING, Error, ErrorKind, FACE_MASK, MASKS, RENDER_MASK, WHOLE_FACE_FILL,
+        DECODE, EDGE_PAIRING, Error, ErrorKind, FACE_MASK, MASKS, RENDER_MASK, TILE_ROWS,
+        WHOLE_FACE_FILL,
     };
 
     fn png_error() -> png::EncodingError {
@@ -651,6 +690,7 @@ mod tests {
         let mut errors = option_errors();
         errors.extend(centre_errors());
         errors.extend(view_errors());
+        errors.extend(picture_placement_errors());
         errors.extend(coset_errors());
         errors.extend(buffer_errors());
         errors.extend(mask_errors());
@@ -1006,6 +1046,26 @@ mod tests {
         ]
     }
 
+    fn picture_placement_errors() -> Vec<(Error, ErrorKind, &'static str)> {
+        vec![
+            (
+                Error::picture_offset(-10.5),
+                ErrorKind::InvalidOption,
+                "cannot build picture placement: the offset -10.5 is not between -10 and 10",
+            ),
+            (
+                Error::picture_angle(f64::INFINITY),
+                ErrorKind::InvalidOption,
+                "cannot build picture placement: the angle inf is not finite",
+            ),
+            (
+                Error::picture_scale(0.0),
+                ErrorKind::InvalidOption,
+                "cannot build picture placement: the scale 0 is not between 0.05 and 20",
+            ),
+        ]
+    }
+
     fn buffer_errors() -> Vec<(Error, ErrorKind, &'static str)> {
         vec![
             (
@@ -1017,6 +1077,11 @@ mod tests {
                 Error::rows_outside(510, 513, 512),
                 ErrorKind::InvalidBuffer,
                 "cannot render rows: the rows 510 to 513 are outside the image of 512 rows",
+            ),
+            (
+                Error::partial_rows(511, 512).during(TILE_ROWS),
+                ErrorKind::InvalidBuffer,
+                "cannot find tile rows: the buffer of 511 bytes does not hold whole rows of 512 bytes",
             ),
             (
                 Error::wrong_image(1535, 16, 32),
