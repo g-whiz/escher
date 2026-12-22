@@ -244,7 +244,6 @@ TOOL-17. The change that lands a custom checker MUST do all of these in the same
 
 - Rewrite the "Checked by" statement of the section of the writing guide that the checker enforces to name the checker.
 - Add the checker to the table of tools in Section 4.8 of the coding standard.
-- Update the Validating Changes section of `AGENTS.md`.
 
 A document that still calls an enforced rule a judgement rule sends a reviewer to check by hand what a tool checks, which Hard Rule 4 of `AGENTS.md` forbids. A change that extends `scripts/check-prose` also updates Section 8 of the writing guide, which describes what the script checks.
 
@@ -367,7 +366,9 @@ The allow-list holds `GPL-3.0-or-later` and these licences, each compatible with
 | `MIT` | `strsim`, which the `clap` feature `suggestions` brings, and the dev-dependency `astro-float-num` carry `MIT` alone | Compatible with the GNU GPL. The list names it the Expat licence |
 | `Unicode-3.0` | `unicode-ident` carries `(MIT OR Apache-2.0) AND Unicode-3.0` | Compatible with all versions of the GNU GPL |
 
-`Cargo.lock` holds `flate2` at version 1.1.9. `png` depends on `flate2` and on `miniz_oxide`, and the newest version of `flate2` brings a second version of `miniz_oxide`, which fails the duplicate check of TOOL-26. A plain `cargo update` moves `flate2` to its newest version and brings the duplicate back. This command, which no recipe wraps, restores the pin:
+`Cargo.lock` holds `flate2` at version 1.1.9. `png` depends on `flate2` and on `miniz_oxide`, and the newest version of `flate2` brings a second version of `miniz_oxide`, which fails the duplicate check of TOOL-26.
+
+A plain `cargo update` moves `flate2` to its newest version and brings the duplicate back. This command, which no recipe wraps, restores the pin:
 
 ```sh
 cargo update -p flate2 --precise 1.1.9
@@ -381,7 +382,7 @@ This section defines how the repository is kept ready to publish a crate. Whethe
 
 TOOL-4. The `[workspace.package]` table MUST declare the `license` field as the SPDX licence identifier `GPL-3.0-or-later`, the `rust-version` field as `1.99`, the `repository` field as the address of the repository on GitHub, and the `readme` field as the root `README.md`. Every member MUST inherit these fields from the workspace instead of setting its own, because a member with its own value can disagree with the licence that cargo-deny checks and with the MSRV that Clippy reads.
 
-TOOL-5. An agent MUST NOT change `rust-version` except in a change whose stated purpose is to raise it, and that change updates TOOL-4 and `README.md`. The MSRV is a promise to users (DEP-4 of the coding standard), and a raise hidden in another change breaks their builds without notice.
+TOOL-5. An agent MUST NOT change `rust-version` except in a change whose stated purpose is to raise it, and that change updates TOOL-4, `README.md`, and Technology Decisions of `AGENTS.md`. The MSRV is a promise to users (DEP-4 of the coding standard), and a raise hidden in another change breaks their builds without notice.
 
 TOOL-27. Every published crate MUST carry the metadata fields that the row of `clippy::cargo_common_metadata` in Section 4.5 of the coding standard lists, inheriting those that TOOL-4 places in `[workspace.package]` and setting `description`, `keywords`, and `categories` itself. Every member that is never published MUST set `publish = false`, because Clippy reports a missing field on every member that does not set `publish = false`, so the check fails until the metadata is complete.
 
@@ -389,7 +390,7 @@ Packaging one crate that depends on a member that is not published yet fails, wh
 
 ## 10. Container Image Requirements
 
-TOOL-28. An agent MUST make each change to the container image in the repository that defines it. The first change in this repository after an image rebuild that adds or removes a tool MUST update the tool list in the Technology Decisions section of `AGENTS.md` and the status of the tool in Section 4.8 of the coding standard. A document that calls an installed tool missing leaves its rules as judgement rules that a reviewer checks by hand. A document that calls a missing tool installed leads an agent to build on it.
+TOOL-28. An agent MUST make each change to the container image in the repository that defines it. The first change in this repository after an image rebuild that adds or removes a tool MUST update the status of the tool in Section 4.8 of the coding standard. A document that calls an installed tool missing leaves its rules as judgement rules that a reviewer checks by hand. A document that calls a missing tool installed leads an agent to build on it.
 
 TOOL-29. The container image MUST provide these, because the recipes of Section 3.2 run them:
 
@@ -402,7 +403,9 @@ The image is not required to provide a toolchain for the declared `rust-version`
 
 ## 12. Open Questions
 
-Each row is a question that this document leaves open. The design document in the third column answers it, and the change that answers it removes the row. An assumption to confirm takes a row here too, and the section that relies on it cites its identifier. An identifier is never reused, so the next question takes TQ-12 and the next assumption TA-10.
+Each row is a question that this document leaves open. The design document in the third column answers it, and the change that answers it removes the row.
+
+An assumption to confirm takes a row here too, and the section that relies on it cites its identifier. An identifier is never reused, so the next question takes TQ-12 and the next assumption TA-10.
 
 | Identifier | Question | Owning design document |
 | --- | --- | --- |
@@ -486,7 +489,9 @@ The project opens no pull requests, so a push of the branch is what runs CI on i
 
 The agent never reads the exit status of a command whose output is piped into another program. The exit status of a pipeline is the status of its last program, so it says nothing about the run, and a merge that relies on it can put a failing commit on `main`. A job cancelled for lack of a runner is rerun, as Section 14.4 states, and the merge waits for the rerun.
 
-`just merge` builds the message of the squashed commit from every commit of the branch. A branch with several work-in-progress commits is therefore merged through a fresh branch, which rewrites no pushed history. The agent creates the fresh branch from `main` with the identical tree of the verified branch as one commit with the final message, and runs `just merge` on it. The fresh branch holds the tree that CI verified only when the verified branch contains the current `main`.
+`just merge` builds the message of the squashed commit from every commit of the branch. A branch with several work-in-progress commits is therefore merged through a fresh branch, which rewrites no pushed history.
+
+The agent creates the fresh branch from `main` with the identical tree of the verified branch as one commit with the final message, and runs `just merge` on it. The fresh branch holds the tree that CI verified only when the verified branch contains the current `main`.
 
 With this procedure, the branch that was pushed for CI stays on `origin`, because `just merge` deletes only the branch that it merges. Its local branch and worktree count as squash-merged once `main` holds its tree, so `just worktree-prune` removes them.
 

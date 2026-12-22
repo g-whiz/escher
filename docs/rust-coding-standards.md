@@ -6,13 +6,9 @@
 | Date | 2026-12-22 |
 | Applies to | All Rust code in this repository, and the agents that write or review it |
 
-## 1. Introduction
+## 1. Scope
 
-This document sets the rules that all Rust code in this repository follows. It separates enforced rules, which a lint or tool checks on every change, from judgement rules, which a reviewer checks because no tool can (Section 3.5 of the writing guide).
-
-### 1.1. Scope
-
-This document applies to every Rust crate, test, and tool in the repository. The crate table in the Project Status section of `AGENTS.md` lists the crates.
+This document sets the rules that every Rust crate, test, and tool in this repository follows. It separates enforced rules, which a lint or tool checks on every change, from judgement rules, which a reviewer checks because no tool can (Section 3.5 of the writing guide).
 
 Rules ERR-1 and ERR-2 apply to library crates only, because a binary such as `escher` is an application, which may report errors through `Box<dyn std::error::Error>`. Nor do they apply to a test support crate under TEST-15, because only tests call it and a failing test panics.
 
@@ -209,7 +205,7 @@ This table says why each option has its value:
 
 The file leaves `check-private-items` at its default, `false`. With `true`, Clippy would require `# Errors` and `# Panics` sections on private items, which Section 7.2 of the writing guide does not allow. The `# Safety` section on a private unsafe function therefore stays a judgement rule, as Section 7.6 of the writing guide states.
 
-Clippy reads `clippy.toml` and rejects an unknown key with an error, so a misspelled option fails the check instead of being ignored. Every key above was accepted on the toolchain of Section 1.1.
+Clippy reads `clippy.toml` and rejects an unknown key with an error, so a misspelled option fails the check instead of being ignored. Every key above was accepted on the toolchain of Section 1.
 
 Clippy reads the minimum supported Rust version (MSRV) from `rust-version` in the manifest (DEP-4), so `clippy.toml` does not set `msrv`.
 
@@ -360,7 +356,7 @@ Concurrency:
 | `clippy::arc_with_non_send_sync` | `suspicious` | `Arc` of a type that is not `Send` and `Sync`. | - |
 | rustc `invalid_atomic_ordering` | default | An ordering that is invalid for the operation, such as `Release` on a load. | CONC-5 |
 
-Expected findings on new code: these lints fired on realistic code in the run of Section 1.1 and need no change to the configuration. The last four fire on the public API only because of `avoid-breaking-exported-api = false` (Section 4.3).
+Expected findings on new code: these lints fired on realistic code in the run of Section 1 and need no change to the configuration. The last four fire on the public API only because of `avoid-breaking-exported-api = false` (Section 4.3).
 
 | Lint | Level | A failure means | Rule |
 | --- | --- | --- | --- |
@@ -429,7 +425,7 @@ These lints exist and were verified, and this standard leaves them off for the r
 
 This section records the outcome of checking each lint fact that was first unverified. An agent that wants to adopt a lint that this document does not list as verified MUST first check it on the current toolchain. A lint name that does not exist, or a lint that the stable toolchain does not support, checks nothing, and the document then promises a check that never runs.
 
-Each entry that this section first recorded was run on the toolchain of Section 1.1. Each outcome is recorded where it applies:
+Each entry that this section first recorded was run on the toolchain of Section 1. Each outcome is recorded where it applies:
 
 - `clippy::or_fun_call` is in `nursery`, so it is off (Section 4.6).
 - rustc `non_exhaustive_omitted_patterns` and `unqualified_local_imports` are unstable, so they cannot be used on the stable toolchain (Section 4.6).
@@ -893,7 +889,7 @@ Reason: the workspace denies `unsafe_code` and no crate opts out, so the check r
 
 Reason: each Rust file directly in `tests/` is a separate test binary, so a helper module shared by several of them is dead code in each binary that does not use a given helper. `dead_code` then fires in that binary, while an `#[expect(dead_code)]` is unfulfilled in the binary that uses the helper, so no lint exception passes the check.
 
-A helper outside `#[cfg(test)]` code also triggers `clippy::unwrap_used` and `unreachable_pub`, because the test options of Section 4.3 cover only `#[test]` functions and `#[cfg(test)]` code. The single-binary layout produced no findings in the run of Section 1.1.
+A helper outside `#[cfg(test)]` code also triggers `clippy::unwrap_used` and `unreachable_pub`, because the test options of Section 4.3 cover only `#[test]` functions and `#[cfg(test)]` code. The single-binary layout produced no findings in the run of Section 1.
 
 **TEST-11.** Withdrawn on 2026-11-22.
 

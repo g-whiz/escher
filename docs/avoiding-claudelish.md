@@ -143,10 +143,6 @@ The writing guide has the rule for each of these tells:
 
 Wikipedia lists headings in title case as a tell [WIKI-AI]. Section 8 of the writing guide requires title case, so a reviewer does not report it.
 
-## 5. Strength of the Evidence
-
-This section is non-normative. A single tell is weak evidence of who wrote a text, and only a dense cluster is a strong sign [WIKI-AI]. This guide bans the listed words because they carry no content, and a reviewer never cites one as evidence of authorship.
-
 ## 6. The Phrase List
 
 This section lists the fixed phrases and patterns of the tells that a text search finds. No configured tool checks them yet, so they are judgement rules, and a reviewer searches each changed file for them. The list covers only part of the rules of Section 3, and the reviewer judges the rest without a list.

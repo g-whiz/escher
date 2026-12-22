@@ -597,7 +597,7 @@ The program `escher` is a command-line tool, and these sources apply to it.
 | [IR-36] | 3 | A library and a binary in one crate. |
 | [IR-20] | 3 | Clones of Unix tools, with code only. |
 
-Rules: Section 1.1 of the standards document lets applications use `Box<dyn std::error::Error>`.
+Rules: Section 1 of the standards document lets applications use `Box<dyn std::error::Error>`.
 
 ### 2.36. Learning Material
 

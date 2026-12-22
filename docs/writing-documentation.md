@@ -367,7 +367,9 @@ Every example is a doctest. An author MUST write examples with the `?` operator 
 
 The example ends with a hidden line that returns `Ok`, such as `# Ok::<(), Box<dyn std::error::Error>>(())`, and has no visible `fn main`. Hidden lines, which start with `# `, hold only setup that does not help the reader, such as `use` declarations.
 
-When an example needs something that exists only when the example runs, such as a GPU, a display, a file, or a shared library that the dynamic loader must find, an author MUST mark the example `no_run` and MUST NOT mark it `ignore`. Rustdoc still compiles and links a `no_run` example, so a renamed or removed item breaks the build. An `ignore` example is never compiled and becomes wrong without any warning. The lead-in sentence of the example states the reason, such as "This example writes a PNG file, so it is compiled but not run."
+When an example needs something that exists only when the example runs, such as a GPU, a display, a file, or a shared library that the dynamic loader must find, an author MUST mark the example `no_run` and MUST NOT mark it `ignore`. Rustdoc still compiles and links a `no_run` example, so a renamed or removed item breaks the build. An `ignore` example is never compiled and becomes wrong without any warning.
+
+The lead-in sentence of the example states the reason, such as "This example writes a PNG file, so it is compiled but not run."
 
 The one exception is an example that cannot compile as a doctest, such as a call of a procedural macro that resolves a path against the directory of the Rust file that calls it. An author MAY write such an example as a `text` block and MUST state the reason in its lead-in sentence, because a doctest of it would fail on every build. A compiled example of the same use, such as an example program, SHOULD exist, because nothing checks the `text` block.
 
@@ -390,7 +392,9 @@ These sections state the contract of an item:
 - `# Panics`: Every public function that can panic lists each condition that causes the panic.
 - `# Safety`: Every unsafe function and every unsafe trait, whatever its visibility, lists each condition that the caller, or the implementer of the trait, must uphold. The section says that breaking any of the conditions is undefined behaviour.
 
-A function that can stop the process on purpose, such as a function that calls `std::process::abort`, states this in a paragraph of the body of its documentation. The paragraph begins with the word "Aborts". It states each condition under which the process aborts, that the process aborts instead of returning an error, and what it writes before it aborts. An author MUST NOT give the abort a heading of its own, or `check-doc-headings` fails.
+A function that can stop the process on purpose, such as a function that calls `std::process::abort`, states this in a paragraph of the body of its documentation.
+
+The paragraph begins with the word "Aborts". It states each condition under which the process aborts, that the process aborts instead of returning an error, and what it writes before it aborts. An author MUST NOT give the abort a heading of its own, or `check-doc-headings` fails.
 
 When every call of a crate into a foreign library can abort for the same reason, the crate-level documentation states that general case once, in a paragraph that begins with "Aborts". A function then carries its own paragraph only when the abort has been observed for its call, because a reader who reaches that function from a search does not read the crate page.
 

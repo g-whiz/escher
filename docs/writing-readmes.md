@@ -131,11 +131,11 @@ Checked by: judgement, for Sections 5.1 to 5.5. A tool could check the headings 
 
 ## 6. Crate READMEs
 
-Each rule of this section applies from the first publication of a crate, and only to the crate README of a published crate.
+RDM-10 to RDM-15 apply to a crate from its first publication.
 
 ### 6.1. Sections and Order
 
-RDM-10. From the first publication of a crate, its crate README MUST have the sections of Table 3, in that order, with exactly these headings, and MUST NOT add other sections. A reader who moves between the crates of this project finds the same content under the same heading on each page.
+RDM-10. A crate README MUST have the sections of Table 3, in that order, with exactly these headings, and MUST NOT add other sections. A reader who moves between the crates of this project finds the same content under the same heading on each page.
 
 Table 3. Sections of a crate README.
 
@@ -152,21 +152,21 @@ Table 3. Sections of a crate README.
 
 ### 6.2. Opening
 
-RDM-11. From the first publication of a crate, the first sentence of its crate README MUST say what the crate is, with the meaning of the `description` field of its manifest, and the second sentence MUST say where the crate fits and which crate a reader uses instead for a different need. A reader who reaches a library from a search, such as `escher-geometry`, otherwise depends on the wrong crate when the tool `escher` is what the reader wants.
+RDM-11. The first sentence of a crate README MUST say what the crate is, with the meaning of the `description` field of its manifest, and the second sentence MUST say where the crate fits and which crate a reader uses instead for a different need. A reader who reaches a library from a search, such as `escher-geometry`, otherwise depends on the wrong crate when the tool `escher` is what the reader wants.
 
 ### 6.3. Status Notice
 
-RDM-12. From the first publication of a crate, directly under the opening, its crate README MUST hold one alert of type `WARNING` of at most two sentences, which states the status of the crate and links to `https://github.com/g-whiz/escher#status`. A reader on crates.io does not see the root README, so without the notice the reader expects a stable API.
+RDM-12. Directly under the opening, a crate README MUST hold one alert of type `WARNING` of at most two sentences, which states the status of the crate and links to `https://github.com/g-whiz/escher#status`. A reader on crates.io does not see the root README, so without the notice the reader expects a stable API.
 
 ### 6.4. Installation
 
-RDM-13. From the first publication of a library crate, the section `Installation` of its crate README MUST hold a `toml` block with the dependency table that the crate is meant for and one line that names the crate with the full version of its manifest. A requirement without the full version of a pre-release fails to resolve, as Section 5.3 explains.
+RDM-13. The section `Installation` of the crate README of a library crate MUST hold a `toml` block with the dependency table that the crate is meant for and one line that names the crate with the full version of its manifest. A requirement without the full version of a pre-release fails to resolve, as Section 5.3 explains.
 
 The one exception is `escher-cli`, whose section `Installation` holds, in a `sh` block, the command that installs the tool `escher` with the full version of its manifest. The library target of `escher-cli` exposes only what its binary needs, so a dependency snippet would invite a use that the package does not support.
 
 ### 6.5. Content by Kind of Crate
 
-RDM-14. From the first publication of a crate, its crate README MUST meet the row of Table 4 for its kind. Each kind has a different first step and a different crate that most readers want instead.
+RDM-14. A crate README MUST meet the row of Table 4 for the kind of its crate. Each kind has a different first step and a different crate that most readers want instead.
 
 Table 4. Content of a crate README by kind of crate.
 
@@ -181,7 +181,7 @@ Table 4. Content of a crate README by kind of crate.
 
 ### 6.6. Manifest
 
-RDM-15. From the first publication of a crate, its manifest MUST set `readme = "README.md"` to its own crate README and MUST NOT inherit the `readme` field of the workspace. Cargo packages the file that the field names and crates.io renders it as the page of the crate [CARGO-MANIFEST], so an inherited root README shows every crate the same project page. Until then, every crate inherits the field, so that Cargo finds a README for each crate.
+RDM-15. The manifest of a crate MUST set `readme = "README.md"` to its own crate README and MUST NOT inherit the `readme` field of the workspace. Cargo packages the file that the field names and crates.io renders it as the page of the crate [CARGO-MANIFEST], so an inherited root README shows every crate the same project page. Before its first publication, a crate inherits the field, so that Cargo finds a README for each crate.
 
 Checked by: judgement, for Sections 6.1 to 6.6. A tool could check that each packaged crate holds a `README.md` as a regular file, but no configured tool does.
 
