@@ -23,11 +23,14 @@ texts are all read, and reports:
   directory under docs/ that holds one,
 - a section citation, the word Section or Sections in any case followed
   by a number,
-- a rule identifier that a project document defines. A document defines
-  an identifier, a prefix of capital letters and digits, a hyphen, and a
-  number, in the first cell of a Markdown table row. The prefixes are read
-  from those cells on every run, so an identifier with any other prefix,
-  such as UTF-8, SHA-256, or RUSTSEC-2026-0441, is not reported.
+- a rule identifier that a project document defines. An identifier is a
+  prefix of capital letters and digits, a hyphen, and a number. A document
+  defines one in the first cell of a Markdown table row, or as the label
+  that starts a paragraph: at the start of a line that follows a blank
+  line, with a full stop and a space after it, in bold or not. Fenced code
+  blocks define none. The prefixes are read on every run, so an identifier
+  with any other prefix, such as UTF-8, SHA-256, or RUSTSEC-2026-0441, is
+  not reported.
 With no files, checks every .rs, .toml, .yml, .yaml, and .json file, the
 justfile, and every file under scripts/ of the repository, tracked or not
 ignored, except the cases of this checker under
@@ -41,7 +44,8 @@ NAME = "check-doc-references"
 DOCUMENTS = ":(top)docs/*.md"
 PATTERNS = ("*.rs", "*.toml", "*.yml", "*.yaml", "*.json", "justfile", "scripts/*")
 OWN_FIXTURES = "scripts/fixtures/check-doc-references/"
-DEFINITION = re.compile(r"^\s*\|\s*([A-Z][A-Z0-9]*)-[0-9]+\s*\|")
+TABLE_DEFINITION = re.compile(r"^\s*\|\s*([A-Z][A-Z0-9]*)-[0-9]+\s*\|")
+LABEL_DEFINITION = re.compile(r"^(\*\*)?([A-Z][A-Z0-9]*)-[0-9]+\.(?(1)\*\*)\s+\S")
 SECTION = re.compile(r"\bsections?\s+[0-9]+(?:\.[0-9]+)*", re.IGNORECASE)
 DOCUMENT_BEFORE = r"(?<![A-Za-z0-9_.-])"
 DOCUMENT_AFTER = r"(?![A-Za-z0-9_])"
@@ -51,6 +55,21 @@ RULE_AFTER = r"(?![A-Za-z0-9_-])"
 
 class DocumentError(Exception):
     pass
+
+
+def defined_prefixes(text):
+    prefixes = set()
+    after_blank = True
+    for _, line, kind, _ in rust_lexer.markdown_lines(enumerate(text.removeprefix(rust_lexer.BOM).split("\n"), start=1)):
+        if kind == "text":
+            table = TABLE_DEFINITION.match(line)
+            label = LABEL_DEFINITION.match(line) if after_blank else None
+            if table:
+                prefixes.add(table.group(1))
+            if label:
+                prefixes.add(label.group(2))
+        after_blank = kind == "text" and not line.strip()
+    return prefixes
 
 
 def project_documents():
@@ -67,12 +86,11 @@ def project_documents():
             raise DocumentError(f"cannot read {rust_lexer.display(name)}: {rust_lexer.os_error(error)}") from None
         except rust_lexer.SourceError as error:
             raise DocumentError(f"cannot read {rust_lexer.display(name)}: {error}") from None
-        for line in text.split("\n"):
-            match = DEFINITION.match(line)
-            if match:
-                prefixes.add(match.group(1))
+        prefixes |= defined_prefixes(text)
     if not prefixes:
-        raise rust_lexer.SetupError("no rule identifier: no project document defines one in the first cell of a table row")
+        raise rust_lexer.SetupError(
+            "no rule identifier: no project document defines one in the first cell of a table row or as the label of a paragraph"
+        )
     return names, prefixes
 
 

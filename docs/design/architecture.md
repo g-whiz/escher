@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Status | Living document |
-| Date | 2026-11-24 |
+| Date | 2026-12-22 |
 | Applies to | The workspace crates of the proof of concept, the conventions between them, and the decisions that bind them |
 
 ## Abstract
@@ -334,7 +334,7 @@ Seven facts of the repository shape the design. Each row names the document that
 | --- | --- | --- |
 | Rust source has no licence header | Hard Rule 5 of `AGENTS.md`, Section 7.2 of `docs/writing-documentation.md`, and `check-rust-comments` | The MIT notice that Section 3.3 of `docs/research/symmhub.md` requires for ported code needs another place (`DEC-18`) |
 | Code cites no project document | Hard Rule 15 of `AGENTS.md` | Code and tests use no milestone wording, so unverified statements are tracked only in design documents |
-| Documents mirror configuration | Section 8 of `docs/design/tooling.md` states the settings of `deny.toml` and says that it has no `skip` or `ignore` list. Section 3.2 lists every recipe (TOOL-6). Section 1.1 of `docs/rust-coding-standards.md` lists the workspace members. The crate table of Project Status in `AGENTS.md` and the crate table of `README.md` do the same | Each of these changes in the same change as the first crates, dependencies, and recipes, and Repository Layout of `AGENTS.md` changes with the top-level files, documents, and scripts (Hard Rule 1 of `AGENTS.md`). Section 6 of `docs/design/poc-plan.md` lists the updates of each milestone |
+| Documents mirror configuration | Section 8 of `docs/design/tooling.md` lists the licences that `deny.toml` allows and says that it has no `skip` or `ignore` list. Section 3.2 lists every recipe (TOOL-6). The crate table of Project Status in `AGENTS.md` and the crate table of `README.md` list the workspace members | Each of these changes in the same change as the first crates, dependencies, and recipes, and Repository Layout of `AGENTS.md` changes with the top-level files, documents, and scripts (Hard Rule 1 of `AGENTS.md`). Section 6 of `docs/design/poc-plan.md` lists the updates of each milestone |
 | Design documents hold no progress | Section 3.6 of `docs/writing-documentation.md` | `docs/design/poc-plan.md` states its milestones as a plan. Status goes only into Project Status of `AGENTS.md` |
 | No derivation in prose | Hard Rule 14 of `AGENTS.md`, Section 2.4 of `docs/research/geometry-models.md` | The linear models of Section 5.1 need a few statements that the research gives only in another convention or not at all. They are `UNV-26` and follow the owner's decision on unverified statements (Section 10.1) |
 | Research prerequisites | Sections 8.5 and 8.15 and gap G4 of `docs/research/fundamental-domains.md`, and Development Workflow of `AGENTS.md` | The research prerequisites of `docs/design/poc-plan.md` supply, before the milestones that need them, a step-level account of Todd-Coxeter and of the low-index search (Sections 7.8 to 7.21 of `docs/research/colourings.md`), and the geometry of SymmHub's Euclidean and spherical catalogue (Sections 7.1.1 to 7.1.9 of `docs/research/symmhub.md` and Sections 9.5 and 9.6 of `docs/research/fundamental-domains.md`). Deaton's thesis sources all nine cut rules and the twelve atoms (Section 8.15 of `docs/research/fundamental-domains.md`). Gap G4 keeps open SymmHub's order of the cuts, its pairing of corners of order 2 across the end of the signature, and its departures from the thesis. A change that implements mathematics starts from its subject-matter reference |

@@ -36,7 +36,7 @@ The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "S
    `AGENTS.md`, `docs/design/tooling.md`, and `README.md` change only for such a statement, or when the change alters a rule, the repository layout, or what a user can do. In `AGENTS.md`, Project Status and Repository Layout keep the short form that those sections define.
 
    The agent MUST NOT mirror a fact into several documents, because every copy can diverge. It states the fact once and cites that place. Documentation Maintenance lists what the agent re-reads.
-2. **Documentation follows the writing guide.** The agent MUST write every document, and all application programming interface (API) documentation written with rustdoc, in accordance with `docs/writing-documentation.md`, because the agents and users that read a document depend on its conventions to interpret it. This includes the metadata rules for design documents and the API documentation rules of Section 7 of the writing guide. This file is an instruction file under Section 3.4 of that guide, so it has no metadata table or abstract, and its unnumbered headings are cited by name. Every document and all API documentation also follow `docs/avoiding-claudelish.md`, and `README.md` also follows `docs/writing-readmes.md`.
+2. **Documentation follows the writing guide.** The agent MUST write every document, and all application programming interface (API) documentation written with rustdoc, in accordance with `docs/writing-documentation.md`, because the agents and users that read a document depend on its conventions to interpret it. This includes the metadata rules for design documents and the API documentation rules of Section 7 of the writing guide. This file is an instruction file under Section 3.4 of that guide, so it has no metadata table, and its unnumbered headings are cited by name. Every document and all API documentation also follow `docs/avoiding-claudelish.md`, and `README.md` also follows `docs/writing-readmes.md`.
 3. **Rust code follows the coding standard.** The agent MUST write all Rust code in accordance with `docs/rust-coding-standards.md`, because a reviewer checks every change against it and rejects code that breaks it. The standard has two kinds of rules.
 
    An agent learns a rule that a lint or tool enforces from the failing check, by reading the lint's row in Section 4.5 and following Section 4.4. The judgement rules, listed in Appendix A, are what an agent reads before it writes Rust. A reviewer checks each change against them and cites the rule identifier in each finding. Section 1.2 of the standard says which sections to read for a change.
@@ -44,7 +44,7 @@ The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "S
 
    An agent that checks by hand something a tool could check adds the tool check in the same change, or proposes it in its report when it cannot add it. A review agent does not report a finding that a configured tool already reports.
 
-   A new rule that a tool can check goes into the tool configuration, not into a list of judgement rules, as Section 16 of the coding standard and Section 3.5 of the writing guide require. A rule that a tool could check but that no configured tool checks yet stays a judgement rule until a tool covers it. Section 7.11 of the writing guide and Section 4.8 of the coding standard say which part of each rule a tool enforces.
+   A new rule that a tool can check goes into the tool configuration, not into a list of judgement rules, as Section 16 of the coding standard and Section 3.5 of the writing guide require. A rule that a tool could check but that no configured tool checks yet stays a judgement rule until a tool covers it. The "Checked by" statements of Section 7 of the writing guide and Section 4.8 of the coding standard say which part of each rule a tool enforces.
 5. **Comments follow the writing guide.** Rust source contains only the comments that Section 7.2 of the writing guide lists, which are API documentation on public items and `# Safety` sections and `// SAFETY:` comments on unsafe code, and never a `TODO` or a `FIXME`. In the `justfile` and the scripts, the only comments are text addressed to a human, such as the help comment of a recipe or the usage text of a script. No comment cites a project document, as Hard Rule 15 states.
 6. **Lint exceptions use `#[expect]`.** The agent MUST record every lint exception as `#[expect(lint, reason = "...")]` on the narrowest scope that needs it and MUST NOT use `#[allow]`, because an `#[allow]` hides the lint silently for as long as it stays, while a stale `#[expect]` fails the check.
 
@@ -224,7 +224,7 @@ CI runs `.github/workflows/ci.yml` on every push to `main` or to a `feature/**` 
 
 ## Validating Changes
 
-Run the checks that match the change, and `just check` before every merge. `just check` runs the recipes of Section 3.3 of `docs/design/tooling.md` in order and needs network access, because `check-deny` fetches the advisory database (Section 14.6). Section 3.2 lists every recipe, and Section 14.4 says what each failure means.
+Run the checks that match the change, and `just check` before every merge. Section 3.2 of `docs/design/tooling.md` lists every recipe and marks those that `just check` runs. `just check` needs network access, because `check-deny` fetches the advisory database (Section 14.6). Section 14.4 covers the failures that need more than fixing what the output names.
 
 | When | Command |
 | --- | --- |
@@ -237,7 +237,7 @@ Run the checks that match the change, and `just check` before every merge. `just
 | Spelling, and TOML formatting | `just check-typos`, `just check-toml` |
 | Prose of a Markdown file or of Rust doc comments (a Claude Code hook also runs it after each edit) | `just check-prose <path>` |
 | A workflow under `.github/` changed | `just check-workflows`, `just check-workflow-pins` |
-| Code, configuration, a script, the `justfile`, or a rule table of a document changed | `just check-doc-references` |
+| Code, configuration, a script, the `justfile`, or a rule identifier of a document changed | `just check-doc-references` |
 | A shell script or a recipe changed | `just check-shell` |
 | An `escher render` or `escher render-masks` command of `README.md`, or the output of either command, changed (commit the changed images) | `just readme-images` |
 | A checker, `scripts/rust_lexer.py`, or its cases under `scripts/fixtures/` changed | `just check-<checker>-self-test`, for `prose`, `rust-comments`, `doc-headings`, `doctest-attributes`, `feature-docs`, `workflow-pins`, and `doc-references` |

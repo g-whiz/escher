@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Status | Living document |
-| Date | 2026-11-24 |
+| Date | 2026-12-22 |
 | Applies to | The order of work of the proof of concept, from the first crate to the completion audit |
 
 ## Abstract
@@ -732,7 +732,7 @@ Each milestone updates these documents in the same change as its code (Hard Rule
 3. `AGENTS.md`: Project Status with its date, Repository Layout for each new top-level file or directory, document, script, or change to the common crate layout, and Technology Decisions when a decision takes force.
 4. `README.md`: the crate table, the requirements, and the usage.
 5. The tooling design: Section 8 for every change to `deny.toml`, Section 3.2 for a recipe, Section 4 for the nextest profiles, and Section 14.2 for environment variables.
-6. The coding standard: the member list of Section 1.1, and Section 11 for new test rules.
+6. The coding standard: Section 11 for new test rules.
 7. `typos.toml` for new correct words.
 
 ## 7. Unverified Statements

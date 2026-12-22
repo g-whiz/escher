@@ -3,32 +3,16 @@
 | Field | Value |
 | --- | --- |
 | Status | Living document |
-| Date | 2026-11-22 |
+| Date | 2026-12-22 |
 | Applies to | All Rust code in this repository, and the agents that write or review it |
-
-## Abstract
-
-This document sets the rules that all Rust code in this repository follows, for the coding agents that write Rust here and the review agents that check their work. It separates enforced rules, which a lint or tool checks on every change, from judgement rules, which a reviewer checks because no tool can. Each judgement rule has a stable identifier, an imperative statement, and the reason for it.
 
 ## 1. Introduction
 
-The crates in this repository make up Escher, a Rust application for creating symmetry-based graphics from the planar symmetry groups of spherical, Euclidean, and hyperbolic geometry, which it names in Conway's orbifold notation. Defects in such code fall into two classes. The first class is mechanical, such as an `unwrap` on a fallible path, a missing safety comment, or a lossy cast, and a deterministic tool finds it every time.
-
-The second class is a design defect, such as a type that accepts an invalid orbifold signature, an error that loses the failed operation, or a public type that cannot grow without a breaking release, and only a reviewer can find it.
-
-This document assigns every rule to one of the two classes, following Section 3.5 of the writing guide: a rule that a deterministic tool can check is checked by that tool and never by a reviewer.
+This document sets the rules that all Rust code in this repository follows. It separates enforced rules, which a lint or tool checks on every change, from judgement rules, which a reviewer checks because no tool can (Section 3.5 of the writing guide).
 
 ### 1.1. Scope
 
-This document applies to every Rust crate, test, and tool in the repository. The Project Status section of `AGENTS.md` says what exists. The workspace has seven members:
-
-- `escher-cli`: a package with a library target that runs the command line, and the binary `escher`, which calls it, as `docs/design/cli.md` specifies.
-- `escher-domain`: a library crate that builds and verifies the fundamental domain of a compact hyperbolic reflection triangle, of the three Euclidean reflection triangles, and of the rectangle with its shape parameter, as `docs/design/domain.md` specifies.
-- `escher-geometry`: a library crate that holds the linear model of the hyperbolic plane, with the map to and from the Poincare disk, and the affine model of the Euclidean plane, over the `glam` types, as `docs/design/geometry.md` specifies.
-- `escher-group`: a library crate that holds words, relators, and presentations, builds the presentation of an orbifold signature, and runs Todd-Coxeter coset enumeration with a limit on the number of cosets, as `docs/design/group.md` specifies.
-- `escher-reference`: a test support library crate with the shared core of the reference arithmetic of the tests, as Section 7.1 of `docs/design/architecture.md` specifies.
-- `escher-render`: a library crate that renders the fundamental domain of a compact hyperbolic reflection triangle in the Poincare disk, and that of a Euclidean reflection triangle or of the rectangle in the Euclidean plane, as the pixels of an image, and encodes them as a PNG file, as `docs/design/render.md` specifies.
-- `escher-signature`: a library crate that parses an orbifold signature into its canonical form and computes its exact Euler characteristic, as `docs/design/signature.md` specifies.
+This document applies to every Rust crate, test, and tool in the repository. The crate table in the Project Status section of `AGENTS.md` lists the crates.
 
 Rules ERR-1 and ERR-2 apply to library crates only, because a binary such as `escher` is an application, which may report errors through `Box<dyn std::error::Error>`. Nor do they apply to a test support crate under TEST-15, because only tests call it and a failing test panics.
 
@@ -42,9 +26,9 @@ The commands of Section 4.8 for the other tools were run on a scratch workspace 
 
 ### 1.2. How to Use This Document
 
-An agent that writes code reads Sections 3 and 4 once, and then the sections for the topics its change touches. An agent whose check fails reads the row for the failing lint in Section 4.5 and the procedure in Section 4.4.
+An agent that writes code reads the judgement rules in Appendix A, and then the sections of the topics that its change touches, which the table in Section 3 lists. It does not read Section 4 in advance. When a check fails, it follows Section 4.4 and looks up the row of the failing lint in Section 4.5.
 
-A reviewer loads Appendix A, which lists every judgement rule with its identifier and a one-line statement, and reads the full rule in Sections 4.4 to 13 when a finding needs it. Section 16 says what to do when a design question falls outside every rule.
+A reviewer also starts from Appendix A, and reads the full rule in Sections 4.4 to 13 when a finding needs it. Section 16 says what to do when a design question falls outside every rule.
 
 Code contains only the comments that Section 7.2 of the writing guide lists, which `scripts/check-rust-comments` enforces, and API documentation follows Section 7 of the writing guide. This document does not repeat those rules.
 
@@ -392,7 +376,7 @@ Expected findings on new code: these lints fired on realistic code in the run of
 | `clippy::enum_variant_names` | `style` | Enum variants that repeat the name of the enum or share a prefix or suffix. Rename them. | API-3 |
 | `clippy::upper_case_acronyms` | `style` | A name written in capitals, such as `UUID`. Write it in Rust case, such as `Uuid`. | API-3 |
 
-Documentation: the rustdoc group `all` of Section 4.2 and the documentation lints of Clippy enforce the rules of Section 7 of the writing guide, and Section 7.11 of the writing guide names the rule that each one enforces.
+Documentation: the rustdoc group `all` of Section 4.2 and the documentation lints of Clippy enforce the rules of Section 7 of the writing guide, whose "Checked by" statements name the rule that each one enforces.
 
 Dependencies: `clippy::multiple_crate_versions` is set to `allow` because `cargo deny` owns the policy on duplicate versions (Section 4.8).
 
@@ -474,7 +458,7 @@ The configuration of the tools that need one exists in the repository: `deny.tom
 | `cargo clippy` | Every lint of Section 4.2 | Run by the check |
 | `cargo nextest run` | Unit and integration tests. It does not run doctests. | Run by the check |
 | `cargo test --doc` | Doctests (Section 7.5 of the writing guide) | Run by the check |
-| `cargo doc` | The rustdoc lints (Section 7.11 of the writing guide) | Run by the check |
+| `cargo doc` | The rustdoc lints (Section 7 of the writing guide) | Run by the check |
 | `cargo deny` | Licences compatible with GPL-3.0-or-later, security advisories, banned and duplicate crates, and the allowed sources of crates, configured in `deny.toml` as this section requires | Run by the check |
 | `cargo insta` | Reviewing changes to snapshot tests (TEST-2) | Installed, run by hand |
 | `cargo semver-checks` | Breaking changes to the public API against the last release | Installed, not run until the first release |
@@ -1062,7 +1046,7 @@ Every `[IR-<n>]` and `[S-<n>]` identifier in this document resolves to its entry
 
 ## Appendix A. Reviewer's Reading List
 
-This appendix lists every judgement rule with a one-line summary. A review agent loads this table, checks each change against the rules that apply, cites the identifier in each finding, and reads the full rule when a finding needs it.
+This appendix lists every judgement rule with a one-line summary. Section 1.2 says how an agent and a reviewer use it.
 
 The identifiers FFI-1 to FFI-11, SYS-1 to SYS-8, and COM-1 to COM-13 are reserved for rules on the foreign function interface, build scripts, and interfaces in the style of the Component Object Model. This standard has no such rules, and the identifiers are not assigned to anything else.
 
