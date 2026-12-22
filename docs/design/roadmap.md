@@ -70,15 +70,15 @@ These points are open for the owner:
 
 ### 3.1. Development GUI Application
 
-This phase builds the Slint application on Linux, and its first iteration renders on the CPU, by the owner's decision. It therefore does not wait for the slang-rust crates. The planning proposes to use the CPU renderer of the proof of concept, with signature entry, an info panel, parameter sliders, a colouring picker, a model switch, and view control (Section 4).
+This phase builds the Slint application on Linux, and its first iteration renders on the CPU, by the owner's decision. It therefore does not wait for the slang-rust crates. `docs/design/gui.md` is its design document.
 
-Slint is offered under `GPL-3.0-only` among other licences. Section 16.2 of `rust-ecosystem.md` infers from the GNU FAQ that the combined application is then effectively distributed under GPL version 3, while Escher's own source keeps its `-or-later` grant, and Section 21 of the survey lists this as unverified. Adding Slint also adds its licence to `deny.toml` under TOOL-24 of `docs/design/tooling.md`.
+The owner accepted Slint under `GPL-3.0-only`. Section 16.2 of `rust-ecosystem.md` infers from the GNU FAQ that the combined application is then effectively distributed under GPL version 3, while Escher's own source keeps its `-or-later` grant, and Section 21 of the survey lists this as unverified.
 
 ### 3.2. Live Rendering
 
 This phase renders on the GPU with wgpu and Slang shaders, through the crates `slango` and `slang-slint` of the sibling project slang-rust, once those crates are published. That much is the owner's decision.
 
-Section 16.4 of `rust-ecosystem.md` recommends Slint 1.18.1 with its feature `unstable-wgpu-30` and wgpu 30.0.2. Section 16.3 records that this feature "may be removed or changed in future minor releases". A survey's recommendation is not a decision.
+Section 16.4 of `rust-ecosystem.md` recommends Slint with its feature `unstable-wgpu-30` and wgpu 30.0.2. Section 16.3 records that this feature "may be removed or changed in future minor releases". A survey's recommendation is not a decision.
 
 The planning proposes these points:
 
@@ -143,7 +143,7 @@ These items are not tied to one phase. Each is a proposal unless the table marks
 | --- | --- | --- | --- |
 | The star, ring, and bent band models of the hyperbolic plane | Section 8.4 and item 15 of Section 13.1 of `rendering.md`, and item 22 of Section 15.1 of `geometry-models.md`. No source gives the inverses of these maps | None | Owner |
 | The Gans and hemisphere models, after the three above | Item 16 of Section 13.1 of `rendering.md`, and item 6 of Section 15.1 of `geometry-models.md` | None | Proposal |
-| View control: rotation, shift, and zoom, beyond the view centred on a corner of the domain (`DEC-130`) | None named | The command line, then phase 1 | Owner |
+| View control: rotation, shift, and zoom, beyond the view centred on a corner of the domain (`DEC-130`) | Sections 5.1 and 5.2 of `docs/design/gui.md`, which add it to the renderer and the GUI. Options of `escher render` for it are not designed | None | Owner |
 | Colourings of the faces of truncated tilings, for which a source covers only the perfect colourings of the regular and Laves tilings (Frettloh's lemmas) | Sections 5.2 to 5.5 and 10.7 of `colourings.md`, and item 5 of its Section 14.1 | Phase 5 | Proposal |
 | Further colourings: larger colour counts and classification of two-colourings | Items 8, 9, and 6 of Section 14.1 of `colourings.md` | None | Proposal |
 | Names of each group in other notations. `DEC-20` governs which names `info` shows | Item 11 of Section 12 of `orbifold-notation.md` | A primary source for the open parts of item 11, such as the names of the friezes | Proposal |

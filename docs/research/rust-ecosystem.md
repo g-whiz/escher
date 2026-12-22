@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Status | Snapshot |
-| Date | 2026-11-15 |
+| Date | 2026-12-22 |
 | Applies to | The choice of Rust crates and related tools for the proof of concept and the later phases of Escher |
 
 ## Abstract
@@ -12,7 +12,7 @@ This document surveys the Rust crates and related tools that Escher could depend
 
 ## 1. Scope
 
-This document covers the jobs listed in Sections 4 to 17, the licences and duplicate-version risks of the candidates in Sections 18 and 19, and the conflicts between sources in Section 20. It is a snapshot. Every version, release date, minimum supported Rust version, and maintenance state is as of 2026-11-15, and an author re-checks each one before adding the dependency, because releases and advisories change after the survey date.
+This document covers the jobs listed in Sections 4 to 17, the licences and duplicate-version risks of the candidates in Sections 18 and 19, and the conflicts between sources in Section 20. It is a snapshot. Every version, release date, minimum supported Rust version, and maintenance state is as of 2026-11-15, except the Slint release in Section 16, and an author re-checks each one before adding the dependency, because releases and advisories change after the survey date.
 
 Each "research recommendation" records what the research found and why. It is not a decision. The project chooses its dependencies later, in its design documents, and those documents prevail over this one.
 
@@ -31,7 +31,7 @@ This document does not cover the mathematics of orbifolds, tilings, or rendering
 
 ### 2.2. Source Conventions
 
-Eight web-searcher agents gathered every fact in this document, and all sources were accessed on 2026-11-15. A source is primary unless it is marked otherwise. Primary sources are the crates.io API, a raw file in the crate's repository, docs.rs, and rustsec.org.
+Eight web-searcher agents gathered every fact in this document, and all sources were accessed on 2026-11-15 unless their entry says otherwise. A source is primary unless it is marked otherwise. Primary sources are the crates.io API, a raw file in the crate's repository, docs.rs, and rustsec.org.
 
 The research recorded URLs only. Each reference entry therefore names the publisher or repository owner as the URL shows it, with a descriptive title taken from the URL, and the access date stands in for the publication year.
 
@@ -316,7 +316,7 @@ This section is a survey for the development phase, which uses Slint for the GUI
 
 ### 16.1. Slint Release
 
-The current Slint release is 1.18.1, from 2026-09-21, with MSRV 1.92 [SLINT]. The master branch states 1.20.0 with MSRV 1.95, which is unreleased [SLINT-CHANGELOG], [SLINT-TOML]. Section 20 records the conflict.
+As of 2026-12-22, the current Slint release is 1.19.1, from 2026-11-24, with MSRV 1.95 [SLINT-1191], [SLINT-1191-CHANGELOG]. At the survey date it was 1.18.1, with MSRV 1.92 [SLINT].
 
 On Linux, Slint's default renderers are FemtoVG, which uses OpenGL, and a software renderer. The Skia renderer is a heavy native build. Slint needs the system libraries xcb and xkbcommon, which a build for Wayland only does not need, and fontconfig [SLINT-BUILDING].
 
@@ -341,9 +341,11 @@ wgpu 30.0.2, from 2026-11-12, is the current release. It is licensed `MIT OR Apa
 
 Slint 1.18.1 has the features `unstable-wgpu-29` and `unstable-wgpu-30`, which "may be removed or changed in future minor releases" [SLINT-WGPU30]. Its API includes `slint::wgpu_30`, `BackendSelector::require_wgpu_30()`, `GraphicsAPI::WGPU30` in `set_rendering_notifier`, `Image::try_from(wgpu::Texture)`, and `Image::to_wgpu_30_texture()`. An application uses Slint's own `Device` and `Queue` [SLINT-WGPU30].
 
+In 1.19.1, the feature `renderer-femtovg-wgpu` draws imported wgpu 30 textures [SLINT-1191-CHANGELOG]. The unreleased master branch moves that renderer to wgpu 31 (the research gave no URL), so an application that needs wgpu 30 stays on 1.19. A Slint `Image` cannot be sent between threads, and a worker sends a `SharedPixelBuffer` instead [SLINT-1191], [SLINT-GUIDE].
+
 ### 16.4. Research Recommendation
 
-The research recommends Slint 1.18.1 under `GPL-3.0-only`, with its `unstable-wgpu-30` feature and wgpu 30.0.2. With this pairing, Slint, `vello` 0.12, and `vello_gpu` 0.4 all use wgpu 30 (Section 19).
+The research recommends Slint, pinned to 1.19, under `GPL-3.0-only`, with its `unstable-wgpu-30` feature and wgpu 30.0.2. With this pairing, Slint, `vello` 0.12, and `vello_gpu` 0.4 all use wgpu 30 (Section 19).
 
 ## 17. Lean 4
 
@@ -462,7 +464,7 @@ The research resolved only the Slint conflict and left the others open:
 
 | Topic | One source | The other source | Handling |
 | --- | --- | --- | --- |
-| Slint version | crates.io and GitHub releases show 1.18.1, 2026-09-21, MSRV 1.92 [SLINT] | The master `Cargo.toml` shows 1.20.0 with MSRV 1.95, while the master CHANGELOG lists 1.19.0 as unreleased [SLINT-TOML], [SLINT-CHANGELOG] | 1.18.1 is current |
+| Slint version at the survey date | crates.io and GitHub releases showed 1.18.1, 2026-09-21, MSRV 1.92 [SLINT] | The master `Cargo.toml` showed 1.20.0 with MSRV 1.95, while the master CHANGELOG listed 1.19.0 as unreleased [SLINT-TOML], [SLINT-CHANGELOG] | Resolved by the release of 1.19.1 (Section 16.1) |
 | Slint royalty-free attribution | The licence text and the terms page require attribution [SLINT-RF2] | The pricing page says "Attribution to Slint is optional", and the column it applies to is unclear [SLINT-PRICING] | Unresolved |
 | `rayon` 1.12.0 MSRV | crates.io says 1.80 [RAYON-VERSIONS] | The main `Cargo.toml` says 1.85 | Unresolved. Both are below 1.99 |
 | `png` MSRV | crates.io says 1.73 for 0.18.1 [PNG-DEPS] | Master says 1.81 [PNG-LIB] | Unresolved. Both are below 1.99 |
@@ -612,11 +614,14 @@ The research could not read these sources, or read them only in part:
 - [RUSTSEC-2026-0196] RustSec, "RUSTSEC-2026-0196", <https://rustsec.org/advisories/RUSTSEC-2026-0196>, accessed 2026-11-15.
 - [RUSTSEC-2026-0197] RustSec, "RUSTSEC-2026-0197", <https://rustsec.org/advisories/RUSTSEC-2026-0197>, accessed 2026-11-15.
 - [SLINT] crates.io, "slint" (API record), <https://crates.io/api/v1/crates/slint>, accessed 2026-11-15.
+- [SLINT-1191] docs.rs, "slint 1.19.1", <https://docs.rs/slint/1.19.1/slint/>, accessed 2026-12-22.
+- [SLINT-1191-CHANGELOG] slint-ui, "slint CHANGELOG.md at v1.19.1", <https://raw.githubusercontent.com/slint-ui/slint/v1.19.1/CHANGELOG.md>, accessed 2026-12-22.
 - [SLINT-BUILDING] slint-ui, "slint docs/building.md", <https://raw.githubusercontent.com/slint-ui/slint/master/docs/building.md>, accessed 2026-11-15.
 - [SLINT-CHANGELOG] slint-ui, "slint CHANGELOG.md", <https://raw.githubusercontent.com/slint-ui/slint/master/CHANGELOG.md>, accessed 2026-11-15.
 - [SLINT-CORE-TOML] slint-ui, "slint internal/core/Cargo.toml", <https://raw.githubusercontent.com/slint-ui/slint/master/internal/core/Cargo.toml>, accessed 2026-11-15.
 - [SLINT-DOCS] docs.rs, "slint", <https://docs.rs/slint/latest/slint/>, accessed 2026-11-15.
 - [SLINT-FAQ] slint-ui, "slint FAQ.md", <https://raw.githubusercontent.com/slint-ui/slint/master/FAQ.md>, accessed 2026-11-15.
+- [SLINT-GUIDE] slint-ui, "Slint documentation", <https://docs.slint.dev/latest/docs/slint/>, accessed 2026-12-22.
 - [SLINT-PRICING] slint.dev, "Pricing", <https://slint.dev/pricing>, accessed 2026-11-15.
 - [SLINT-RF2] slint-ui, "LicenseRef-Slint-Royalty-free-2.0", <https://raw.githubusercontent.com/slint-ui/slint/master/LICENSES/LicenseRef-Slint-Royalty-free-2.0.md>, accessed 2026-11-15.
 - [SLINT-TOML] slint-ui, "slint Cargo.toml", <https://raw.githubusercontent.com/slint-ui/slint/master/Cargo.toml>, accessed 2026-11-15.
