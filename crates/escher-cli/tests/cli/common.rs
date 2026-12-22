@@ -286,6 +286,11 @@ pub(crate) fn assert_png_bytes(file: &[u8], width: u32, height: u32) {
     );
 }
 
+pub(crate) fn assert_png_header(output: &std::path::Path, width: u32, height: u32) {
+    let file = std::fs::read(output).expect("the output file is written");
+    assert_png_bytes(&file, width, height);
+}
+
 pub(crate) fn write_image(path: &std::path::Path, width: u32, height: u32, rgb: [u8; 3]) {
     let pixels = rgb.repeat(usize::try_from(width * height).expect("the image fits a usize"));
     let file = escher_render::encode_png(width, height, &pixels).expect("the image is encoded");

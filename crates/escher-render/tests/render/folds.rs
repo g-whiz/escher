@@ -23,7 +23,7 @@ use crate::golden_images::{
 };
 use crate::reference::{self, ReferenceExt, count_bound};
 use escher_reference::{
-    Matrix, Reference, Vector, Worst, apply, int, matrix, normalize, num, vector,
+    Matrix, Reference, Vector, Worst, apply, int, matrix, normalize, num, order_text, vector,
 };
 
 const DECISION_COUNTS: [usize; 6] = [0, 0, 0, 0, 0, 4];
@@ -488,11 +488,7 @@ fn images_of_the_centre_under_the_group_fold_back_in_as_many_steps_as_their_dept
         .into_iter()
         .map(|(name, index)| (name.to_owned(), SPHERICAL_BOUNDS[index].replay))
         .chain((2..=12).chain([100]).flat_map(|order| {
-            let corner = if order < 10 {
-                order.to_string()
-            } else {
-                format!("({order})")
-            };
+            let corner = order_text(order);
             [
                 (format!("*{corner}22"), image_bound(SPHERICAL_KITES, order)),
                 (

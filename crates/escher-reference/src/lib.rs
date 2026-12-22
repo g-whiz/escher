@@ -1,5 +1,5 @@
 //! High-precision reference arithmetic for the accuracy tests of the Escher
-//! crates.
+//! crates, and the signature strategies of their property tests.
 //!
 //! This is a test support crate. The crates of the workspace use it only as a
 //! development dependency, to compute the exact value that a test compares a
@@ -8,6 +8,10 @@
 //! shares no code with the code that it checks. Each operation works on
 //! [`BigFloat`] values with 256 bits of mantissa and rounds to the nearest
 //! value, with ties to even.
+//!
+//! The strategies [`order`] and [`structured_text`] draw the texts of
+//! signatures for the property tests of several crates, so a change to a
+//! bound reaches each of those tests.
 //!
 //! This example checks the double nearest to the square root of 2 against the
 //! reference value:
@@ -28,9 +32,12 @@
 //!
 //! # Platform support
 //!
-//! The crate runs on every platform that `astro-float-num` supports.
+//! The crate runs on every platform that `astro-float-num` and `proptest`
+//! support.
 
 use astro_float_num::{BigFloat, Consts, Radix, RoundingMode};
+use proptest::collection::vec;
+use proptest::prelude::{Just, Strategy, prop_oneof};
 
 const PRECISION: usize = 256;
 const ROUNDING: RoundingMode = RoundingMode::ToEven;
@@ -639,6 +646,81 @@ impl Worst {
             self.input
         );
     }
+}
+
+/// Returns the text of an order as a signature writes it.
+///
+/// A test uses it to build the text of a signature, the name of a symmetry
+/// group in orbifold notation. An order is the number of turns about a
+/// rotation centre, or of mirrors through a corner. An order from 2 to 9 is
+/// written as its digit and any other order in parentheses, because a
+/// signature reads neither `1` before another digit nor a bare number of
+/// several digits.
+///
+/// # Examples
+///
+/// ```
+/// assert_eq!(escher_reference::order_text(1), "(1)");
+/// assert_eq!(escher_reference::order_text(7), "7");
+/// assert_eq!(escher_reference::order_text(12), "(12)");
+/// ```
+#[must_use]
+pub fn order_text(order: u32) -> String {
+    if (2..=9).contains(&order) {
+        order.to_string()
+    } else {
+        format!("({order})")
+    }
+}
+
+/// Returns a strategy that draws the text of one order of a signature.
+///
+/// A test uses it to build signatures of a form of its own, and
+/// [`structured_text`] to draw whole signatures. A signature names a symmetry
+/// group in orbifold notation, and an order is the number of turns about a
+/// rotation centre, or of mirrors through a corner. The strategy draws an
+/// order from 2 to 9 with weight 4, from 10 to 110 with weight 2, and the
+/// infinite order `(inf)` with weight 1.
+pub fn order() -> impl Strategy<Value = String> {
+    prop_oneof![
+        4 => (2_u32..=9).prop_map(order_text),
+        2 => (10_u32..=110).prop_map(order_text),
+        1 => Just("(inf)".to_owned()),
+    ]
+}
+
+/// Returns a strategy that draws the text of a whole signature.
+///
+/// A test uses it to cover signatures of every form. A signature names a
+/// symmetry group in orbifold notation, by the features of the surface that
+/// remains when equivalent points are identified. The strategy draws these
+/// features, in this order, with each order from [`order`]:
+///
+/// - Up to 1 handle, written `o`, as on a torus.
+/// - Up to 4 cone points, which are rotation centres, each written as its
+///   order, the number of turns about it.
+/// - Up to 2 boundaries, which are formed by mirrors, each written `*` and
+///   then the orders of up to 4 corners, the number of mirrors through each.
+/// - Up to 1 crosscap, written `x`, as on a projective plane.
+///
+/// A drawn text need not be a valid signature, so a test parses it first.
+pub fn structured_text() -> impl Strategy<Value = String> {
+    (
+        0_usize..=1,
+        0_usize..=1,
+        vec(order(), 0..=4),
+        vec(vec(order(), 0..=4), 0..=2),
+    )
+        .prop_map(|(handles, crosscaps, cones, boundaries)| {
+            let mut text = "o".repeat(handles);
+            text.push_str(&cones.concat());
+            for corners in boundaries {
+                text.push('*');
+                text.push_str(&corners.concat());
+            }
+            text.push_str(&"x".repeat(crosscaps));
+            text
+        })
 }
 
 #[cfg(test)]

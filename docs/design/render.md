@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Status | Living document |
-| Date | 2026-11-24 |
+| Date | 2026-12-22 |
 | Applies to | `crates/escher-render` |
 
 ## Abstract
@@ -1877,7 +1877,7 @@ For `*332`, `*432`, `*532`, and for `*n22` and `*nn` with $n$ from 2 to 12 and $
 A rotation domain loses precision in the places that Sections 6.4, 6.6, and 6.7 name for its geometry, and in these places of its own:
 
 - Each pairing is the product of two reflections, so it carries the rounding of a product of matrices on top of that of the reflections.
-- Near the rim of the disk, the fold of a rotation domain can apply two sides in turn for hundreds of steps, so the defect of a pairing from an isometry can add up. With plain `f64` products of the stored reflections as pairings, the point of a fold of `(1000)32`, an order above the limit of DOM-3 of the domain design, in band 6 drifted off the hyperboloid until it was no point and stopped unconverged, while the fold of the same point for `*(1000)32` converged. With each entry of the products computed in high precision from the stored reflections and rounded once to the nearest `f64`, the same fold converged, which is why the domain design computes the pairings as compensated products (DOM-25, and Section 14 of the domain design). With the compensated products, every fold of the rotation fold sets converges.
+- Near the rim of the disk, the fold of a rotation domain can apply two sides in turn for hundreds of steps, so the defect of a pairing from an isometry can add up. With plain `f64` products of the stored reflections as pairings, the point of a fold of `(1000)32`, an order above the limit of DOM-3 of the domain design, in band 6 drifted off the hyperboloid until it was no point and stopped unconverged, while the fold of the same point for `*(1000)32` converged. With each entry of the products computed in high precision from the stored reflections and rounded once to the nearest `f64`, the same fold converged, which is why the domain design computes the pairings as compensated products (DOM-25 of the domain design). With the compensated products, every fold of the rotation fold sets converges.
 - The image vertices of a double lie against image walls with smaller margins than the vertices of a reflection domain (Section 6.2).
 
 This section covers the rotation domains of the rotation domain set. The doubles of the reflection polygons are rotation domains too, and Section 6.9 covers them.
@@ -2634,7 +2634,7 @@ The tags of the mathematical and software sources resolve to the reference secti
 | RND-47 | The border estimate tests every side of a spherical group domain, mirror or paired, with one width and colour | 5.15 |
 | RND-48 | For a spherical group domain, the bounds of Section 6.11 hold on the spherical group domain set for a converged fold, and for every other domain and an unconverged fold only a result without a panic is promised | 6.11 |
 | RND-49 | For a domain with no side, every point that passes step 2 converges in zero steps, no sample is a border sample, and `Renderer::new` accepts the domain | 5.15 |
-| RND-50 | With `HyperbolicModel::Disk`, the default, and no centre corner, the samples, disk positions, points, and screen tangents of a hyperbolic domain follow Sections 5.1 and 5.2 with the same operations as before the option | 5.16 |
+| RND-50 | With `HyperbolicModel::Disk`, the default, and no centre corner, the samples, disk positions, points, and screen tangents of a hyperbolic domain use the operations of Sections 5.1 and 5.2 and no other | 5.16 |
 | RND-51 | In the half-plane, the band, and the Klein model, each sample follows the steps of Section 5.16, with the model map and its Jacobian from `escher-geometry`, and a rejected position is an outside sample | 5.16 |
 | RND-52 | The fold, the border estimate, and the colour of a sample do not read the hyperbolic model | 5.16 |
 | RND-53 | In the half-plane, the band, and the Klein model, the bounds of Sections 6.4 and 6.9 hold for the samples whose disk position lies in the range of accuracy, the tangent bound of each model of Section 6.12 holds on its input set, and every other sample only returns without a panic with a colour of Section 5.5 | 6.12 |

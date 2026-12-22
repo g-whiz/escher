@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 
+use escher_reference::order_text;
 use escher_render::{
     BorderUnit, Colour, CosetFill, ErrorKind, Fill, HyperbolicModel, Paint, RenderOptions,
     RenderOptionsBuilder, RenderStats, Renderer, encode_png,
@@ -1134,23 +1135,28 @@ fn spherical_groups_share_the_pictures_of_the_groups_whose_tiles_and_borders_the
         GOLDEN_FILL.map(|[red, green, blue]| Colour::from_srgb8(red, green, blue));
     let parity = || Fill::Parity([first, second]);
     let one = || Fill::One(first);
-    let order = |n: u32| {
-        if n < 10 {
-            n.to_string()
-        } else {
-            format!("({n})")
-        }
-    };
     let mut parity_pairs: Vec<(String, String)> = [2, 3, 5, 12, 100]
-        .map(|n| (format!("{}x", order(n)), format!("*{0}{0}", order(n))))
+        .map(|n| {
+            (
+                format!("{}x", order_text(n)),
+                format!("*{0}{0}", order_text(n)),
+            )
+        })
         .to_vec();
     parity_pairs.push(("x".to_owned(), "*".to_owned()));
     let mut one_pairs: Vec<(String, String)> = vec![("x".to_owned(), "*".to_owned())];
-    one_pairs
-        .extend([2, 3, 5, 12, 100].map(|n| (format!("{}*", order(n)), format!("{}22", order(n)))));
-    one_pairs.extend(
-        [2, 3, 5, 12, 50].map(|n| (format!("2*{}", order(n)), format!("{}22", order(2 * n)))),
-    );
+    one_pairs.extend([2, 3, 5, 12, 100].map(|n| {
+        (
+            format!("{}*", order_text(n)),
+            format!("{}22", order_text(n)),
+        )
+    }));
+    one_pairs.extend([2, 3, 5, 12, 50].map(|n| {
+        (
+            format!("2*{}", order_text(n)),
+            format!("{}22", order_text(2 * n)),
+        )
+    }));
     one_pairs.push(("3*2".to_owned(), "432".to_owned()));
     for degrees in SHARED_VIEWS {
         for (pairs, label) in [(&parity_pairs, "Fill::Parity"), (&one_pairs, "Fill::One")] {

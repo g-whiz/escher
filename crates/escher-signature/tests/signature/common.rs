@@ -1,3 +1,4 @@
+use escher_reference::order_text;
 use escher_signature::{Error, ErrorKind, Signature};
 
 pub(crate) fn parse(text: &str) -> Result<Signature, Error> {
@@ -41,8 +42,7 @@ pub(crate) enum Value {
 impl Value {
     pub(crate) fn text(self) -> String {
         match self {
-            Self::Finite(value) if value < 10 => value.to_string(),
-            Self::Finite(value) => format!("({value})"),
+            Self::Finite(value) => order_text(value),
             Self::Infinite => "(inf)".to_owned(),
         }
     }

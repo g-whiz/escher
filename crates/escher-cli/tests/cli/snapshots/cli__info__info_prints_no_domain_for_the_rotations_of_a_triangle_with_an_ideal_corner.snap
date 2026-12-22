@@ -1,0 +1,16 @@
+---
+source: crates/escher-cli/tests/cli/info.rs
+expression: "snapshot(&[\"info\", \"(inf)32\"])"
+---
+status: Success
+--- stdout
+Signature: (inf)32
+Geometry: hyperbolic
+Euler characteristic: -1/6
+Compact: no
+Frieze: no
+General non-compact: no
+Area: pi/3
+Domain: none, cannot build fundamental domain: the signature (inf)32 is not supported
+--- stderr
+--- end

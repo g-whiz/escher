@@ -1281,7 +1281,7 @@ mod tests {
     use escher_group::{Colouring, CosetTable, IndexLimit, Word};
     use escher_reference::{
         Matrix, Reference, Vector, apply, cross, difference, dot, int, largest_magnitude, num,
-        product, scale, vector,
+        order_text, product, scale, vector,
     };
     use escher_signature::Geometry;
     use glam::{DVec2, DVec3};
@@ -1439,16 +1439,7 @@ mod tests {
     }
 
     fn signature_text(orders: [u32; 3]) -> String {
-        orders
-            .iter()
-            .map(|&order| {
-                if order < 10 {
-                    order.to_string()
-                } else {
-                    format!("({order})")
-                }
-            })
-            .collect()
+        orders.into_iter().map(order_text).collect()
     }
 
     fn on_surface(measure: Measure, centre: &Vector, weights: &[(u32, &Vector)]) -> Vector {

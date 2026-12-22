@@ -24,7 +24,9 @@ escher-signature.workspace = true
 rayon.workspace = true
 
 [dev-dependencies]
+escher-reference.workspace = true
 insta.workspace = true
+proptest.workspace = true
 
 [lints]
 workspace = true

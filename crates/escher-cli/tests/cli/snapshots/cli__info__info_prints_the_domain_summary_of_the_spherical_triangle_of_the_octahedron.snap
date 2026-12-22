@@ -1,0 +1,25 @@
+---
+source: crates/escher-cli/tests/cli/info.rs
+expression: "snapshot(&[\"info\", \"*432\"])"
+---
+status: Success
+--- stdout
+Signature: *432
+Geometry: spherical
+Euler characteristic: 1/24
+Compact: yes
+Group order: 48
+Area: pi/12
+Regular tiling: {4,3}, dual {3,4}
+Domain: 3 mirror sides
+Corner angles in degrees: 45.000000, 60.000000, 90.000000
+Side lengths: 0.785398, 0.955317, 0.615480
+Domain area: 0.261799
+Colourings: 20, complete to 12 colours
+Colourings with 2 colours: 1
+Colourings with 4 colours: 2
+Colourings with 6 colours: 5
+Colourings with 8 colours: 3
+Colourings with 12 colours: 9
+--- stderr
+--- end

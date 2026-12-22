@@ -1,0 +1,15 @@
+---
+source: crates/escher-cli/tests/cli/info.rs
+expression: "snapshot(&[\"info\", \"o2\"])"
+---
+status: Success
+--- stdout
+Signature: o2
+Geometry: hyperbolic
+Euler characteristic: -1/2
+Compact: yes
+Area: pi
+Deformation dimension: 2
+Domain: none, cannot build fundamental domain: the signature o2 is not supported
+--- stderr
+--- end

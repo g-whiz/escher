@@ -184,9 +184,10 @@ impl Side {
 
 #[cfg(test)]
 mod tests {
+    use escher_reference::order_text;
     use glam::{DMat3, DVec3};
 
-    use crate::shared::{built, order_text};
+    use crate::shared::built;
 
     const CLOSING_BOUND: f64 = 4e-15;
 

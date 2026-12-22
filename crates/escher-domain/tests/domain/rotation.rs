@@ -11,14 +11,14 @@ use proptest::prelude::{prop_assert, proptest};
 use crate::common::{
     EUCLIDEAN_TRIANGLES, EXAMPLE_TRIPLES, LargestResiduals, all_triangles, aspects,
     assert_same_domain, built, cone_text, domain, kite, largest_coordinate_error,
-    named_rotation_polygons, order_text, signature, starred, triangles, with_aspect,
+    named_rotation_polygons, signature, starred, triangles, with_aspect,
 };
 use crate::polygons::signature_area;
 use crate::reference::{Double, Model, ReferenceExt, largest_entry_from_identity, power};
 use crate::shared::corner_orders;
 use escher_reference::{
     Matrix, Reference, Worst, add, div, error, int, largest_magnitude, matrix, max, mul, num,
-    product, sub,
+    order_text, product, sub,
 };
 
 #[derive(Clone, Copy)]

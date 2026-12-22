@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Status | Living document |
-| Date | 2026-11-24 |
+| Date | 2026-12-22 |
 | Applies to | `crates/escher-group` |
 
 ## Abstract
@@ -927,13 +927,14 @@ Withdrawn on 2026-11-22. Where a measurement of the crate or of a prototype outs
 
 ## 12. Dependencies
 
-GRP-23. The crate MUST declare `escher-signature` and `thiserror` as its only normal dependencies and `proptest` as its only dev-dependency, because each further dependency adds build time, licence obligations, and supply-chain risk (DEP-2 of the coding standard), and no usable crate for presentations or coset enumeration exists (Section 14 of `docs/research/rust-ecosystem.md`).
+GRP-23. The crate MUST declare `escher-signature` and `thiserror` as its only normal dependencies and `proptest` and `escher-reference` as its only dev-dependencies, because each further dependency adds build time, licence obligations, and supply-chain risk (DEP-2 of the coding standard), and no usable crate for presentations or coset enumeration exists (Section 14 of `docs/research/rust-ecosystem.md`).
 
 | Dependency | Kind | Features | Why |
 | --- | --- | --- | --- |
 | `escher-signature` | Normal | None | `conway_presentation` reads a `Signature` |
 | `thiserror` | Normal | Default | Derives `Display` and `std::error::Error`, as the other library crates do. Section 3.1 of the architecture lists it for this crate |
 | `proptest` | Dev | `default-features = false`, with `std` | The property tests |
+| `escher-reference` | Dev, with a version on the path dependency (TOOL-25) | None | The helper `order_text`, which writes an order in a test signature (Section 7.1 of the architecture) |
 
 The crate sets `publish = false`, inherits the workspace fields and lints, and declares no Cargo feature. `Signature` appears in the public surface as the argument of `conway_presentation`. That is a dependency inside the workspace, which is not published (`DEC-22`). `algebraeon-groups` is under GPL-3.0-only, and no code is copied from it.
 
@@ -1189,7 +1190,7 @@ The tags of the mathematical and software sources resolve to the reference secti
 | GRP-20 | The memory of a call stays within the stated bound, with capped capacities for the table, the representatives, and the queue, and exact sizes for the relabelling | 15 |
 | GRP-21 | Arithmetic on input sizes is checked, and the crate has no `unsafe` code and no recursion | 15 |
 | GRP-22 | `Error` follows ERR-1, with the operation and the texts of Section 8.2 | 8.1 |
-| GRP-23 | The dependencies are `escher-signature`, `thiserror`, and the dev-dependency `proptest` | 12 |
+| GRP-23 | The dependencies are `escher-signature`, `thiserror`, and the dev-dependencies `proptest` and `escher-reference` | 12 |
 | GRP-24 | The worked examples and "Closing pass idle" stay while `UNV-19` is open | 10.1 |
 | GRP-25 | The conjugate lists hold each distinct cyclic conjugate once | 7.2 |
 | GRP-26 | A one-letter relator fixes its entries at coset 0 and at each new coset | 7.5 |

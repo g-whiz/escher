@@ -1,3 +1,4 @@
+use escher_reference::order_text;
 use escher_signature::{ErrorKind, Geometry};
 
 use crate::common::{canonical, chi, kind_and_span, parse, signature};
@@ -6,14 +7,6 @@ const EUCLIDEAN: [&str; 17] = [
     "*632", "632", "*442", "4*2", "442", "*333", "3*3", "333", "*2222", "2*22", "22*", "2222",
     "**", "*x", "xx", "22x", "o",
 ];
-
-fn order_text(order: u32) -> String {
-    match order {
-        1 => "(1)".to_owned(),
-        2..=9 => order.to_string(),
-        _ => format!("({order})"),
-    }
-}
 
 fn assert_spherical(text: &str, group_order: u32) {
     let expected = match group_order {

@@ -1,6 +1,6 @@
 [package]
 name = "escher-reference"
-description = "High-precision reference arithmetic for the accuracy tests of the Escher crates, a test support crate."
+description = "High-precision reference arithmetic for the accuracy tests of the Escher crates, and the signature strategies of their property tests, a test support crate."
 publish = false
 version.workspace = true
 authors.workspace = true
@@ -12,6 +12,7 @@ readme.workspace = true
 
 [dependencies]
 astro-float-num.workspace = true
+proptest.workspace = true
 
 [lints]
 workspace = true

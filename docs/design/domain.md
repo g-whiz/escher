@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Status | Living document |
-| Date | 2026-11-24 |
+| Date | 2026-12-22 |
 | Applies to | `crates/escher-domain` |
 
 ## Abstract
@@ -506,7 +506,7 @@ The spherical kites follow DOM-52, the domains of `nx` and `x` follow DOM-34, `*
 
 The construction gives no relator that is the empty word, and it reduces no relator: a relator of the walk with one letter, such as `s1^5`, stays as it is.
 
-Every vertex cycle of every reflection domain and double of Section 4 visits one or two sides, as the table of Section 6.8 shows, and a pair relator has two letters. On a prototype, the reversed bases and the opposite convention gave the same residuals as the convention of DOM-32 for every built double (Section 14), so no double distinguishes them, and the tests use a hexagon built through private access, whose vertex cycle visits three sides (Section 12.1). The wallpaper domains have cycles that apply four sides, such as the one cycle of `o` and the cycles 1 and 2 of `22*`. Whether the reversed base or the opposite convention gives a residual above the tolerance on them is not known, and the tests assert only the reading of DOM-32 on cycle 1 of `22*`.
+Every vertex cycle of every reflection domain and double of Section 4 visits one or two sides, as the table of Section 6.8 shows, and a pair relator has two letters. On a prototype, the reversed bases and the opposite convention gave the same residuals as the convention of DOM-32 for every built double, so no double distinguishes them, and the tests use a hexagon built through private access, whose vertex cycle visits three sides (Section 12.1). The wallpaper domains have cycles that apply four sides, such as the one cycle of `o` and the cycles 1 and 2 of `22*`. Whether the reversed base or the opposite convention gives a residual above the tolerance on them is not known, and the tests assert only the reading of DOM-32 on cycle 1 of `22*`.
 
 ## 6. Construction
 
@@ -1861,20 +1861,6 @@ PLAN-3 of the plan requires this list. Each row names an unverified statement of
 
 `UNV-4` concerns the precision of the disk map near the limit circle, and the crate maps to the disk only in a test of $\{7, 3\}$, at a point near the origin.
 
-These statements of this design rest on measurements of prototypes outside the repository that no test of the crate repeats. Each supports only the choice that it names:
-
-- A domain left with vertex 2 at the origin has larger normal components and fails checks that the final position passes (Section 6.3).
-- Repeated multiplication evaluates a relator more accurately than repeated squaring (Section 8.2).
-- Renormalizing the vertices after centring makes them less accurate (DOM-10).
-- The double across side 2 fails where the double across side 1 passes, and plain products as pairings leave a fold unconverged (DOM-23 and DOM-25).
-- The vertices of a double lie within the tolerance of the fold over every hyperbolic triple, with a margin below 8 outside the named sets (item 27 of Section 15.3).
-- The plain `f64` walk is too inaccurate, the closing gap agrees with SymmHub's layout, and the cut sheet in the other order does not close (Sections 6.10 and 6.12).
-- The limit of 50 of `2*n` is not needed for accuracy up to `2*(2000)` (DOM-63).
-- The reversed bases and the opposite convention give the same residuals as the convention of DOM-32 on every built double (Section 5.4), and the spherical kites fail with the closure `PerVertex` (DOM-56 and Section 6.18).
-- Without the plane rule of DOM-61, `x` with its pairings labelled `GlideReflection` passes every check and every enumeration, and keeps its census (DOM-61, Section 6.18, and Section 12.1).
-- The shares of random settings that the exact polygon rounded once fails for seven and eight corners, and the margins of the default sweep (DOM-44 and Section 9.7).
-- The comparison with SymmHub's catalogue (Sections 6.13 and 6.16).
-
 ## 15. Assumptions, Choices, and Points for the Owner
 
 ### 15.1. Assumptions
@@ -2026,7 +2012,7 @@ Attacks on the build machine, the repository, or the caller are out of scope, be
 
 A polygon built from untrusted lengths is verified before it is returned (DOM-44), so a wrong polygon from an extreme setting reaches no caller. The same holds for the ten domains of Section 6.13 with untrusted values of `aspect` and `skew` (DOM-54), whose guard costs a few dozen matrix products, and for the spherical group domains other than that of `*` (DOM-60), whose guard costs at most about 300 matrix products at the limits. The cost of the guard is one call of `verify()`, at most 840 matrix products (Section 8.2).
 
-The residual risk is a domain that is wrong by less than the tolerances. A defect that moves a wall or an angle by less than $10^{-9}$, or a relator by less than $2 \times 10^{-6}$ after the division by its order, passes every check. A second residual risk is in the measurements. The sweeps of Sections 8.4 and 9.3 run outside the repository, and no test repeats them. The committed tests measure every triple at which the sweeps have a largest value, but no measurement covers the vertices, normals, and side lengths of every supported triple (Section 9.3), and Section 14 lists the statements that rest on measurements outside the tests.
+The residual risk is a domain that is wrong by less than the tolerances. A defect that moves a wall or an angle by less than $10^{-9}$, or a relator by less than $2 \times 10^{-6}$ after the division by its order, passes every check. A second residual risk is in the measurements. The sweeps of Sections 8.4 and 9.3 run outside the repository, and no test repeats them. The committed tests measure every triple at which the sweeps have a largest value, but no measurement covers the vertices, normals, and side lengths of every supported triple (Section 9.3).
 
 ## 17. Operational Considerations
 

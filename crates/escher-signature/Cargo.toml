@@ -14,6 +14,7 @@ readme.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+escher-reference.workspace = true
 proptest.workspace = true
 
 [lints]

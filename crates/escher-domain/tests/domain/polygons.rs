@@ -14,7 +14,8 @@ use crate::common::{big, largest_coordinate_error, signature};
 use crate::reference::{Cuts, FeatureKind, ReferenceExt, ReflectionPolygon};
 use crate::shared::{NAMED_POLYGONS, corner_orders, small_polygons};
 use escher_reference::{
-    Reference, Vector, Worst, add, div, error, form, int, largest_magnitude, mul, num, sub, vector,
+    Reference, Vector, Worst, add, div, error, form, int, largest_magnitude, mul, num, order_text,
+    sub, vector,
 };
 
 const VERTEX_BOUND: f64 = 4e-15;
@@ -54,16 +55,7 @@ impl Random {
 }
 
 fn polygon_text(orders: &[u32]) -> String {
-    let corners: String = orders
-        .iter()
-        .map(|&order| {
-            if order < 10 {
-                order.to_string()
-            } else {
-                format!("({order})")
-            }
-        })
-        .collect();
+    let corners: String = orders.iter().copied().map(order_text).collect();
     format!("*{corners}")
 }
 

@@ -11,9 +11,9 @@ use escher_render::{
 use escher_signature::Signature;
 
 use crate::common::{
-    FailingWriter, NEVER_WRITTEN, PNG_SIGNATURE, assert_png_bytes, failure_with_no_file_change,
-    failure_with_no_mask_change, failure_with_no_named_mask_change, output_path, path_text,
-    run_args, snapshot, whole_face_arrangement, write_image,
+    FailingWriter, NEVER_WRITTEN, PNG_SIGNATURE, assert_png_bytes, assert_png_header,
+    failure_with_no_file_change, failure_with_no_mask_change, failure_with_no_named_mask_change,
+    output_path, path_text, run_args, snapshot, whole_face_arrangement, write_image,
 };
 
 fn render_snapshot(test: &str, args: &[&str]) -> String {
@@ -384,11 +384,6 @@ fn render_writes_a_png_file_of_the_requested_size() {
     assert_eq!(outcome.stdout, "");
     assert_eq!(outcome.stderr, "");
     assert_png_header(&output, 48, 32);
-}
-
-fn assert_png_header(output: &Path, width: u32, height: u32) {
-    let file = std::fs::read(output).expect("the output file is written");
-    assert_png_bytes(&file, width, height);
 }
 
 #[test]

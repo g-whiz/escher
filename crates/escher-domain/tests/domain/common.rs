@@ -3,8 +3,8 @@ use escher_domain::{Check, FundamentalDomain, Verification};
 use glam::DVec3;
 
 use crate::shared::{NAMED_POLYGONS, built_with_aspect};
-pub(crate) use crate::shared::{built, order_text, signature};
-use escher_reference::{Vector, int, max, sub, vector};
+pub(crate) use crate::shared::{built, signature};
+use escher_reference::{Vector, int, max, order_text, sub, vector};
 
 pub(crate) const EXAMPLE_TRIPLES: [[u32; 3]; 6] = [
     [7, 3, 2],

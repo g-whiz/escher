@@ -171,9 +171,11 @@ dependencies = [
  "clap",
  "escher-domain",
  "escher-group",
+ "escher-reference",
  "escher-render",
  "escher-signature",
  "insta",
+ "proptest",
  "rayon",
 ]
 
@@ -207,6 +209,7 @@ dependencies = [
 name = "escher-group"
 version = "0.1.0"
 dependencies = [
+ "escher-reference",
  "escher-signature",
  "proptest",
  "thiserror",
@@ -217,6 +220,7 @@ name = "escher-reference"
 version = "0.1.0"
 dependencies = [
  "astro-float-num",
+ "proptest",
 ]
 
 [[package]]
@@ -239,6 +243,7 @@ dependencies = [
 name = "escher-signature"
 version = "0.1.0"
 dependencies = [
+ "escher-reference",
  "proptest",
  "thiserror",
 ]

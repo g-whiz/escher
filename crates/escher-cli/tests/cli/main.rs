@@ -10,6 +10,8 @@ mod masks;
 #[cfg(test)]
 mod process;
 #[cfg(test)]
+mod properties;
+#[cfg(test)]
 mod render;
 mod usage;
 

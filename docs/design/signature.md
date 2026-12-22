@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Status | Living document |
-| Date | 2026-11-24 |
+| Date | 2026-12-22 |
 | Applies to | `crates/escher-signature` |
 
 ## Abstract
@@ -629,6 +629,7 @@ The crate declares these dependencies, each from one entry in the `[workspace.de
 | --- | --- | --- | --- |
 | `thiserror` | Normal | Default | Derives `Display` and `std::error::Error` (Section 3.1 of the architecture) |
 | `proptest` | Dev | `default-features = false`, with `std` | The property tests (Section 7.1 of the architecture). The features `fork` and `timeout` are off, because no test uses them |
+| `escher-reference` | Dev, with a version on the path dependency (TOOL-25) | None | The helper `order_text`, which writes an order in a test signature (Section 7.1 of the architecture) |
 
 The crate sets `publish = false` (`DEC-22`), inherits the workspace fields and lints, and declares no Cargo feature.
 

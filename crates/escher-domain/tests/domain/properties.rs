@@ -4,12 +4,15 @@ use escher_geometry::hyperbolic::{ORIGIN, inverse, side, to_disk, translation};
 use escher_signature::Signature;
 use proptest::array::uniform3;
 use proptest::collection::vec;
-use proptest::prelude::{Just, Strategy, prop_assert, prop_oneof, proptest};
+use proptest::prelude::{Strategy, prop_assert, prop_oneof, proptest};
 use proptest::sample::select;
 
-use crate::common::{cone_text, domain, is_hyperbolic, kite, order_text, text, triangles};
+use crate::common::{cone_text, domain, is_hyperbolic, kite, text, triangles};
 use crate::reference::{largest_entry_from_identity, power};
-use escher_reference::{Matrix, Reference, Worst, div, error, int, matrix, max, mul, num, product};
+use escher_reference::{
+    Matrix, Reference, Worst, div, error, int, matrix, max, mul, num, order, product,
+    structured_text,
+};
 
 const INSIDE_TOLERANCE: f64 = 1e-9;
 const CENTRE_TOLERANCE: f64 = 1e-9;
@@ -21,33 +24,6 @@ fn hyperbolic_triple() -> impl Strategy<Value = [u32; 3]> {
     prop_oneof![uniform3(2_u32..=100), uniform3(90_u32..=100)]
         .prop_filter("the triangle is hyperbolic", |orders| {
             is_hyperbolic(*orders)
-        })
-}
-
-fn order() -> impl Strategy<Value = String> {
-    prop_oneof![
-        4 => (2_u32..=9).prop_map(order_text),
-        2 => (10_u32..=110).prop_map(order_text),
-                1 => Just("(inf)".to_owned()),
-    ]
-}
-
-fn structured_text() -> impl Strategy<Value = String> {
-    (
-        0_usize..=1,
-        0_usize..=1,
-        vec(order(), 0..=4),
-        vec(vec(order(), 0..=4), 0..=2),
-    )
-        .prop_map(|(handles, crosscaps, cones, boundaries)| {
-            let mut text = "o".repeat(handles);
-            text.push_str(&cones.concat());
-            for corners in boundaries {
-                text.push('*');
-                text.push_str(&corners.concat());
-            }
-            text.push_str(&"x".repeat(crosscaps));
-            text
         })
 }
 

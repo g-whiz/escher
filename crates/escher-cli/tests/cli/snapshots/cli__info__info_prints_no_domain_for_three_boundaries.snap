@@ -1,0 +1,15 @@
+---
+source: crates/escher-cli/tests/cli/info.rs
+expression: "snapshot(&[\"info\", \"***\"])"
+---
+status: Success
+--- stdout
+Signature: ***
+Geometry: hyperbolic
+Euler characteristic: -1
+Compact: yes
+Area: 2pi
+Deformation dimension: 3
+Domain: none, cannot build fundamental domain: the signature *** is not supported
+--- stderr
+--- end

@@ -1,17 +1,10 @@
 use std::collections::BTreeSet;
 
 use escher_group::{CosetLimit, conway_presentation, enumerate};
+use escher_reference::order_text;
 use escher_signature::Signature;
 
 use crate::common::signature;
-
-fn order_text(order: u32) -> String {
-    if (2..10).contains(&order) {
-        order.to_string()
-    } else {
-        format!("({order})")
-    }
-}
 
 pub(crate) fn spherical_texts() -> Vec<String> {
     let mut texts = Vec::new();

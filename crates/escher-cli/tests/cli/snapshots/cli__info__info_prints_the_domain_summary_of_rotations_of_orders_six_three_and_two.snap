@@ -1,0 +1,26 @@
+---
+source: crates/escher-cli/tests/cli/info.rs
+expression: "snapshot(&[\"info\", \"632\"])"
+---
+status: Success
+--- stdout
+Signature: 632
+Geometry: Euclidean
+Euler characteristic: 0
+Compact: yes
+Regular tiling: {6,3}, dual {3,6}
+Domain: 4 sides in 2 pairs
+Side pairs: 0 and 1 by rotation, 2 and 3 by rotation
+Corner angles in degrees: 60.000000, 90.000000, 120.000000, 90.000000
+Side lengths: 1.000000, 1.000000, 0.577350, 0.577350
+Domain area: 0.577350
+Colourings: 22, complete to 12 colours
+Colourings with 3 colours: 2
+Colourings with 4 colours: 1
+Colourings with 6 colours: 5
+Colourings with 7 colours: 2
+Colourings with 8 colours: 1
+Colourings with 9 colours: 3
+Colourings with 12 colours: 8
+--- stderr
+--- end

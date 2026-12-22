@@ -970,7 +970,9 @@ mod tests {
     use crate::shared::{built, built_with_aspect, signature};
     use crate::triangle::{Shape, Supported, construct, supported};
     use crate::wallpaper::half_turn;
-    use escher_reference::{Reference, Worst, add, div, error, int, mul, num, sqrt, sub};
+    use escher_reference::{
+        Reference, Worst, add, div, error, int, mul, num, order_text, sqrt, sub,
+    };
 
     const BASES: [[u32; 3]; 3] = [[7, 3, 2], [4, 4, 4], [100, 3, 2]];
 
@@ -984,16 +986,7 @@ mod tests {
     ];
 
     fn text(orders: [u32; 3]) -> String {
-        let corners: String = orders
-            .iter()
-            .map(|order| {
-                if *order < 10 {
-                    order.to_string()
-                } else {
-                    format!("({order})")
-                }
-            })
-            .collect();
+        let corners: String = orders.into_iter().map(order_text).collect();
         format!("*{corners}")
     }
 
@@ -2033,12 +2026,7 @@ mod tests {
     }
 
     fn regular_name(corners: u32, order: u32) -> String {
-        let corner = if order < 10 {
-            order.to_string()
-        } else {
-            format!("({order})")
-        };
-        format!("*{}", corner.repeat(size(corners)))
+        format!("*{}", order_text(order).repeat(size(corners)))
     }
 
     #[test]

@@ -141,6 +141,46 @@ fn info_prints_an_area_of_exactly_pi_without_a_coefficient() {
 }
 
 #[test]
+fn info_prints_the_domain_summary_of_three_rotations_of_order_three() {
+    insta::assert_snapshot!(snapshot(&["info", "333"]));
+}
+
+#[test]
+fn info_prints_the_domain_summary_of_rotations_of_orders_six_three_and_two() {
+    insta::assert_snapshot!(snapshot(&["info", "632"]));
+}
+
+#[test]
+fn info_prints_the_domain_summary_of_the_spherical_triangle_of_the_octahedron() {
+    insta::assert_snapshot!(snapshot(&["info", "*432"]));
+}
+
+#[test]
+fn info_prints_the_domain_summary_of_the_rotations_of_the_tetrahedron() {
+    insta::assert_snapshot!(snapshot(&["info", "332"]));
+}
+
+#[test]
+fn info_prints_the_domain_summary_of_the_rotations_of_the_octahedron() {
+    insta::assert_snapshot!(snapshot(&["info", "432"]));
+}
+
+#[test]
+fn info_prints_no_domain_for_a_handle_and_a_cone_point() {
+    insta::assert_snapshot!(snapshot(&["info", "o2"]));
+}
+
+#[test]
+fn info_prints_no_domain_for_three_boundaries() {
+    insta::assert_snapshot!(snapshot(&["info", "***"]));
+}
+
+#[test]
+fn info_prints_no_domain_for_the_rotations_of_a_triangle_with_an_ideal_corner() {
+    insta::assert_snapshot!(snapshot(&["info", "(inf)32"]));
+}
+
+#[test]
 fn info_returns_success_for_a_valid_signature() {
     let outcome = run_args(&["info", "*732"]);
     assert_eq!(outcome.status, Status::Success);

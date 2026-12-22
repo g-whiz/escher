@@ -142,7 +142,7 @@ The owner set the order of the remaining work on 2026-11-22 and placed M23 and M
 | M25 | Whole-face fills with several pictures of one polygon | `info --wythoff` also lists the arrangements with several pictures, `render-masks --arrangement` writes one face mask for each picture, and `render --arrangement` takes one colour or image for each picture, such as for squares five to a vertex. No new option | `escher-render`, `escher-cli` | M24 |
 | M27 | Renders centred on a corner | `--centre` of `render`: the picture centred on a corner of the domain, given by its position in the order in which `info` prints the corners | `escher-render`, `escher-cli` | M11, M12, M22, M23, M24 |
 | M26 | Whole-face fills of tilings with several kinds of polygon | `info --wythoff`, `render-masks --arrangement`, and `render --arrangement` also on a Wythoff construction with two or three face types, with one arrangement for every kind and one or more pictures of each kind. No new option | `escher-group`, `escher-render`, `escher-cli` | M24, M25, RP-8 |
-| M19 | Completion audit | None | `escher-cli`, `escher-group`, and `escher-render`, and the design documents of all six crates of the proof of concept | M11, M12, M13, M20, M21, M22, M23, M24, M25, M26, M27 |
+| M19 | Completion audit | None | `escher-cli`, `escher-domain`, and `escher-reference`, and the design documents of all six crates of the proof of concept | M11, M12, M13, M20, M21, M22, M23, M24, M25, M26, M27 |
 
 ## 4. Research Prerequisites
 
@@ -331,7 +331,6 @@ The reconciled list of unverified statements: each crate design document lists, 
 
 A finding of a review is in the scope of this milestone when it breaks a rule of the coding standard, of `AGENTS.md`, or of the writing guide, and the code branch fixes it. Every other finding stays outside the proof of concept, in the row of code cleanups of Section 4 of `docs/design/roadmap.md`. These findings break a rule:
 
-- A conversion of the form `try_from(..).unwrap_or(..)` outside test code whose failure an input, a caller, or the environment can cause. The fallback value turns that failure into a wrong result with no error, and ERR-5 of the coding standard requires an error for such a failure. Each such conversion returns the error of its crate instead. A conversion of this form whose failure no input, caller, or environment can cause breaks no rule. ERR-6 gives the accepted form of an `expect` at a site that cannot fail, but no rule requires that form in place of a fallback value, so such a conversion stays in the roadmap row.
 - CLI-68, CLI-74, and CLI-75 of `docs/design/cli.md`, with their rows of its Appendix A, and the row of RND-50 in Appendix A of `docs/design/render.md`, state their contracts by comparison with earlier milestones, such as "as `M24` printed them" and "as before the option", which Section 3.6 of the writing guide forbids. Each states its contract in terms of the current text and forms.
 - The sentence of the section Supported Signatures of `README.md` on rotation signatures of polygons with 8 orders that Escher refuses, which Table 1 of `docs/writing-readmes.md` does not allow in that section, so it breaks Hard Rule 2 of `AGENTS.md`. The code branch deletes it, because Section 4 of `docs/design/domain.md` holds the fact.
 
@@ -349,14 +348,14 @@ The code branch also makes a documentation pass over three findings that break S
 
 **Tests and acceptance.** The property test of Section 8.3 of `docs/design/cli.md` passes with its fixed list (CLI-77), the snapshots of CLI-78 exist and pass, and every crate design document meets PLAN-3. Every other snapshot and golden image stays as it was.
 
-**Dependencies and `deny.toml` work.** `proptest` and `escher-reference` as dev-dependencies of `escher-cli`, and `proptest` as a dependency of `escher-reference`, each from its existing entry of the workspace, so no crate enters `Cargo.lock`. `just check-deny` and `just check-unused-deps` confirm it.
+**Dependencies and `deny.toml` work.** `proptest` and `escher-reference` as dev-dependencies of `escher-cli`, `escher-reference` as a dev-dependency of `escher-group` and `escher-signature`, and `proptest` as a dependency of `escher-reference`, each from its existing entry of the workspace, so no crate enters `Cargo.lock`. `just check-deny` and `just check-unused-deps` confirm it.
 
 **Risks.** The audit exposes signatures of the set that the tests missed, such as signatures at the limits on their orders, among them the polygons with 7 or 8 corners of order 100 (item 41 of Section 15.3 of `docs/design/domain.md`). A fix that changes the set or adds a limit goes to the owner (`DEC-64`). Section 8.3.5 of `docs/design/cli.md` states which errors pass both the oracle and `escher-domain`.
 
 **Split.** Two branches, in this order:
 
 1. Design: the design documents above, with the reconciled lists of unverified statements.
-2. Code: the strategies `order` and `structured_text` and the helper `order_text`, moved from the integration-test binary of `escher-domain` into `escher-reference` with their bounds unchanged, and the property tests of `escher-domain` changed to use them from there, with the description in the manifest of `escher-reference` and its row in the crate table of `README.md` naming the strategies. The property test with its dev-dependencies and its regression file, the snapshots of CLI-78 that do not exist yet, the fixes of the findings of the scope, the documentation pass, the final usage in `README.md`, and Project Status in `AGENTS.md`.
+2. Code: the strategies `order` and `structured_text` and the helper `order_text`, moved from the integration-test binary of `escher-domain` into `escher-reference` with their bounds unchanged, and the property tests of `escher-domain` changed to use them from there, with the description in the manifest of `escher-reference` and its row in the crate table of `README.md` naming the strategies. The property test with its dev-dependencies, the snapshots of CLI-78 that do not exist yet, the fixes of the findings of the scope, the documentation pass, the final usage in `README.md`, and Project Status in `AGENTS.md`.
 
 ### 5.20. M20: Valid Colourings
 

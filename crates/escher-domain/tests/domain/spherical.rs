@@ -6,11 +6,10 @@ use escher_signature::Geometry;
 use glam::{DMat3, DVec3};
 
 use crate::common::{
-    LargestResiduals, SMALL_ORDER, assert_same_domain, built, largest_coordinate_error, order_text,
-    signature,
+    LargestResiduals, SMALL_ORDER, assert_same_domain, built, largest_coordinate_error, signature,
 };
 use crate::reference::{ReferenceExt, SphericalPolygon};
-use escher_reference::{Reference, Worst, error, int};
+use escher_reference::{Reference, Worst, error, int, order_text};
 
 const VERTEX_BOUND: f64 = 4e-14;
 const NORMAL_BOUND: f64 = 2e-14;

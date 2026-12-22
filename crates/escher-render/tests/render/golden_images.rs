@@ -16,7 +16,9 @@ use crate::{
     RenderOptionsBuilder, Renderer, Shading, WholeFace, WholeFaceFill, Wythoff, WythoffFill,
     encode_png,
 };
-use escher_reference::{Matrix, Reference, Vector, apply, int, matrix, product, vector};
+use escher_reference::{
+    Matrix, Reference, Vector, apply, int, matrix, order_text, product, vector,
+};
 
 pub(crate) struct GoldenImage {
     pub(crate) signature: &'static str,
@@ -785,16 +787,7 @@ pub(crate) const SPHERICAL_GROUP_DOMAINS: [&str; 19] = [
 ];
 
 pub(crate) fn text(orders: [u32; 3]) -> String {
-    let corners: String = orders
-        .into_iter()
-        .map(|order| {
-            if order < 10 {
-                order.to_string()
-            } else {
-                format!("({order})")
-            }
-        })
-        .collect();
+    let corners: String = orders.into_iter().map(order_text).collect();
     format!("*{corners}")
 }
 
