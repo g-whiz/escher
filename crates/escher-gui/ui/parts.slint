@@ -1,4 +1,4 @@
-import { LineEdit, Palette } from "std-widgets.slint";
+import { LineEdit, Palette, Slider } from "std-widgets.slint";
 
 export component Note inherits Text {
     in property <bool> quiet: true;
@@ -65,6 +65,30 @@ export component Link inherits Text {
         mouse-cursor: pointer;
         clicked => {
             root.clicked();
+        }
+    }
+}
+
+export component Channel inherits HorizontalLayout {
+    in property <string> name;
+    in property <float> maximum;
+    in-out property <float> value;
+    callback moved;
+    spacing: 8px;
+    Text {
+        width: 72px;
+        text: root.name;
+        vertical-alignment: center;
+        accessible-role: none;
+    }
+
+    Slider {
+        accessible-label: root.name;
+        minimum: 0;
+        maximum: root.maximum;
+        value <=> root.value;
+        changed => {
+            root.moved();
         }
     }
 }

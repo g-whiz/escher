@@ -27,7 +27,14 @@ pub(crate) struct Export {
 #[derive(Debug)]
 pub(crate) struct Exported {
     pub(crate) path: PathBuf,
+    pub(crate) kind: PathKind,
     pub(crate) result: core::result::Result<(), Stop>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PathKind {
+    File,
+    Link,
 }
 
 #[derive(Debug, Default)]
@@ -66,7 +73,13 @@ impl Exporter {
                 };
                 let result = export.run(&pool, &cancelled, tell);
                 let path = export.destination.path;
-                sender.tell(|news| news.exported = Some(Exported { path, result }));
+                let kind = if path.is_symlink() {
+                    PathKind::Link
+                } else {
+                    PathKind::File
+                };
+                let done = Exported { path, kind, result };
+                sender.tell(|news| news.exported = Some(done));
             }
         })?;
         exporter.thread.replace(Some(thread));
@@ -166,18 +179,22 @@ mod tests {
     use std::path::{Path, PathBuf};
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex};
+    use std::time::{Duration, Instant};
 
     use escher_render::{
-        HyperbolicModel, Image, Paint, PicturePlacement, RenderOptions, Renderer, View, encode_png,
+        Colour, HyperbolicModel, Image, Paint, PicturePlacement, RenderOptions, Renderer, View,
+        encode_png,
     };
     use glam::{DVec2, DVec3};
     use rayon::{ThreadPool, ThreadPoolBuilder};
 
-    use super::{Export, Exporter};
+    use super::{Export, Exporter, PathKind};
+    use crate::look::Look;
     use crate::news::NewsSender;
     use crate::save::{Destination, Stop};
     use crate::session::Request;
     use crate::symmetry::Symmetry;
+    use crate::threads::PATIENCE;
     use crate::tiles::Tiles;
 
     fn pool(threads: usize) -> ThreadPool {
@@ -212,12 +229,17 @@ mod tests {
         Export {
             request: Request {
                 number: 1,
-                look: 1,
+                version: 1,
                 place: 1,
                 symmetry,
                 tiles: Tiles::Basic,
                 paints,
                 edited: None,
+                look: Look {
+                    border_colour: Colour::WHITE,
+                    background: Colour::BLACK,
+                    ..Look::DEFAULT.with_border(0.01)
+                },
                 model: HyperbolicModel::Klein,
                 view: View::new(centre, 0.5, 1.5).expect("the view is valid"),
                 width,
@@ -253,7 +275,9 @@ mod tests {
         let options = RenderOptions::builder(request.fill().expect("the fill is valid"))
             .size(150, 100)
             .samples(2)
-            .border_width(0.2)
+            .border_width(1.0)
+            .border_colour(Colour::WHITE)
+            .background(Colour::BLACK)
             .model(HyperbolicModel::Klein)
             .view(request.view)
             .build()
@@ -291,6 +315,37 @@ mod tests {
         assert_eq!(content.ok().as_deref(), Some("old"));
         assert_eq!(files, 1);
         assert!(!whole.into_inner());
+    }
+
+    #[test]
+    fn exporter_tells_a_link_from_a_file() {
+        let folder = folder("kind");
+        let sender = NewsSender::new(|| {});
+        let exporter = Exporter::start(sender.clone()).expect("the thread starts");
+        let kind = |name: &str| {
+            let mut export = export(&folder, 20, 10);
+            export.destination.path = folder.join(name);
+            exporter.give(export);
+            let start = Instant::now();
+            loop {
+                if let Some(exported) = sender.take().exported {
+                    assert!(matches!(exported.result, Err(Stop::Exists(_))));
+                    return exported.kind;
+                }
+                assert!(start.elapsed() < PATIENCE, "no answer");
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        };
+        std::fs::write(folder.join("a.png"), "old").expect("the file is written");
+        assert_eq!(kind("a.png"), PathKind::File);
+        #[cfg(unix)]
+        {
+            let link = folder.join("b.png");
+            std::os::unix::fs::symlink(folder.join("a.png"), link).expect("the link is made");
+            assert_eq!(kind("b.png"), PathKind::Link);
+        }
+        exporter.close();
+        std::fs::remove_dir_all(&folder).expect("the folder is removed");
     }
 
     #[test]

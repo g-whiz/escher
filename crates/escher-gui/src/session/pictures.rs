@@ -123,7 +123,7 @@ impl Session {
             Ok(picture) => {
                 target.picture = Some(picture);
                 self.end_drag(slot);
-                self.change_look();
+                self.change_image();
             }
             Err(problem) => target.problem = Some(problem),
         }
@@ -135,7 +135,7 @@ impl Session {
             slot.picture = None;
             slot.placement = PicturePlacement::default();
             self.end_drag(self.selected);
-            self.change_look();
+            self.change_image();
         }
         if self.selected >= self.slots.active() {
             self.selected = 0;
@@ -155,7 +155,7 @@ impl Session {
             && slot.colour != colour
         {
             slot.colour = colour;
-            self.change_look();
+            self.change_image();
         }
     }
 
@@ -171,7 +171,7 @@ impl Session {
         {
             slot.placement = placement;
             self.entry_refused = false;
-            self.change_look();
+            self.change_image();
         }
     }
 

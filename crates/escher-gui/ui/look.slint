@@ -1,0 +1,99 @@
+import { CheckBox, ScrollView } from "std-widgets.slint";
+import { ColourEditor } from "colour.slint";
+import { Channel, Heading, Link, Note } from "parts.slint";
+
+export global LookState {
+    in-out property <bool> open;
+    in property <[color]> swatches;
+    in-out property <float> border-width;
+    out property <float> shown-width: round(self.border-width * 10) / 10;
+    in property <color> border-colour;
+    in-out property <string> border-text;
+    in property <color> background;
+    in-out property <string> background-text;
+    in property <bool> ball;
+    in property <bool> shaded;
+
+    callback width-chosen(thousandths: float);
+    callback border-chosen(colour: color);
+    callback border-entered(text: string);
+    callback background-chosen(colour: color);
+    callback background-entered(text: string);
+    callback shading-chosen(shaded: bool);
+}
+
+export component LookPanel inherits ScrollView {
+    content-width: 280px;
+    content-height: content.preferred-height;
+    content := VerticalLayout {
+        width: 280px;
+        height: self.preferred-height;
+        padding: 16px;
+        spacing: 8px;
+        alignment: start;
+        HorizontalLayout {
+            Heading {
+                horizontal-stretch: 1;
+                text: "Look";
+            }
+
+            Link {
+                text: "Close";
+                clicked => {
+                    LookState.open = false;
+                }
+            }
+        }
+
+        if LookState.ball: CheckBox {
+            text: "Shaded ball";
+            checked: LookState.shaded;
+            toggled => {
+                LookState.shading-chosen(self.checked);
+            }
+        }
+
+        Channel {
+            name: "Border";
+            maximum: 20;
+            value <=> LookState.border-width;
+            moved => {
+                LookState.width-chosen(LookState.shown-width);
+            }
+        }
+
+        Note {
+            text: LookState.shown-width == 0 ? "No border." : "The border takes " + LookState.shown-width + " thousandths of the shorter side of the image.";
+        }
+
+        ColourEditor {
+            padding-top: 8px;
+            title: "Colour of the border";
+            kind: "Border";
+            swatches: LookState.swatches;
+            colour: LookState.border-colour;
+            text <=> LookState.border-text;
+            chosen(colour) => {
+                LookState.border-chosen(colour);
+            }
+            entered(text) => {
+                LookState.border-entered(text);
+            }
+        }
+
+        ColourEditor {
+            padding-top: 8px;
+            title: "Background";
+            kind: "Background";
+            swatches: LookState.swatches;
+            colour: LookState.background;
+            text <=> LookState.background-text;
+            chosen(colour) => {
+                LookState.background-chosen(colour);
+            }
+            entered(text) => {
+                LookState.background-entered(text);
+            }
+        }
+    }
+}

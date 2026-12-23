@@ -1,3 +1,4 @@
+use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -9,15 +10,16 @@ use rayon::{ThreadPool, ThreadPoolBuilder};
 use slint::{Rgb8Pixel, SharedPixelBuffer};
 
 use crate::error::{Error, Result};
+use crate::gallery::{Entry, entries};
 use crate::mailbox::{Delivery, Mailbox};
 use crate::news::NewsSender;
 use crate::outline::{Outline, Seen, Spot, Target, Trace, middle_pixel};
 use crate::preview::{self, Event, Outcome, Pass, Stage};
-use crate::session::{Request, Shown};
+use crate::session::{Failure, Request, Shown};
 use crate::symmetry::{Symmetry, explained};
 use crate::threads::spawn;
+use crate::thumbnail;
 
-const BORDER: f64 = 0.002;
 const THINNEST_FAST_BORDER: f64 = 1.1;
 const FULL_SAMPLES: u32 = 4;
 
@@ -25,6 +27,13 @@ const FULL_SAMPLES: u32 = 4;
 pub(crate) struct Work {
     pub(crate) signature: Option<(u64, escher_signature::Signature)>,
     pub(crate) request: Option<Request>,
+    pub(crate) thumbnail_side: Option<u32>,
+}
+
+#[derive(Debug)]
+struct Gallery {
+    side: u32,
+    left: VecDeque<Entry>,
 }
 
 #[derive(Debug)]
@@ -53,6 +62,7 @@ impl Painter {
             pool,
             drawn: None,
             traced: None,
+            gallery: None,
         };
         spawn("render", move || preview::run(&mut worker))?;
         Ok(Self { work })
@@ -75,16 +85,36 @@ struct RenderWorker {
     pool: ThreadPool,
     drawn: Option<Drawn>,
     traced: Option<(u64, u64)>,
+    gallery: Option<Gallery>,
 }
 
 #[derive(Clone, Copy, Debug)]
 struct Drawn {
-    look: u64,
+    version: u64,
     place: u64,
     pass: Pass,
 }
 
 impl RenderWorker {
+    fn has_time_for_a_thumbnail(&self) -> bool {
+        let left = self.gallery.as_ref().map_or(0, |all| all.left.len());
+        self.drawn.is_some() && left > 0
+    }
+
+    fn draw_thumbnail(&mut self) {
+        let Some(Gallery { side, left }) = &mut self.gallery else {
+            return;
+        };
+        let Some(entry) = left.pop_front() else {
+            return;
+        };
+        match thumbnail::draw(&self.pool, entry, *side, || self.work.has_news()) {
+            Ok(Some(thumbnail)) => self.sender.tell(|news| news.thumbnails.push(thumbnail)),
+            Ok(None) => left.push_front(entry),
+            Err(_) => {}
+        }
+    }
+
     fn trace(&mut self, request: &Request) -> bool {
         let Some(Target { number, tile }) = request.edited else {
             return true;
@@ -173,7 +203,7 @@ impl RenderWorker {
 
     fn show(&mut self, request: &Request, pass: Pass) -> Outcome {
         let ready = self.drawn.is_some_and(|drawn| {
-            drawn.look == request.look && (drawn.pass == Pass::Full || drawn.pass == pass)
+            drawn.version == request.version && (drawn.pass == Pass::Full || drawn.pass == pass)
         });
         if ready {
             return Outcome::Unneeded;
@@ -182,9 +212,11 @@ impl RenderWorker {
         let Some(frame) = self.frame(request, pass).transpose() else {
             return Outcome::Interrupted;
         };
+        let number = request.number;
+        let frame = frame.map_err(|problem| Failure { number, problem });
         self.sender.tell(|news| news.frame = Some(frame));
         self.drawn = Some(Drawn {
-            look: request.look,
+            version: request.version,
             place: request.place,
             pass,
         });
@@ -197,11 +229,23 @@ impl Stage for RenderWorker {
 
     fn next(&mut self, limit: Option<Duration>) -> Event<Request> {
         loop {
+            let rests = limit.is_none() && self.has_time_for_a_thumbnail();
+            let limit = if rests { Some(Duration::ZERO) } else { limit };
             let work = match self.work.wait(limit) {
                 Delivery::Content(work) => work,
+                Delivery::Quiet if rests => {
+                    self.draw_thumbnail();
+                    continue;
+                }
                 Delivery::Quiet => return Event::Quiet,
                 Delivery::Closed => return Event::Closed,
             };
+            if let Some(side) = work.thumbnail_side {
+                self.gallery = Some(Gallery {
+                    side,
+                    left: entries().collect(),
+                });
+            }
             if let Some((number, signature)) = work.signature {
                 let built = Symmetry::build(signature);
                 self.sender.tell(|news| news.built = Some((number, built)));
@@ -287,12 +331,19 @@ pub(crate) fn renderer(
     width: u32,
     height: u32,
 ) -> escher_render::Result<(Renderer, View)> {
-    let border = BORDER * f64::from(width.min(height));
+    let look = request.look;
+    let border = match look.border_width(width, height) {
+        border if border > 0.0 => border.max(quality.thinnest_border),
+        none => none,
+    };
     let build = |view| {
         let options = RenderOptions::builder(fill.clone())
             .size(width, height)
             .samples(quality.samples)
-            .border_width(border.max(quality.thinnest_border))
+            .border_width(border)
+            .border_colour(look.border_colour)
+            .background(look.background)
+            .shading(look.shading)
             .model(request.model)
             .view(view)
             .build()?;
@@ -309,18 +360,24 @@ pub(crate) fn renderer(
 mod tests {
     use std::collections::BTreeSet;
     use std::sync::Arc;
+    use std::time::Duration;
 
-    use escher_render::{HyperbolicModel, Location, Paint, RenderOptions, Renderer, View};
+    use escher_render::{
+        Colour, HyperbolicModel, Location, Paint, RenderOptions, Renderer, Shading, View,
+    };
     use glam::{DVec2, DVec3};
     use rayon::ThreadPoolBuilder;
 
-    use super::{BORDER, RenderWorker, Work};
+    use super::{Drawn, RenderWorker, Work};
+    use crate::gallery::{Entry, entries};
+    use crate::look::Look;
     use crate::mailbox::Mailbox;
     use crate::news::NewsSender;
     use crate::outline::Target;
-    use crate::preview::{Outcome, Pass, Stage as _};
+    use crate::preview::{Event, Outcome, Pass, Stage as _};
     use crate::session::Request;
     use crate::symmetry::Symmetry;
+    use crate::thumbnail::Thumbnail;
     use crate::tiles::Tiles;
 
     fn worker() -> RenderWorker {
@@ -333,6 +390,7 @@ mod tests {
                 .expect("the threads start"),
             drawn: None,
             traced: None,
+            gallery: None,
         }
     }
 
@@ -342,17 +400,26 @@ mod tests {
         let paints = symmetry.colours.iter().copied().map(Paint::Solid).collect();
         Request {
             number: 1,
-            look: 1,
+            version: 1,
             place: 1,
             symmetry,
             tiles: Tiles::Basic,
             paints,
             edited: None,
+            look: Look::DEFAULT,
             model: HyperbolicModel::Disk,
             view: View::HOME,
             width,
             height,
         }
+    }
+
+    fn names(drawn: &[Thumbnail]) -> Vec<&'static str> {
+        drawn.iter().map(|drawn| drawn.entry.name()).collect()
+    }
+
+    fn names_of_the_first(count: usize) -> Vec<&'static str> {
+        entries().take(count).map(Entry::name).collect()
     }
 
     fn drawn(request: &Request, pass: Pass) -> Vec<[u8; 3]> {
@@ -371,12 +438,13 @@ mod tests {
     fn draw_reports_a_picture_that_is_too_large() {
         let mut worker = worker();
         worker.draw(&request("*442", 16385, 1), Pass::Fast);
-        let problem = worker.sender.take().frame.and_then(Result::err);
+        let failure = worker.sender.take().frame.and_then(Result::err);
+        let start = "Escher cannot draw the tiling: ";
         assert!(
-            problem
+            failure
                 .as_ref()
-                .is_some_and(|text| text.starts_with("Escher cannot draw the tiling: ")),
-            "{problem:?}"
+                .is_some_and(|failure| failure.number == 1 && failure.problem.starts_with(start)),
+            "{failure:?}"
         );
     }
 
@@ -409,8 +477,8 @@ mod tests {
             .expect("the tiling fills the plane");
         request.edited = Some(Target { number: 1, tile });
         worker.work.put(|_: &mut Work| {});
-        for (look, pass) in [(2, Pass::Fast), (3, Pass::FastHalfSize)] {
-            request.look = look;
+        for (version, pass) in [(2, Pass::Fast), (3, Pass::FastHalfSize)] {
+            request.version = version;
             assert!(matches!(worker.draw(&request, pass), Outcome::Finished(_)));
             let news = worker.sender.take();
             assert!(news.frame.is_some() && news.trace.is_none());
@@ -422,12 +490,71 @@ mod tests {
         let trace = news.trace.expect("the outline is sent");
         assert_eq!((trace.place, trace.edit), (1, 1));
         assert!(trace.seen.is_some());
-        request.look = 4;
+        request.version = 4;
         assert!(matches!(
             worker.draw(&request, Pass::Full),
             Outcome::Finished(_)
         ));
         assert!(worker.sender.take().trace.is_none());
+    }
+
+    #[test]
+    fn thumbnails_wait_for_the_canvas_and_give_way_to_work() {
+        let work = Arc::new(Mailbox::<Work>::default());
+        let mut worker = worker();
+        let closing = Arc::clone(&work);
+        worker.sender = NewsSender::new(move || closing.close());
+        worker.work = Arc::clone(&work);
+        let request = request("*442", 40, 30);
+        work.put(|work| {
+            work.thumbnail_side = Some(20);
+            work.request = Some(request.clone());
+        });
+        assert!(matches!(worker.next(None), Event::Request(_)));
+        assert!(!worker.has_time_for_a_thumbnail());
+        worker.drawn = Some(Drawn {
+            version: 1,
+            place: 1,
+            pass: Pass::Fast,
+        });
+        assert!(worker.has_time_for_a_thumbnail());
+        work.put(|work| work.request = Some(request));
+        assert!(matches!(worker.next(None), Event::Request(_)));
+        let pause = Duration::from_millis(1);
+        assert!(matches!(worker.next(Some(pause)), Event::Quiet));
+        assert!(worker.sender.take().thumbnails.is_empty());
+        assert!(matches!(worker.next(None), Event::Closed));
+        let drawn = worker.sender.take().thumbnails;
+        assert_eq!(names(&drawn), names_of_the_first(1));
+    }
+
+    #[test]
+    fn stopped_thumbnail_is_drawn_again_and_a_new_size_starts_from_the_first() {
+        let mut worker = worker();
+        let work = Arc::clone(&worker.work);
+        let pause = Some(Duration::from_millis(1));
+        let resize = |worker: &mut RenderWorker, side| {
+            work.put(|work| work.thumbnail_side = Some(side));
+            assert!(matches!(worker.next(pause), Event::Quiet));
+        };
+        resize(&mut worker, 20);
+        worker.draw_thumbnail();
+        work.put(|work| work.request = Some(request("*442", 40, 30)));
+        worker.draw_thumbnail();
+        assert_eq!(
+            names(&worker.sender.take().thumbnails),
+            names_of_the_first(1)
+        );
+        assert!(matches!(worker.next(pause), Event::Request(_)));
+        worker.draw_thumbnail();
+        let drawn = worker.sender.take().thumbnails;
+        assert_eq!(names(&drawn), &names_of_the_first(2)[1..]);
+        assert_eq!(drawn[0].pixels.width(), 20);
+        resize(&mut worker, 30);
+        worker.draw_thumbnail();
+        let drawn = worker.sender.take().thumbnails;
+        assert_eq!(names(&drawn), names_of_the_first(1));
+        assert_eq!(drawn[0].pixels.width(), 30);
     }
 
     #[test]
@@ -447,7 +574,7 @@ mod tests {
     #[test]
     fn border_of_the_half_size_pass_is_whole_and_hardly_wider_than_a_pixel() {
         let request = request("*632", 600, 600);
-        const { assert!(BORDER * 300.0 < 1.0) };
+        assert!(request.look.border_width(300, 300) < 1.0);
         let border = |pixels: &[[u8; 3]]| {
             let count = pixels.iter().filter(|&&pixel| pixel == [0; 3]).count();
             f64::from(u32::try_from(count).unwrap_or(u32::MAX))
@@ -465,6 +592,40 @@ mod tests {
         let one_pixel = border(bytes.as_chunks::<3>().0);
         let ratio = border(&drawn(&request, Pass::FastHalfSize)) / one_pixel;
         assert!(ratio > 1.0 && ratio < 1.25, "{ratio}");
+    }
+
+    #[test]
+    fn look_sets_the_border_the_background_and_the_shading() {
+        let mut request = request("*532", 120, 90);
+        let [border, background] = [[9, 200, 40], [30, 20, 60]];
+        let count = |request: &Request, pass, colour| {
+            let pixels = drawn(request, pass);
+            pixels.iter().filter(|&&pixel| pixel == colour).count()
+        };
+        let colours = |request: &Request| {
+            let pixels = drawn(request, Pass::Fast);
+            pixels.into_iter().collect::<BTreeSet<_>>().len()
+        };
+        assert!(colours(&request) > 20);
+        let colour = |[red, green, blue]: [u8; 3]| Colour::from_srgb8(red, green, blue);
+        request.look = Look {
+            border_colour: colour(border),
+            background: colour(background),
+            shading: Shading::Flat,
+            ..request.look.with_border(0.02)
+        };
+        assert_eq!(colours(&request), 4);
+        let wide = count(&request, Pass::Fast, border);
+        assert_eq!(
+            drawn(&request, Pass::Full).first().copied(),
+            Some(background)
+        );
+        request.look = request.look.with_border(0.002);
+        let thin = count(&request, Pass::Fast, border);
+        assert!(thin > 0 && thin < wide);
+        request.look = request.look.with_border(0.0);
+        assert_eq!(count(&request, Pass::Fast, border), 0);
+        assert_eq!(colours(&request), 3);
     }
 
     #[test]

@@ -1,6 +1,7 @@
 use escher_scene::RegularTiling;
 
 use super::Session;
+use crate::gallery::Entry;
 use crate::slots::Pictures;
 use crate::tiles::{Arrangement, Tiles};
 
@@ -30,13 +31,25 @@ impl Session {
             return;
         };
         let tiling = polygons.and_then(|index| symmetry.tilings.get(index));
-        if tiling.is_some() != polygons.is_some() || tiling == self.tiles.tiling() {
-            return;
+        if tiling.is_some() == polygons.is_some() {
+            self.change_tiles(tiling.cloned());
         }
-        let tiling = tiling.cloned();
-        self.at_pan_limit = false;
-        self.frame_problem = None;
-        self.lay(tiling);
+    }
+
+    pub(crate) fn choose_entry(&mut self, entry: Entry) {
+        self.change_tiles(self.polygons_of(entry));
+    }
+
+    fn change_tiles(&mut self, tiling: Option<RegularTiling>) {
+        if tiling.as_ref() != self.tiles.tiling() {
+            self.at_pan_limit = false;
+            self.frame_problem = None;
+            self.lay(tiling);
+        }
+    }
+
+    pub(super) fn polygons_of(&self, entry: Entry) -> Option<RegularTiling> {
+        entry.tiling(&self.symmetry.as_ref()?.tilings).cloned()
     }
 
     pub(super) fn same_polygons(&self) -> Option<RegularTiling> {
@@ -79,7 +92,7 @@ impl Session {
         self.entry_refused = false;
         self.end_editing();
         self.laid += 1;
-        self.change_look();
+        self.change_image();
     }
 
     pub(crate) fn take_search(&mut self) -> Option<RegularTiling> {
@@ -112,10 +125,12 @@ mod tests {
     use escher_render::{
         Colour, Fill, Image, Location, Paint, RenderOptions, Renderer, encode_png,
     };
+    use escher_scene::RegularTiling;
     use glam::DVec2;
 
-    use crate::session::tests::{MIDDLE, SIZE, session, symmetry};
-    use crate::session::{DragPath, Message, Session, Shown};
+    use crate::gallery::Entry;
+    use crate::session::tests::{MIDDLE, SIZE, failure, session, symmetry};
+    use crate::session::{DragPath, Message, NextTiles, Session, Shown};
     use crate::slots::Picture;
     use crate::tiles::Arrangement;
     use crate::ui::{Command, Grip};
@@ -377,6 +392,32 @@ mod tests {
     }
 
     #[test]
+    fn entry_sets_the_tiles_of_the_next_symmetry_and_a_typed_signature_does_not() {
+        let entry = |polygons| Entry {
+            signature: "*732",
+            polygons,
+        };
+        let mut session = session("*442");
+        let sides = |session: &Session| session.tiles().tiling().map(RegularTiling::sides);
+        session.next_number(NextTiles::Of(entry(Some("{3,7}"))));
+        session.apply(symmetry("*732"));
+        assert_eq!(sides(&session), Some(3));
+        session.next_number(NextTiles::Same);
+        session.apply(symmetry("*832"));
+        assert_eq!(sides(&session), Some(3));
+        session.next_number(NextTiles::Of(entry(None)));
+        session.apply(symmetry("*732"));
+        assert_eq!(sides(&session), None);
+        draw(&mut session);
+        session.command(Command::ZoomIn);
+        let view = session.view();
+        session.choose_entry(entry(Some("{7,3}")));
+        assert_eq!((sides(&session), session.view()), (Some(7), view));
+        session.choose_entry(entry(None));
+        assert_eq!(sides(&session), None);
+    }
+
+    #[test]
     fn choice_of_the_present_tiles_changes_nothing() {
         let mut session = session("*732");
         session.choose_tiles(Some(1));
@@ -399,9 +440,12 @@ mod tests {
         assert_eq!(session.message(), Message::PanLimit);
         session.choose_tiles(Some(0));
         assert_eq!(session.message(), Message::Searching);
-        session.report("no frame".to_owned());
+        let failed = failure(session.laid);
+        session.report(failed.clone());
         assert_eq!(session.message(), Message::Problem("no frame".to_owned()));
         session.choose_tiles(None);
+        assert_eq!(session.message(), Message::None);
+        session.report(failed);
         assert_eq!(session.message(), Message::None);
     }
 

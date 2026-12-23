@@ -3,11 +3,10 @@ use std::path::PathBuf;
 
 use escher_gui::MainWindow;
 use escher_render::{Image, encode_png};
-use i_slint_backend_testing::ElementHandle;
 use slint::LogicalPosition;
 use slint::platform::Key;
 
-use crate::common::{Fixture, fits};
+use crate::common::{Fixture, fits, has};
 
 const PATH: &str = "Path of the exported file";
 const START: &str = "Export image";
@@ -21,18 +20,8 @@ fn open(folder: &str) -> (Fixture, PathBuf) {
     let fixture = Fixture::open();
     fixture.resize(1000.0, 820.0);
     fixture.wait("the resized tiling", fits);
-    press(&fixture, "Export");
+    fixture.activate("Export");
     (fixture, folder)
-}
-
-fn has(window: &MainWindow, label: &str) -> bool {
-    ElementHandle::find_by_accessible_label(window, label)
-        .next()
-        .is_some()
-}
-
-fn press(fixture: &Fixture, label: &str) {
-    fixture.element(label).invoke_accessible_default_action();
 }
 
 fn choose(fixture: &Fixture, list: &str, steps: usize) {
@@ -79,11 +68,11 @@ fn decoded(path: &PathBuf) -> Image {
 fn check_against_the_canvas(folder: &str, signature: &str, polygons: Option<&str>, summary: &str) {
     let (fixture, folder) = open(folder);
     let window = fixture.window();
-    press(&fixture, "Close");
+    fixture.activate("Close");
     fixture.enter(signature);
     if let Some(polygons) = polygons {
         fixture.wait("the polygons", |window| has(window, polygons));
-        press(&fixture, polygons);
+        fixture.activate(polygons);
     }
     fixture.wait("the tiling", |window| window.get_summary() == summary);
     let picture: Vec<u8> = (0..=199).flat_map(|shade| [shade, 90, 9]).collect();
@@ -98,8 +87,11 @@ fn check_against_the_canvas(folder: &str, signature: &str, polygons: Option<&str
     fixture.press("[");
     fixture.type_into("Turn deg", "30");
     fixture.wait("the outline", MainWindow::get_outline_shown);
-    press(&fixture, "Export");
+    for control in ["Look", "Border 9", "Background 2", "Export"] {
+        fixture.activate(control);
+    }
     choose_shape(&fixture, 8);
+    type_size(&fixture, 3, 1);
     type_size(
         &fixture,
         window.get_pixel_width(),
@@ -107,7 +99,7 @@ fn check_against_the_canvas(folder: &str, signature: &str, polygons: Option<&str
     );
     let path = folder.join("a.png");
     fixture.type_into(PATH, &path.to_string_lossy());
-    press(&fixture, START);
+    fixture.activate(START);
     let saved = format!("Saved a.png in the folder {}.", folder.display());
     fixture.wait("the end of the export", |window| has(window, START));
     fixture.element(&saved);
@@ -152,7 +144,7 @@ fn shape_of_the_export_is_the_shape_of_the_picture_area() {
     fixture.element("Type a whole number of pixels, such as 4096.");
     assert_eq!(area(), (height / 2, height));
     assert_eq!(fixture.element(START).accessible_enabled(), Some(false));
-    press(&fixture, "Close");
+    fixture.activate("Close");
     assert_eq!(area(), (height / 2, height));
 }
 
@@ -167,20 +159,34 @@ fn artist_agrees_before_a_file_is_replaced() {
     let saved = format!("Saved a.png in the folder {}.", folder.display());
     let asks = |window: &MainWindow| has(window, question);
     let content = || std::fs::read(&path).expect("the file is read");
-    press(&fixture, START);
+    fixture.activate(START);
     fixture.wait("the question", asks);
-    press(&fixture, "Keep");
+    fixture.activate("Keep");
     assert!(!asks(fixture.window()));
     assert_eq!(content(), b"old");
-    press(&fixture, START);
+    fixture.activate(START);
     fixture.wait("the question", asks);
-    press(&fixture, "Replace");
+    fixture.activate("Replace");
     fixture.wait("the end of the export", |window| has(window, START));
     fixture.element(&saved);
     let file = decoded(&path);
     assert_eq!(file.width().max(file.height()), 40);
-    press(&fixture, START);
+    fixture.activate(START);
     fixture.wait("another question", asks);
+}
+
+#[cfg(unix)]
+#[test]
+fn question_names_the_file_behind_a_link() {
+    let (fixture, folder) = open("export-link");
+    let folder = folder.canonicalize().expect("the folder exists");
+    let [file, link] = ["a.png", "b.png"].map(|name| folder.join(name));
+    std::fs::write(&file, "old").expect("the file is written");
+    std::os::unix::fs::symlink(&file, &link).expect("the link is made");
+    fixture.type_into(PATH, &link.to_string_lossy());
+    fixture.activate(START);
+    let question = format!("b.png is a link to {}. Replace that file?", file.display());
+    fixture.wait("the question", |window| has(window, &question));
 }
 
 #[test]
@@ -193,18 +199,18 @@ fn replace_never_acts_on_a_path_that_was_typed_after_the_question() {
     let [first, second] = &paths;
     fixture.type_into("Longer side", "40");
     fixture.type_into(PATH, &first.to_string_lossy());
-    press(&fixture, START);
+    fixture.activate(START);
     let question = "a.png exists already. Replace it?";
     fixture.wait("the question", |window| has(window, question));
     fixture.type_into(PATH, &second.to_string_lossy());
     assert!(!has(fixture.window(), question));
     assert!(!has(fixture.window(), "Replace"));
-    press(&fixture, START);
+    fixture.activate(START);
     fixture.type_into(PATH, &first.to_string_lossy());
     fixture.wait("the question about the second file", |window| {
         has(window, "b.png exists already. Replace it?")
     });
-    press(&fixture, "Replace");
+    fixture.activate("Replace");
     fixture.wait("the end of the export", |window| has(window, START));
     assert_eq!(std::fs::read(first).expect("the file is read"), b"old");
     assert_eq!(decoded(second).width().max(decoded(second).height()), 40);
@@ -216,7 +222,7 @@ fn samples_and_a_name_without_an_extension_reach_the_file() {
     fixture.type_into("Longer side", "60");
     let export = |name: &str| {
         fixture.type_into(PATH, &folder.join(name).to_string_lossy());
-        press(&fixture, START);
+        fixture.activate(START);
         fixture.wait("the end of the export", |window| has(window, START));
         decoded(&folder.join(name).with_extension("png"))
     };
@@ -232,11 +238,11 @@ fn samples_and_a_name_without_an_extension_reach_the_file() {
 fn blank_path_is_explained_and_opening_a_picture_closes_the_panel() {
     let (fixture, _) = open("export-blank");
     let message = "Type the path of the file first.";
-    press(&fixture, START);
+    fixture.activate(START);
     fixture.element(message);
     fixture.type_into(PATH, "  ");
     assert!(!has(fixture.window(), message));
-    press(&fixture, START);
+    fixture.activate(START);
     fixture.element(message);
     fixture.window().set_dialog_open(true);
     fixture.press(Key::Control);
@@ -251,23 +257,23 @@ fn cancelled_and_failed_exports_say_so_and_write_nothing() {
     let path = folder.join("a.png");
     fixture.type_into("Longer side", "8192");
     fixture.type_into(PATH, &path.to_string_lossy());
-    press(&fixture, START);
-    press(&fixture, "Close");
-    press(&fixture, "Cancel export");
+    fixture.activate(START);
+    fixture.activate("Close");
+    fixture.activate("Cancel export");
     fixture.element("Cancelling the export");
     assert!(!has(fixture.window(), "Cancel export"));
-    press(&fixture, "Export");
+    fixture.activate("Export");
     assert!(!has(fixture.window(), START));
-    press(&fixture, "Close");
+    fixture.activate("Close");
     fixture.press(Key::Home);
     fixture.wait("the end of the export", |window| {
         has(window, "Export cancelled. a.png was not written.")
     });
     let files = std::fs::read_dir(&folder).expect("the folder is read");
     assert_eq!(files.count(), 0);
-    press(&fixture, "Export");
+    fixture.activate("Export");
     fixture.type_into(PATH, &folder.join("none/a.png").to_string_lossy());
-    press(&fixture, START);
+    fixture.activate(START);
     fixture.wait("the reason", |window| {
         has(window, "Escher cannot save a.png: there is no such folder.")
     });

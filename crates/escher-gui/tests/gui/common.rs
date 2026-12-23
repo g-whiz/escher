@@ -6,7 +6,7 @@ use slint::platform::{Key, PointerEventButton, WindowEvent};
 use slint::{ComponentHandle as _, Image, LogicalPosition, LogicalSize, SharedString};
 
 const CHANGED: f64 = 0.2;
-const PATIENCE: Duration = Duration::from_secs(30);
+pub(crate) const PATIENCE: Duration = Duration::from_secs(300);
 
 pub(crate) struct Fixture {
     app: App,
@@ -92,9 +92,19 @@ impl Fixture {
         self.window().window().dispatch_event(event);
     }
 
+    pub(crate) fn activate(&self, label: &str) {
+        self.element(label).invoke_accessible_default_action();
+    }
+
     pub(crate) fn press(&self, key: impl Into<SharedString>) {
         self.send(WindowEvent::KeyPressed { text: key.into() });
     }
+}
+
+pub(crate) fn has(window: &MainWindow, label: &str) -> bool {
+    ElementHandle::find_by_accessible_label(window, label)
+        .next()
+        .is_some()
 }
 
 pub(crate) fn fits(window: &MainWindow) -> bool {

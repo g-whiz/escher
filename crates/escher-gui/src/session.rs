@@ -6,6 +6,8 @@ use std::sync::Arc;
 use escher_render::{Fill, HyperbolicModel, Paint, Renderer, View};
 use glam::DVec2;
 
+use crate::gallery::Entry;
+use crate::look::Look;
 use crate::outline::Target;
 use crate::page::{Page, Shape, Size};
 use crate::slots::Slots;
@@ -31,6 +33,7 @@ pub(crate) struct Session {
     arrangements: Arrangements,
     model: HyperbolicModel,
     view: View,
+    look: Look,
     page: Page,
     canvas: Size,
     area: Area,
@@ -39,9 +42,10 @@ pub(crate) struct Session {
     at_pan_limit: bool,
     frame_problem: Option<String>,
     asked: u64,
+    next_tiles: NextTiles,
     laid: u64,
     changed: bool,
-    look: u64,
+    version: u64,
     place: u64,
     slots: Slots,
     selected: usize,
@@ -69,15 +73,22 @@ pub(crate) struct Shown {
     pub(crate) size: DVec2,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Failure {
+    pub(crate) number: u64,
+    pub(crate) problem: String,
+}
+
 #[derive(Clone, Debug)]
 pub(crate) struct Request {
     pub(crate) number: u64,
-    pub(crate) look: u64,
+    pub(crate) version: u64,
     pub(crate) place: u64,
     pub(crate) symmetry: Symmetry,
     pub(crate) tiles: Tiles,
     pub(crate) paints: Vec<Paint>,
     pub(crate) edited: Option<Target>,
+    pub(crate) look: Look,
     pub(crate) model: HyperbolicModel,
     pub(crate) view: View,
     pub(crate) width: u32,
@@ -105,6 +116,12 @@ pub(crate) enum Message {
 }
 
 #[derive(Clone, Copy, Debug)]
+pub(crate) enum NextTiles {
+    Same,
+    Of(Entry),
+}
+
+#[derive(Clone, Copy, Debug)]
 struct Gesture {
     grip: Grip,
     from: DVec2,
@@ -123,6 +140,7 @@ impl Session {
             arrangements: Arrangements::default(),
             model: HyperbolicModel::Disk,
             view: View::HOME,
+            look: Look::DEFAULT,
             page: Page::default(),
             canvas: Size {
                 width: 1,
@@ -134,9 +152,10 @@ impl Session {
             at_pan_limit: false,
             frame_problem: None,
             asked: 0,
+            next_tiles: NextTiles::Same,
             laid: 0,
             changed: false,
-            look: 0,
+            version: 0,
             place: 0,
             slots: Slots::default(),
             selected: 0,
@@ -177,7 +196,8 @@ impl Session {
         }
     }
 
-    pub(crate) fn next_number(&mut self) -> u64 {
+    pub(crate) fn next_number(&mut self, tiles: NextTiles) -> u64 {
+        self.next_tiles = tiles;
         self.asked += 1;
         self.asked
     }
@@ -193,7 +213,10 @@ impl Session {
         self.view = View::HOME;
         self.shown = None;
         self.gesture = None;
-        let polygons = self.same_polygons();
+        let polygons = match self.next_tiles {
+            NextTiles::Same => self.same_polygons(),
+            NextTiles::Of(entry) => self.polygons_of(entry),
+        };
         self.lay(polygons);
         self.change_place();
     }
@@ -213,8 +236,10 @@ impl Session {
         current
     }
 
-    pub(crate) fn report(&mut self, problem: String) {
-        self.frame_problem = Some(problem);
+    pub(crate) fn report(&mut self, Failure { number, problem }: Failure) {
+        if number == self.laid {
+            self.frame_problem = Some(problem);
+        }
     }
 
     pub(crate) fn take_request(&mut self) -> Option<Request> {
@@ -231,17 +256,29 @@ impl Session {
         let Area { width, height, .. } = self.area;
         Some(Request {
             number: self.laid,
-            look: self.look,
+            version: self.version,
             place: self.place,
             symmetry: self.symmetry.clone()?,
             tiles: self.tiles.clone(),
             paints: self.slots.paints(),
             edited: self.edited.as_ref().map(Edited::target),
+            look: self.look,
             model: self.model,
             view: self.view,
             width,
             height,
         })
+    }
+
+    pub(crate) fn look(&self) -> Look {
+        self.look
+    }
+
+    pub(crate) fn set_look(&mut self, look: Look) {
+        if self.look != look {
+            self.look = look;
+            self.change_image();
+        }
     }
 
     pub(crate) fn page(&self) -> Page {
@@ -453,11 +490,11 @@ impl Session {
     fn change_place(&mut self) {
         self.place += 1;
         self.marked = None;
-        self.change_look();
+        self.change_image();
     }
 
-    fn change_look(&mut self) {
-        self.look += 1;
+    fn change_image(&mut self) {
+        self.version += 1;
         self.changed = true;
     }
 
@@ -486,11 +523,12 @@ impl Session {
 mod tests {
     use std::sync::Arc;
 
-    use escher_render::{Colour, Fill, HyperbolicModel, RenderOptions, Renderer, View};
+    use escher_render::{Colour, Fill, HyperbolicModel, RenderOptions, Renderer, Shading, View};
     use escher_signature::Geometry;
     use glam::DVec2;
 
-    use super::{Area, DragPath, Message, Session, Shown};
+    use super::{Area, DragPath, Failure, Message, NextTiles, Session, Shown};
+    use crate::look::Look;
     use crate::page::{Page, Shape, Size};
     use crate::symmetry::Symmetry;
     use crate::ui::{Command, Grip};
@@ -527,6 +565,13 @@ mod tests {
             .expect("the size is small")
     }
 
+    pub(super) fn failure(number: u64) -> Failure {
+        Failure {
+            number,
+            problem: "no frame".to_owned(),
+        }
+    }
+
     pub(super) fn session(text: &str) -> Session {
         let mut session = Session::new();
         session.resize(Area {
@@ -539,7 +584,7 @@ mod tests {
     }
 
     pub(super) fn apply(session: &mut Session, text: &str) {
-        let number = session.next_number();
+        let number = session.next_number(NextTiles::Same);
         session.apply(symmetry(text));
         let shown = shown(session, number, 1.0);
         assert!(session.show(shown));
@@ -727,10 +772,12 @@ mod tests {
         stopped.problem = Some("the search stopped".to_owned());
         let stopped_message = Message::Problem("the search stopped".to_owned());
         let failed_message = Message::Problem("no frame".to_owned());
-        let number = session.next_number();
+        let number = session.next_number(NextTiles::Same);
         session.apply(stopped);
         assert_eq!(session.message(), stopped_message);
-        session.report("no frame".to_owned());
+        session.report(failure(1));
+        assert_eq!(session.message(), stopped_message);
+        session.report(failure(number));
         assert_eq!(session.message(), failed_message);
         session.command(Command::Home);
         assert_eq!(session.message(), failed_message);
@@ -766,7 +813,7 @@ mod tests {
         session.command(Command::ZoomIn);
         session.grab(Grip::Slide, MIDDLE);
         let old = shown(&session, 1, 1.0);
-        let number = session.next_number();
+        let number = session.next_number(NextTiles::Same);
         assert!(session.awaits(number));
         assert!(!session.awaits(1));
         session.apply(symmetry("*442"));
@@ -812,6 +859,26 @@ mod tests {
             ..session.page()
         });
         assert!(session.image_request().is_none());
+    }
+
+    #[test]
+    fn look_applies_to_the_canvas_and_the_image_and_stays() {
+        let mut session = session("*532");
+        session.set_look(session.look());
+        assert!(session.take_request().is_none());
+        let look = Look {
+            background: Colour::BLACK,
+            shading: Shading::Flat,
+            ..session.look().with_border(0.5)
+        };
+        assert!((look.border_width(300, 100) - 2.0).abs() < 1.0e-12);
+        let place = session.place;
+        session.set_look(look);
+        let request = session.take_request().expect("the look changed");
+        assert_eq!((request.look, request.place), (look, place));
+        apply(&mut session, "*442");
+        let image = session.image_request().expect("the size is accepted");
+        assert_eq!(image.look, look);
     }
 
     #[test]

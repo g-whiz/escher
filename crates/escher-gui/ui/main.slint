@@ -1,9 +1,14 @@
-import { Button, ComboBox, LineEdit, Palette, ScrollView, Slider } from "std-widgets.slint";
+import { Button, ComboBox, LineEdit, Palette, ScrollView } from "std-widgets.slint";
+import { ColourEditor } from "colour.slint";
 import { ExportBrief, ExportPanel, ExportState } from "export.slint";
+import { LookPanel, LookState } from "look.slint";
 import { Entry, Heading, Link, Note, Problem } from "parts.slint";
+import { SymmetryChoice, SymmetryState } from "symmetry.slint";
 import { TilesChoice } from "tiles.slint";
 
 export { ExportStage, ExportState } from "export.slint";
+export { LookState } from "look.slint";
+export { SymmetryState, ThumbnailGroup, ThumbnailItem } from "symmetry.slint";
 
 export enum Command { home, cancel, zoom-in, zoom-out, turn-left, turn-right, go-left, go-right, go-up, go-down }
 
@@ -85,50 +90,6 @@ component SlotButton inherits Rectangle {
     }
 }
 
-component Swatch inherits Rectangle {
-    in property <bool> chosen;
-    in property <string> name;
-    callback clicked;
-    height: 26px;
-    border-radius: 4px;
-    border-width: self.chosen ? 3px : 1px;
-    border-color: self.chosen ? Palette.accent-background : Palette.border;
-    accessible-role: button;
-    accessible-label: self.name;
-    accessible-action-default => {
-        root.clicked();
-    }
-    TouchArea {
-        mouse-cursor: pointer;
-        clicked => {
-            root.clicked();
-        }
-    }
-}
-
-component Channel inherits HorizontalLayout {
-    in property <string> name;
-    in property <float> maximum;
-    in-out property <float> value;
-    callback moved;
-    spacing: 8px;
-    Text {
-        width: 72px;
-        text: root.name;
-        vertical-alignment: center;
-    }
-
-    Slider {
-        accessible-label: root.name;
-        minimum: 0;
-        maximum: root.maximum;
-        value <=> root.value;
-        changed => {
-            root.moved();
-        }
-    }
-}
-
 component Hint inherits HorizontalLayout {
     in property <string> input;
     in property <string> effect;
@@ -169,6 +130,7 @@ export component MainWindow inherits Window {
     out property <length> area-height: area.height;
     out property <int> pixel-width: round(area.width / 1phx);
     out property <int> pixel-height: round(area.height / 1phx);
+    out property <int> thumbnail-pixels: round(SymmetryState.thumbnail-side / 1phx);
     out property <int> canvas-pixel-width: round(keys.width / 1phx);
     out property <int> canvas-pixel-height: round(keys.height / 1phx);
 
@@ -189,6 +151,7 @@ export component MainWindow inherits Window {
     in-out property <string> picture-note;
     in-out property <bool> dialog-open;
     in property <[color]> swatches;
+    in property <color> slot-colour;
     in-out property <string> colour-text;
     in property <bool> source-shown;
     in property <image> source-picture;
@@ -202,11 +165,7 @@ export component MainWindow inherits Window {
     in-out property <string> placement-angle;
     in-out property <string> placement-scale;
     in property <bool> entry-refused;
-    private property <bool> more-colours;
-    private property <float> hue;
-    private property <float> saturation;
-    private property <float> brightness;
-    private property <color> mixed: hsv(root.hue, root.saturation, root.brightness);
+    private property <bool> actions-shown: root.height >= 720px;
     private property <bool> space-held;
     private property <bool> over-tile;
 
@@ -235,21 +194,26 @@ export component MainWindow inherits Window {
 
     function show-export() {
         root.panels-shown = true;
+        LookState.open = false;
         ExportState.open = true;
         keys.focus();
+    }
+
+    function show-look() {
+        root.close-export();
+        root.panels-shown = true;
+        LookState.open = true;
+        keys.focus();
+    }
+
+    function close-export() {
+        ExportState.open = false;
+        ExportState.forget-result();
     }
 
     public function mark-signature(start: int, end: int) {
         field.focus();
         field.set-selection-offsets(start, end);
-    }
-
-    public function show-colour(colour: color) {
-        if root.mixed != colour {
-            root.hue = colour.to-hsv().hue;
-            root.saturation = colour.to-hsv().saturation;
-            root.brightness = colour.to-hsv().value;
-        }
     }
 
     title: "Escher";
@@ -265,6 +229,9 @@ export component MainWindow inherits Window {
     changed pixel-height => {
         root.area-changed();
     }
+    changed thumbnail-pixels => {
+        root.area-changed();
+    }
     changed canvas-pixel-width => {
         root.area-changed();
     }
@@ -277,8 +244,8 @@ export component MainWindow inherits Window {
         focus-on-tab-navigation: false;
         key-pressed(event) => {
             if event.modifiers.control && event.text.to-lowercase() == "o" {
-                ExportState.open = false;
-                ExportState.forget-result();
+                root.close-export();
+                LookState.open = false;
                 root.open-picture();
                 return accept;
             }
@@ -324,6 +291,14 @@ export component MainWindow inherits Window {
                 if !root.panels-shown || !ExportState.open: ExportBrief { }
 
                 Button {
+                    text: "Look";
+                    enabled: !root.panels-shown || !LookState.open;
+                    clicked => {
+                        root.show-look();
+                    }
+                }
+
+                Button {
                     text: "Export";
                     enabled: !root.panels-shown || !ExportState.open;
                     clicked => {
@@ -344,7 +319,9 @@ export component MainWindow inherits Window {
                     visible: root.panels-shown;
                     clip: true;
                     VerticalLayout {
+                        x: 0;
                         width: 260px;
+                        height: parent.height;
                         padding: 16px;
                         spacing: 8px;
                         Heading {
@@ -368,73 +345,76 @@ export component MainWindow inherits Window {
                             text: "Type a signature in orbifold notation and press Enter.";
                         }
 
-                        Hint {
-                            input: "Plane";
-                            effect: "*632, 442, 22x, o";
-                        }
-
-                        Hint {
-                            input: "Sphere";
-                            effect: "*532, 432, 3*2";
-                        }
-
-                        Hint {
-                            input: "Hyperbolic";
-                            effect: "*642, 732, *3333";
-                        }
-
-                        Rectangle {
+                        SymmetryChoice {
                             vertical-stretch: 1;
                         }
 
-                        Text {
-                            text: "View";
-                            font-weight: 600;
+                        HorizontalLayout {
+                            Heading {
+                                horizontal-stretch: 1;
+                                text: "Mouse and keys";
+                            }
+
+                            Link {
+                                text: root.actions-shown ? "Hide" : "Show";
+                                accessible-label: self.text + " mouse and keys";
+                                clicked => {
+                                    root.actions-shown = !root.actions-shown;
+                                }
+                            }
                         }
 
-                        Hint {
-                            input: "Drag";
-                            effect: "Move";
-                        }
+                        if root.actions-shown: VerticalLayout {
+                            spacing: 8px;
+                            Text {
+                                text: "View";
+                                font-weight: 600;
+                            }
 
-                        Hint {
-                            input: "Right drag";
-                            effect: "Turn";
-                        }
+                            Hint {
+                                input: "Drag";
+                                effect: "Move";
+                            }
 
-                        Hint {
-                            input: "Wheel";
-                            effect: "Zoom";
-                        }
+                            Hint {
+                                input: "Right drag";
+                                effect: "Turn";
+                            }
 
-                        Hint {
-                            input: "Tab";
-                            effect: "Hide or show panels";
-                        }
+                            Hint {
+                                input: "Wheel";
+                                effect: "Zoom";
+                            }
 
-                        Text {
-                            text: "Picture of the outlined tile";
-                            font-weight: 600;
-                        }
+                            Hint {
+                                input: "Tab";
+                                effect: "Hide or show panels";
+                            }
 
-                        Hint {
-                            input: "Drag";
-                            effect: "Move, with Shift along one axis";
-                        }
+                            Text {
+                                text: "Picture of the outlined tile";
+                                font-weight: 600;
+                            }
 
-                        Hint {
-                            input: "Space drag";
-                            effect: "Move the view instead";
-                        }
+                            Hint {
+                                input: "Drag";
+                                effect: "Move, with Shift along one axis";
+                            }
 
-                        Hint {
-                            input: "Ctrl wheel";
-                            effect: "Resize";
-                        }
+                            Hint {
+                                input: "Space drag";
+                                effect: "Move the view instead";
+                            }
 
-                        Hint {
-                            input: "Shift wheel";
-                            effect: "Turn";
+                            Hint {
+                                input: "Ctrl wheel";
+                                effect: "Resize";
+                            }
+
+                            Hint {
+                                input: "Shift wheel";
+                                effect: "Turn";
+                            }
                         }
                     }
                 }
@@ -500,7 +480,7 @@ export component MainWindow inherits Window {
                         height: ExportState.ratio > 0 ? min(parent.height, max(1phx, round(parent.width / ExportState.ratio / 1phx) * 1phx)) : parent.height;
                         x: round((parent.width - self.width) / 2phx) * 1phx;
                         y: round((parent.height - self.height) / 2phx) * 1phx;
-                        background: white;
+                        background: LookState.background;
                         clip: true;
                         Image {
                             width: 100%;
@@ -565,8 +545,12 @@ export component MainWindow inherits Window {
                         dialog-open: root.dialog-open;
                     }
 
+                    if LookState.open: LookPanel {
+                        width: 280px;
+                    }
+
                     ScrollView {
-                        visible: !ExportState.open;
+                        visible: !ExportState.open && !LookState.open;
                         width: 280px;
                         content-width: 280px;
                         content-height: tools.preferred-height;
@@ -658,7 +642,7 @@ export component MainWindow inherits Window {
                                     width: root.source-panel-width;
                                     height: root.source-panel-height;
                                     clip: true;
-                                    background: root.mixed;
+                                    background: root.slot-colour;
                                     Image {
                                         width: root.source-width;
                                         height: root.source-height;
@@ -747,72 +731,18 @@ export component MainWindow inherits Window {
                                 }
                             }
 
-                            if root.slot-active: VerticalLayout {
+                            if root.slot-active: ColourEditor {
                                 padding-top: 8px;
-                                spacing: 8px;
-                                HorizontalLayout {
-                                    Heading {
-                                        horizontal-stretch: 1;
-                                        text: "Colour of tile " + root.selected-letter;
-                                    }
-
-                                    Link {
-                                        text: root.more-colours ? "Fewer" : "More";
-                                        clicked => {
-                                            root.more-colours = !root.more-colours;
-                                        }
-                                    }
+                                title: "Colour of tile " + root.selected-letter;
+                                kind: "Colour";
+                                swatches: root.swatches;
+                                colour: root.slot-colour;
+                                text <=> root.colour-text;
+                                chosen(colour) => {
+                                    root.colour-chosen(colour);
                                 }
-
-                                for line in 2: HorizontalLayout {
-                                    spacing: 6px;
-                                    for column in 6: Swatch {
-                                        property <color> colour: root.swatches[6 * line + column];
-                                        name: "Colour " + (6 * line + column + 1);
-                                        background: self.colour;
-                                        chosen: self.colour == root.mixed;
-                                        clicked => {
-                                            root.colour-chosen(self.colour);
-                                        }
-                                    }
-                                }
-
-                                if root.more-colours: VerticalLayout {
-                                    spacing: 8px;
-                                    Channel {
-                                        name: "Hue";
-                                        maximum: 359;
-                                        value <=> root.hue;
-                                        moved => {
-                                            root.colour-chosen(root.mixed);
-                                        }
-                                    }
-
-                                    Channel {
-                                        name: "Saturation";
-                                        maximum: 1;
-                                        value <=> root.saturation;
-                                        moved => {
-                                            root.colour-chosen(root.mixed);
-                                        }
-                                    }
-
-                                    Channel {
-                                        name: "Brightness";
-                                        maximum: 1;
-                                        value <=> root.brightness;
-                                        moved => {
-                                            root.colour-chosen(root.mixed);
-                                        }
-                                    }
-
-                                    LineEdit {
-                                        accessible-label: "Colour as #rrggbb";
-                                        text <=> root.colour-text;
-                                        accepted(text) => {
-                                            root.colour-entered(text);
-                                        }
-                                    }
+                                entered(text) => {
+                                    root.colour-entered(text);
                                 }
                             }
                         }

@@ -109,7 +109,7 @@ fn buttons_drag_or_turn_the_tiling_and_home_brings_it_back() {
         assert!(window.get_away_from_home(), "{button:?}");
         fixture.wait_for_another(&home);
         fixture.send(WindowEvent::PointerReleased { position, button });
-        fixture.element("Home").invoke_accessible_default_action();
+        fixture.activate("Home");
         assert!(!window.get_away_from_home());
         fixture.wait_for_the_same(&home);
     }
@@ -185,9 +185,7 @@ fn wheel_and_keys_move_the_view_without_waiting_for_a_picture() {
         fixture.press(Key::RightArrow);
     }
     assert_eq!(window.get_message(), "The view cannot move further.");
-    fixture
-        .element("Home view")
-        .invoke_accessible_default_action();
+    fixture.activate("Home view");
     assert_eq!(window.get_message(), "");
     assert!(!window.get_away_from_home());
     fixture.press(Key::Tab);
@@ -199,8 +197,9 @@ fn model_control_changes_the_picture() {
     let fixture = Fixture::open();
     let window = fixture.window();
     fixture.click(fixture.middle_of("Signature"));
-    fixture.press(Key::Backtab);
-    fixture.press(Key::Backtab);
+    for _ in 0..3 {
+        fixture.press(Key::Backtab);
+    }
     for (label, bounded) in [("Half-plane", false), ("Band", false), ("Klein disk", true)] {
         let before = window.get_canvas();
         fixture.press(Key::DownArrow);

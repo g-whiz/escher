@@ -32,6 +32,8 @@ mod app;
 mod error;
 mod export;
 mod files;
+mod gallery;
+mod look;
 mod mailbox;
 mod news;
 mod outline;
@@ -46,6 +48,7 @@ mod slots;
 mod source;
 mod symmetry;
 mod threads;
+mod thumbnail;
 mod tiles;
 #[expect(
     clippy::let_underscore_must_use,

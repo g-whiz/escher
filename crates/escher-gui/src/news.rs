@@ -8,16 +8,19 @@ use crate::files::{Chosen, Opened};
 use crate::mailbox::Mailbox;
 use crate::outline::Trace;
 use crate::painter::Frame;
+use crate::session::Failure;
 use crate::symmetry::Symmetry;
+use crate::thumbnail::Thumbnail;
 use crate::tiles::Arrangement;
 
 #[derive(Debug, Default)]
 pub(crate) struct News {
     pub(crate) built: Option<(u64, Result<Symmetry, String>)>,
-    pub(crate) frame: Option<Result<Frame, String>>,
+    pub(crate) frame: Option<Result<Frame, Failure>>,
     pub(crate) trace: Option<Trace>,
     pub(crate) pictures: Vec<Opened>,
     pub(crate) arrangement: Option<(RegularTiling, Arrangement)>,
+    pub(crate) thumbnails: Vec<Thumbnail>,
     pub(crate) chosen: Option<Chosen>,
     pub(crate) progress: Option<u32>,
     pub(crate) exported: Option<Exported>,

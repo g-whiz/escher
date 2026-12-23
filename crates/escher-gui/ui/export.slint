@@ -217,7 +217,7 @@ export component ExportPanel inherits ScrollView {
             text: ExportState.message;
         }
 
-        if ExportState.stage != ExportStage.failed && ExportState.status != "": Note {
+        if ExportState.stage != ExportStage.failed && ExportState.status != "" && !(ExportState.waiting && ExportState.stage == ExportStage.saved): Note {
             quiet: false;
             text: ExportState.status;
         }

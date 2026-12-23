@@ -153,7 +153,7 @@ fn pointer_and_wheel_change_the_picture_of_the_outlined_tile_and_not_the_view() 
     let turn = window.get_placement_angle();
     assert!(["5", "-5"].contains(&turn.as_str()), "{turn}");
     assert!(!window.get_away_from_home());
-    fixture.element("Reset").invoke_accessible_default_action();
+    fixture.activate("Reset");
     assert_eq!(window.get_placement_right(), "0");
     assert_eq!(window.get_placement_scale(), "100");
     drag(true);
@@ -182,7 +182,7 @@ fn panel_places_the_picture_and_colours_the_tile() {
     let picture = fixture.middle_of("Picture");
     let to = LogicalPosition::new(picture.x + 20.0, picture.y + 10.0);
     let button = PointerEventButton::Left;
-    fixture.element("Reset").invoke_accessible_default_action();
+    fixture.activate("Reset");
     fixture.send(WindowEvent::PointerPressed {
         position: picture,
         button,
@@ -193,7 +193,7 @@ fn panel_places_the_picture_and_colours_the_tile() {
         button,
     });
     assert!(window.get_placement_right().starts_with('-'));
-    fixture.element("Remove").invoke_accessible_default_action();
+    fixture.activate("Remove");
     fixture.wait("the plain tiling", |window| shows(window, FIRST));
     fixture.click(fixture.middle_of("Colour 11"));
     let eleventh = [0x51, 0x9a, 0x47];
@@ -205,7 +205,7 @@ fn panel_places_the_picture_and_colours_the_tile() {
 fn typed_colour_paints_the_chosen_tile_and_other_text_changes_nothing() {
     let fixture = Fixture::open();
     fixture.resize(1000.0, 820.0);
-    fixture.element("More").invoke_accessible_default_action();
+    fixture.activate("More");
     let field = "Colour as #rrggbb";
     let typed = [0x10, 0x20, 0x30];
     fixture.type_into(field, " #102030 ");
@@ -226,7 +226,7 @@ fn hint_names_the_next_step() {
     fixture.click(fixture.middle_of("Tile B"));
     assert_eq!(hint(), "");
     fixture.click(fixture.middle_of("Tile A"));
-    fixture.element("Remove").invoke_accessible_default_action();
+    fixture.activate("Remove");
     assert_eq!(hint(), "Click a tile to choose it, then open a picture.");
     fixture.enter("*222");
     fixture.wait("the note", |window| {

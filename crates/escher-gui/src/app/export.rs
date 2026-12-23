@@ -1,12 +1,11 @@
 use core::cell::{Cell, RefCell};
-use std::path::Path;
 use std::rc::Rc;
 
 use slint::{ComponentHandle as _, ModelRc, SharedString, VecModel};
 
 use super::Controller;
 use crate::error::Result;
-use crate::export::{Export, Exported, Exporter};
+use crate::export::{Export, Exported, Exporter, PathKind};
 use crate::files::{Question, readable, shown_name, typed_path};
 use crate::news::NewsSender;
 use crate::page::{Page, SAMPLES, SHAPES, Shape, Size, pixels};
@@ -100,10 +99,7 @@ fn entry<T: Copy>(list: &[(T, &str)], index: i32) -> Option<T> {
 }
 
 fn index<T: PartialEq>(list: &[(T, &str)], value: &T) -> i32 {
-    let index = list.iter().position(|(listed, _)| listed == value);
-    index
-        .and_then(|index| i32::try_from(index).ok())
-        .unwrap_or(-1)
+    super::index(list.iter().position(|(listed, _)| listed == value))
 }
 
 fn page_with_texts(page: Page, state: &ExportState<'_>) -> core::result::Result<Page, String> {
@@ -238,7 +234,7 @@ impl ExportPanel {
         if let Some(progress) = progress.and_then(|percent| i32::try_from(percent).ok()) {
             state.set_progress(progress.max(state.get_progress()));
         }
-        let Some(Exported { path, result }) = exported else {
+        let Some(Exported { path, kind, result }) = exported else {
             return;
         };
         let name = shown_name(&path);
@@ -257,7 +253,13 @@ impl ExportPanel {
                 format!("Export cancelled. {name} was not written."),
             ),
             Err(Stop::Exists(file)) => {
-                let message = question(&name, &path, &file);
+                let message = match kind {
+                    PathKind::Link => {
+                        let file = readable(file.as_os_str());
+                        format!("{name} is a link to {file}. Replace that file?")
+                    }
+                    PathKind::File => format!("{name} exists already. Replace it?"),
+                };
                 self.question.replace(Some(Destination {
                     path,
                     agreed: Some(file),
@@ -270,14 +272,5 @@ impl ExportPanel {
             ),
         };
         finish(window, outcome, message.into());
-    }
-}
-
-fn question(name: &str, asked: &Path, file: &Path) -> String {
-    if asked.is_symlink() {
-        let file = readable(file.as_os_str());
-        format!("{name} is a link to {file}. Replace that file?")
-    } else {
-        format!("{name} exists already. Replace it?")
     }
 }

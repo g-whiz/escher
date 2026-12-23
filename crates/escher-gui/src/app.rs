@@ -1,4 +1,6 @@
 mod export;
+mod look;
+mod symmetry;
 
 use core::cell::RefCell;
 use core::fmt;
@@ -6,7 +8,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::rc::Rc;
 
-use escher_render::{Colour, HyperbolicModel, PicturePlacement, View};
+use escher_render::{HyperbolicModel, PicturePlacement, View};
 use escher_scene::parse_colour;
 use escher_signature::{Geometry, Signature};
 use glam::DVec2;
@@ -16,14 +18,16 @@ use crate::error::{Error, Result};
 use crate::files::{Chosen, Files, Loaded, Opened, Question, typed_path};
 use crate::news::{News, NewsSender};
 use crate::painter::Painter;
-use crate::panel::{Panel, source_size};
+use crate::panel::{Panel, picked_colour, source_size};
 use crate::search::Searcher;
-use crate::session::{Area, DragPath, Message, Session};
+use crate::session::{Area, DragPath, Message, NextTiles, Session};
 use crate::slots::Picture;
 use crate::symmetry::{Symmetry, counted, explained, reason, sentence};
 use crate::tiles::{Arrangement, Tiles};
 use crate::ui::{MainWindow, Wheel};
 use export::ExportPanel;
+use look::LookPanel;
+use symmetry::SymmetryPanel;
 
 const FIRST_SIGNATURE: &str = "*642";
 const NOTHING_CHOSEN: &str = "No picture was chosen. If no dialog appeared, type the path of the picture above and press Enter.";
@@ -132,6 +136,8 @@ fn assemble() -> Result<(MainWindow, Rc<Controller>)> {
         painter,
         files,
         export_panel,
+        look_panel: LookPanel::default(),
+        symmetry_panel: SymmetryPanel::new(&window),
         searcher,
         sender,
         panel: Panel::new(&window),
@@ -189,9 +195,17 @@ struct Controller {
     painter: Painter,
     files: Files,
     export_panel: ExportPanel,
+    look_panel: LookPanel,
+    symmetry_panel: SymmetryPanel,
     searcher: Searcher,
     sender: NewsSender,
     panel: Panel,
+}
+
+fn index(place: Option<usize>) -> i32 {
+    place
+        .and_then(|place| i32::try_from(place).ok())
+        .unwrap_or(-1)
 }
 
 fn announce(window: &Weak<MainWindow>) {
@@ -246,6 +260,8 @@ fn connect(window: &MainWindow, controller: &Rc<Controller>) {
     window.on_over_picture(move |x, y| handler.session.borrow().is_over_picture(point(x, y)));
     connect_panel(window, controller);
     export::connect(window, controller);
+    look::connect(window, controller);
+    symmetry::connect(window, controller);
 }
 
 fn connect_panel(window: &MainWindow, controller: &Rc<Controller>) {
@@ -269,13 +285,7 @@ fn connect_panel(window: &MainWindow, controller: &Rc<Controller>) {
     window.on_remove_picture(move || handler.change(Session::remove_picture));
     let handler = Rc::clone(controller);
     window.on_colour_chosen(move |colour| {
-        handler.change(|session| {
-            session.paint(Colour::from_srgb8(
-                colour.red(),
-                colour.green(),
-                colour.blue(),
-            ));
-        });
+        handler.change(|session| session.paint(picked_colour(colour)));
     });
     let handler = Rc::clone(controller);
     window.on_colour_entered(move |text| {
@@ -330,6 +340,8 @@ impl Controller {
             describe(&session, &window);
             self.panel.show(&session, &window);
             self.export_panel.show(&session, &window);
+            self.look_panel.show(&session, &window);
+            self.symmetry_panel.show(&session, &window);
         }
     }
 
@@ -383,6 +395,7 @@ impl Controller {
             window.get_canvas_pixel_height(),
         ];
         let [width, height] = canvas.map(|side| u32::try_from(side).unwrap_or(0));
+        self.measure_thumbnails(&window);
         self.change(|session| {
             session.measure_canvas(width, height);
             session.resize(area);
@@ -393,7 +406,7 @@ impl Controller {
         let Some(window) = self.window.upgrade() else {
             return;
         };
-        let number = self.session.borrow_mut().next_number();
+        let number = self.session.borrow_mut().next_number(NextTiles::Same);
         match text.trim().parse::<Signature>() {
             Ok(signature) => {
                 self.painter
@@ -413,6 +426,7 @@ impl Controller {
             trace,
             pictures,
             arrangement,
+            thumbnails,
             chosen,
             progress,
             exported,
@@ -431,7 +445,7 @@ impl Controller {
                     }
                 });
             }
-            Some(Err(problem)) => self.change(|session| session.report(problem)),
+            Some(Err(failure)) => self.change(|session| session.report(failure)),
             None => {}
         }
         if let Some(trace) = trace {
@@ -455,6 +469,9 @@ impl Controller {
                 },
             );
             self.change(|session| session.receive_picture(slot, number, picture));
+        }
+        for thumbnail in thumbnails {
+            self.symmetry_panel.receive(thumbnail);
         }
         if let Some(chosen) = chosen {
             window.set_dialog_open(false);
@@ -553,16 +570,18 @@ mod tests {
 
     use super::assemble;
     use crate::save::Destination;
+    use crate::session::NextTiles;
     use crate::slots::Picture;
     use crate::symmetry::Symmetry;
+    use crate::threads::PATIENCE;
     use crate::tiles::Arrangement;
-    use crate::ui::{ExportStage, ExportState};
+    use crate::ui::{ExportStage, ExportState, SymmetryState};
 
     #[test]
     fn result_of_an_older_signature_changes_nothing() {
         init_no_event_loop();
         let (window, controller) = assemble().expect("the window opens");
-        let number = controller.session.borrow_mut().next_number();
+        let number = controller.session.borrow_mut().next_number(NextTiles::Same);
         controller.enter("*6x2");
         let refused = window.get_signature_error();
         assert!(!refused.is_empty());
@@ -570,10 +589,38 @@ mod tests {
         controller.receive(&window, number, built());
         assert_eq!(window.get_signature_error(), refused);
         assert!(controller.session.borrow().symmetry().is_none());
-        let number = controller.session.borrow_mut().next_number();
+        let number = controller.session.borrow_mut().next_number(NextTiles::Same);
         controller.receive(&window, number, built());
         assert_eq!(window.get_signature_error(), "");
         assert_eq!(window.get_summary(), "*442, plane, 2 colours");
+    }
+
+    #[test]
+    fn click_on_the_shown_symmetry_drops_the_one_that_is_being_built() {
+        init_no_event_loop();
+        let (window, controller) = assemble().expect("the window opens");
+        let built = |text: &str| Symmetry::build(text.parse().expect("the signature is valid"));
+        let number = controller.session.borrow_mut().next_number(NextTiles::Same);
+        controller.receive(&window, number, built("*442"));
+        let pending = controller.session.borrow_mut().next_number(NextTiles::Same);
+        let state = window.global::<SymmetryState<'_>>();
+        let plane = state.get_groups().row_data(0).expect("the plane has a tab");
+        let mut items = plane.signatures.iter();
+        let shown = items.find(|item| item.name == "*442");
+        state.invoke_choose(shown.expect("the symmetry has a thumbnail").index);
+        controller.receive(&window, pending, built("*632"));
+        assert_eq!(window.get_summary(), "*442, plane, 2 colours");
+    }
+
+    #[test]
+    fn thumbnails_are_drawn_again_only_for_another_size() {
+        init_no_event_loop();
+        let (window, controller) = assemble().expect("the window opens");
+        let pixels = window.get_thumbnail_pixels();
+        let panel = &controller.symmetry_panel;
+        assert_eq!(panel.new_side(pixels), None);
+        assert_eq!(panel.new_side(75), Some(75));
+        assert_eq!(panel.new_side(75), None);
     }
 
     #[test]
@@ -592,7 +639,7 @@ mod tests {
         let start = Instant::now();
         let wait = |done: &dyn Fn() -> bool| {
             while !done() {
-                assert!(start.elapsed() < Duration::from_secs(60), "no answer");
+                assert!(start.elapsed() < PATIENCE, "no answer");
                 std::thread::sleep(Duration::from_millis(1));
                 window.invoke_news_arrived();
             }
@@ -628,7 +675,7 @@ mod tests {
     fn missing_arrangement_is_explained_until_the_basic_tiles_return() {
         init_no_event_loop();
         let (window, controller) = assemble().expect("the window opens");
-        let number = controller.session.borrow_mut().next_number();
+        let number = controller.session.borrow_mut().next_number(NextTiles::Same);
         let built = Symmetry::build("*732".parse().expect("the signature is valid"));
         controller.receive(&window, number, built);
         let file = encode_png(1, 1, &[90; 3]).expect("the picture is encoded");
@@ -677,13 +724,13 @@ mod tests {
         let start = Instant::now();
         let wait = |done: &dyn Fn() -> bool| {
             while !done() {
-                assert!(start.elapsed() < Duration::from_secs(60), "no answer");
+                assert!(start.elapsed() < PATIENCE, "no answer");
                 std::thread::sleep(Duration::from_millis(1));
                 window.invoke_news_arrived();
             }
         };
         wait(&|| controller.session.borrow().symmetry().is_some());
-        let number = controller.session.borrow_mut().next_number();
+        let number = controller.session.borrow_mut().next_number(NextTiles::Same);
         let built = Symmetry::build("*442".parse().expect("the signature is valid"));
         controller.receive(&window, number, built);
         let file = format!("escher-waiting-{}.png", std::process::id());
@@ -724,6 +771,20 @@ mod tests {
         assert_eq!(state.get_stage(), ExportStage::Asking);
         assert_eq!(enabled("Replace"), Some(true));
         assert!(find(note).is_none());
+
+        state.invoke_replace();
+        wait(&|| !state.get_busy());
+        assert_eq!(state.get_stage(), ExportStage::Saved);
+        let saved = state.get_status();
+        assert!(find(&saved).is_some());
+        window.invoke_choose_tiles(0);
+        let other = Symmetry::build("*732".parse().expect("the signature is valid"));
+        controller.change(|session| session.apply(other.expect("the signature is supported")));
+        window.invoke_choose_tiles(1);
+        assert!(state.get_waiting());
+        assert!(find(&saved).is_none());
+        wait(&|| !state.get_waiting());
+        assert!(find(&saved).is_some());
         std::fs::remove_file(&file).expect("the file is removed");
     }
 
@@ -735,7 +796,7 @@ mod tests {
         window.invoke_area_changed();
         let start = Instant::now();
         while window.get_canvas().size().width == 0 {
-            assert!(start.elapsed() < Duration::from_secs(30), "no picture");
+            assert!(start.elapsed() < PATIENCE, "no picture");
             std::thread::sleep(Duration::from_millis(1));
             window.invoke_news_arrived();
         }

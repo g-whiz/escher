@@ -4,6 +4,8 @@ use escher_gui::App;
 use i_slint_backend_testing::init_integration_test_with_system_time;
 use slint::{ComponentHandle as _, Timer, TimerMode};
 
+use crate::common::PATIENCE;
+
 #[test]
 fn event_loop_receives_the_first_tiling() {
     init_integration_test_with_system_time();
@@ -15,7 +17,7 @@ fn event_loop_receives_the_first_tiling() {
         let shown = window
             .upgrade()
             .is_some_and(|window| window.get_canvas().size().width > 0);
-        if shown || start.elapsed() > Duration::from_secs(30) {
+        if shown || start.elapsed() > PATIENCE {
             slint::quit_event_loop().expect("the event loop runs");
         }
     });

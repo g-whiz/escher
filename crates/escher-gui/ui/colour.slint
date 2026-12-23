@@ -1,0 +1,116 @@
+import { LineEdit, Palette } from "std-widgets.slint";
+import { Channel, Heading, Link } from "parts.slint";
+
+component Swatch inherits Rectangle {
+    in property <bool> chosen;
+    in property <string> name;
+    callback clicked;
+    height: 26px;
+    border-radius: 4px;
+    border-width: self.chosen ? 3px : 1px;
+    border-color: self.chosen ? Palette.accent-background : Palette.border;
+    accessible-role: button;
+    accessible-label: self.name;
+    accessible-action-default => {
+        root.clicked();
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+export component ColourEditor inherits VerticalLayout {
+    in property <string> title;
+    in property <string> kind;
+    in property <[color]> swatches;
+    in property <color> colour;
+    in-out property <string> text;
+    callback chosen(colour: color);
+    callback entered(text: string);
+    private property <bool> more;
+    private property <float> hue;
+    private property <float> saturation;
+    private property <float> brightness;
+    private property <color> mixed: hsv(root.hue, root.saturation, root.brightness);
+    function take-colour() {
+        if root.mixed != root.colour {
+            root.hue = root.colour.to-hsv().hue;
+            root.saturation = root.colour.to-hsv().saturation;
+            root.brightness = root.colour.to-hsv().value;
+        }
+    }
+    init => {
+        root.take-colour();
+    }
+    changed colour => {
+        root.take-colour();
+    }
+    spacing: 8px;
+    HorizontalLayout {
+        Heading {
+            horizontal-stretch: 1;
+            text: root.title;
+        }
+
+        Link {
+            text: root.more ? "Fewer" : "More";
+            clicked => {
+                root.more = !root.more;
+            }
+        }
+    }
+
+    for line in 2: HorizontalLayout {
+        spacing: 6px;
+        for column in 6: Swatch {
+            property <color> offered: root.swatches[6 * line + column];
+            name: root.kind + " " + (6 * line + column + 1);
+            background: self.offered;
+            chosen: self.offered == root.colour;
+            clicked => {
+                root.chosen(self.offered);
+            }
+        }
+    }
+
+    if root.more: VerticalLayout {
+        spacing: 8px;
+        Channel {
+            name: "Hue";
+            maximum: 359;
+            value <=> root.hue;
+            moved => {
+                root.chosen(root.mixed);
+            }
+        }
+
+        Channel {
+            name: "Saturation";
+            maximum: 1;
+            value <=> root.saturation;
+            moved => {
+                root.chosen(root.mixed);
+            }
+        }
+
+        Channel {
+            name: "Brightness";
+            maximum: 1;
+            value <=> root.brightness;
+            moved => {
+                root.chosen(root.mixed);
+            }
+        }
+
+        LineEdit {
+            accessible-label: root.kind + " as #rrggbb";
+            text <=> root.text;
+            accepted(text) => {
+                root.entered(text);
+            }
+        }
+    }
+}

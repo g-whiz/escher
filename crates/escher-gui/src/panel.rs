@@ -72,9 +72,8 @@ impl Panel {
         let mut last = self.last.borrow_mut();
         if last.colour != Some(slot.colour) {
             last.colour = Some(slot.colour);
-            let [red, green, blue] = slot.colour.to_srgb8();
-            window.set_colour_text(format!("#{red:02x}{green:02x}{blue:02x}").into());
-            window.invoke_show_colour(shown_colour(slot.colour));
+            window.set_colour_text(colour_text(slot.colour));
+            window.set_slot_colour(shown_colour(slot.colour));
         }
         if last.placement != Some(slot.placement) {
             last.placement = Some(slot.placement);
@@ -203,7 +202,16 @@ fn hint(session: &Session) -> &'static str {
     }
 }
 
-fn shown_colour(colour: Colour) -> slint::Color {
+pub(crate) fn colour_text(colour: Colour) -> SharedString {
+    let [red, green, blue] = colour.to_srgb8();
+    format!("#{red:02x}{green:02x}{blue:02x}").into()
+}
+
+pub(crate) fn picked_colour(colour: slint::Color) -> Colour {
+    Colour::from_srgb8(colour.red(), colour.green(), colour.blue())
+}
+
+pub(crate) fn shown_colour(colour: Colour) -> slint::Color {
     let [red, green, blue] = colour.to_srgb8();
     slint::Color::from_rgb_u8(red, green, blue)
 }

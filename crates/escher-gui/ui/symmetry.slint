@@ -1,0 +1,181 @@
+import { Palette, ScrollView } from "std-widgets.slint";
+import { Note } from "parts.slint";
+
+export struct ThumbnailItem {
+    index: int,
+    name: string,
+    signature: string,
+    picture: image,
+    refuses-pictures: bool,
+}
+
+export struct ThumbnailGroup {
+    name: string,
+    tilings: [ThumbnailItem],
+    signatures: [ThumbnailItem],
+    has-refusal: bool,
+}
+
+export global SymmetryState {
+    out property <length> thumbnail-side: 50px;
+    in property <[ThumbnailGroup]> groups;
+    in-out property <int> group;
+    in property <int> chosen: -1;
+    callback choose(index: int);
+}
+
+component RefusalMark inherits Path {
+    width: 15px;
+    height: 15px;
+    viewbox-width: 15;
+    viewbox-height: 15;
+    commands: "M2 3H13V12H2ZM2 13L13 2";
+    fill: white;
+    stroke: #b3261e;
+    stroke-width: 1.5px;
+}
+
+component Thumbnail inherits Rectangle {
+    in property <ThumbnailItem> content;
+    in property <bool> chosen;
+    width: 54px;
+    height: 70px;
+    border-radius: 4px;
+    background: self.chosen ? Palette.accent-background : area.has-hover ? Palette.alternate-background : transparent;
+    accessible-role: button;
+    accessible-label: root.content.signature == root.content.name ? root.content.name : root.content.name + " of " + root.content.signature;
+    accessible-description: root.content.refuses-pictures ? "Takes no pictures" : "";
+    accessible-checked: root.chosen;
+    accessible-action-default => {
+        SymmetryState.choose(root.content.index);
+    }
+    area := TouchArea {
+        clicked => {
+            SymmetryState.choose(root.content.index);
+        }
+    }
+
+    Image {
+        x: 2px;
+        y: 2px;
+        width: SymmetryState.thumbnail-side;
+        height: SymmetryState.thumbnail-side;
+        source: root.content.picture;
+    }
+
+    if root.content.refuses-pictures: RefusalMark {
+        x: 35px;
+        y: 35px;
+    }
+
+    Text {
+        y: 53px;
+        width: 100%;
+        horizontal-alignment: center;
+        text: root.content.name;
+        font-size: 11px;
+        color: root.chosen ? Palette.accent-foreground : Palette.foreground;
+        accessible-role: none;
+    }
+}
+
+component ThumbnailGrid inherits Rectangle {
+    in property <[ThumbnailItem]> items;
+    width: 228px;
+    height: ceil(root.items.length / 4) * 73px;
+    for item[index] in root.items: Thumbnail {
+        x: mod(index, 4) * 56px;
+        y: floor(index / 4) * 73px;
+        content: item;
+        chosen: item.index == SymmetryState.chosen;
+    }
+}
+
+component GroupTab inherits Rectangle {
+    in property <string> name;
+    in property <bool> shown;
+    callback clicked;
+    height: 28px;
+    background: area.has-hover ? Palette.alternate-background : transparent;
+    accessible-role: tab;
+    accessible-label: self.name;
+    accessible-item-selected: self.shown;
+    accessible-action-default => {
+        root.clicked();
+    }
+    area := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    HorizontalLayout {
+        alignment: center;
+        Text {
+            text: root.name;
+            vertical-alignment: center;
+            font-weight: root.shown ? 600 : 400;
+            accessible-role: none;
+        }
+    }
+
+    Rectangle {
+        y: parent.height - self.height;
+        height: root.shown ? 2px : 1px;
+        background: root.shown ? Palette.accent-background : Palette.border;
+    }
+}
+
+export component SymmetryChoice inherits VerticalLayout {
+    private property <ThumbnailGroup> group: SymmetryState.groups[SymmetryState.group];
+    min-height: 100px;
+    spacing: 8px;
+    HorizontalLayout {
+        for group[index] in SymmetryState.groups: GroupTab {
+            name: group.name;
+            shown: index == SymmetryState.group;
+            clicked => {
+                SymmetryState.group = index;
+            }
+        }
+    }
+
+    ScrollView {
+        vertical-stretch: 1;
+        content-width: 228px;
+        content-height: content.preferred-height;
+        content := VerticalLayout {
+            width: 228px;
+            height: self.preferred-height;
+            spacing: 4px;
+            alignment: start;
+            Note {
+                text: "Pictures on whole polygons";
+            }
+
+            ThumbnailGrid {
+                items: root.group.tilings;
+            }
+
+            Note {
+                text: "Pictures on basic tiles";
+            }
+
+            ThumbnailGrid {
+                items: root.group.signatures;
+            }
+
+            if root.group.has-refusal: HorizontalLayout {
+                spacing: 6px;
+                VerticalLayout {
+                    alignment: center;
+                    RefusalMark { }
+                }
+
+                Note {
+                    text: "Takes no pictures, only colours";
+                }
+            }
+        }
+    }
+}
