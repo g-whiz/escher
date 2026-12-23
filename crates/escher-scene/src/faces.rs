@@ -75,9 +75,14 @@ pub fn wythoff_fill(wythoff: Wythoff, colours: Vec<Colour>) -> Result<Fill> {
 /// a triangle of mirrors, the marks give no polygon, or the polygons can take
 /// no pictures.
 pub fn whole_face(domain: &FundamentalDomain, marks: [bool; 3]) -> Result<WholeFace> {
-    Wythoff::new(domain, marks)
-        .and_then(|wythoff| WholeFace::new(domain, wythoff))
-        .map_err(|source| Error::library(WHOLE_FACE, source))
+    build_whole_face(domain, marks).map_err(|source| Error::library(WHOLE_FACE, source))
+}
+
+pub(crate) fn build_whole_face(
+    domain: &FundamentalDomain,
+    marks: [bool; 3],
+) -> escher_render::Result<WholeFace> {
+    Wythoff::new(domain, marks).and_then(|wythoff| WholeFace::new(domain, wythoff))
 }
 
 /// One picture of an arrangement, which [`Pictures::list`] returns.
@@ -168,7 +173,7 @@ impl Pictures {
         }
     }
 
-    fn unchecked(face: &WholeFace, index: u32) -> Self {
+    pub(crate) fn unchecked(face: &WholeFace, index: u32) -> Self {
         let pictures = |face_type: &FaceType| TypePictures {
             corner: face_type.corner(),
             sides: face_type.sides(),
@@ -424,11 +429,24 @@ pub fn whole_face_fill(
     paints: Vec<Paint>,
     budget: SearchBudget,
 ) -> Result<Fill> {
-    check_paint_count(WHOLE_FACE_FILL, picture_count(&face, id)?, paints.len())?;
-    let arrangement = resolve_arrangement(&face, id, budget)?;
+    let pictures = picture_count(&face, id)?;
+    picture_fill(WHOLE_FACE_FILL, face, pictures, paints, |face| {
+        resolve_arrangement(face, id, budget)
+    })
+}
+
+pub(crate) fn picture_fill(
+    operation: &'static str,
+    face: WholeFace,
+    pictures: u32,
+    paints: Vec<Paint>,
+    arrangement: impl FnOnce(&WholeFace) -> Result<Colouring>,
+) -> Result<Fill> {
+    check_paint_count(operation, pictures, paints.len())?;
+    let arrangement = arrangement(&face)?;
     WholeFaceFill::new(face, arrangement, paints)
         .map(Fill::WholeFace)
-        .map_err(|source| Error::library(WHOLE_FACE_FILL, source))
+        .map_err(|source| Error::library(operation, source))
 }
 
 fn found_arrangement(
@@ -452,7 +470,7 @@ fn found_arrangement(
     })
 }
 
-fn is_regular(face: &WholeFace) -> bool {
+pub(crate) fn is_regular(face: &WholeFace) -> bool {
     face.face_types().len() == 1
 }
 

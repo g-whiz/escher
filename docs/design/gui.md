@@ -4,7 +4,7 @@
 | --- | --- |
 | Status | Living document |
 | Date | 2026-12-23 |
-| Applies to | The first iteration of the GUI application of Escher: the crate `escher-gui`, and the change to `escher-scene` that it needs |
+| Applies to | The first iteration of the GUI application of Escher, the crate `escher-gui` |
 
 ## 1. Scope
 
@@ -20,7 +20,7 @@ The core has these parts, and Section 12 lists the later steps:
 
 Painting in Escher, dragging tile edges, animation, and rendering on the graphics processing unit (GPU) belong to later phases of `docs/design/roadmap.md`.
 
-`docs/design/render.md` specifies the renderer, and `docs/design/scene.md` the defaults and the choice of colourings and arrangements that the GUI shares with the command-line tool. This document states only what the GUI adds. The change that builds a planned part removes its mark, and moves what belongs to another crate into the design document of that crate (Hard Rule 1 of `AGENTS.md`).
+`docs/design/render.md` specifies the renderer, and `docs/design/scene.md` the defaults and the choice of colourings and arrangements. This document states only what the GUI adds. The change that builds a planned part removes its mark, and moves what belongs to another crate into the design document of that crate (Hard Rule 1 of `AGENTS.md`).
 
 ## 2. Requirements Language
 
@@ -59,7 +59,7 @@ The terms view, home view, screen map, pan limit, picture placement, mask polygo
 | No reload of a picture when its file changes, automatic or by a button | Owner |
 | Pictures and their placement carry over to a new symmetry where they fit, and extra tiles start with plain colours | Owner |
 | Slint under `GPL-3.0-only`, with the licences and duplicate crates that it needs | Owner |
-| Everything else in this document | Proposal |
+| Everything else in this document, and the default arrangement of SCN-13 of `docs/design/scene.md` | Proposal |
 
 ## 4. Crates
 
@@ -67,7 +67,7 @@ The crate `escher-gui` holds the window, the application state, the threads, and
 
 When the window cannot open, a thread cannot start, or the event loop fails later, `run` writes the reason to standard error and returns a failure status, because no window is left to show it. `ErrorKind` names these causes `Window`, `Threads`, and `EventLoop`.
 
-Milestone G6 adds the default arrangement of Section 6.3 to `escher-scene`, although only the GUI uses it.
+`escher-scene` chooses the default arrangement, although only the GUI needs it, because that crate holds every default.
 
 ## 6. State
 
@@ -76,7 +76,7 @@ The application state is one document, which holds everything that a picture dep
 | Part | Contents | Default |
 | --- | --- | --- |
 | Symmetry | The signature and its shape parameters. The parameters have their defaults until G11 | `*642`, with the default parameters |
-| Tiles | The basic tiles with a colouring, or the polygons of a regular construction, `010` or `100`, with an arrangement (G6) | The basic tiles with the default colouring of SCN-5 of `docs/design/scene.md`. For polygons, the default arrangement of Section 6.3 |
+| Tiles | The basic tiles with a colouring, or the polygons of a regular construction, `010` or `100`, with an arrangement (G6) | The basic tiles with the default colouring of SCN-5 of `docs/design/scene.md`. For polygons, the default arrangement of its SCN-13 |
 | Slots (G5) | For each: a plain colour, an optional picture, and its placement | The default colours, no picture |
 | Look | The border width and colour, the background, and the light and shading of the ball. They are fixed at the defaults until G8 | Border 2 thousandths of the shorter side of the picture area, in black, with the other defaults of `escher render` |
 | View | `View` and the hyperbolic model | The home view, in the Poincare disk |
@@ -114,13 +114,9 @@ GUI-10. From G5, a change of symmetry or tiles MUST NOT discard a picture or its
 
 ### 6.3. Default Arrangement (G6)
 
-The polygons are available on `*pq2` with $p \ge q \ge 3$, as $\{p, q\}$ and, when $p > q$, its dual $\{q, p\}$, each only when its polygon has at most 32 sides. One picture on a polygon with $n$ sides needs the index $2n$, and the index limit of a regular construction is 64 (Section 6.1 of `docs/design/scene.md`). The default arrangement comes from these steps:
+The window offers the polygons of each tiling that `RegularTiling::all` lists, and draws them in the arrangement of `RegularTiling::default_arrangement` (Section 6.3 of `docs/design/scene.md`).
 
-1. Search the arrangements with 1 picture, then with 2, and so on to the index limit, and stop at the first number of pictures that has any. When none has any, or a search stops at its work limit first, there is no default arrangement, and Section 7.4 applies.
-2. Among these, prefer the ones in which every neighbour is turned and none is mirrored, by the flags of `WholeFace::edges`.
-3. Take the lowest id.
-
-The first step asks the artist for as few pictures as possible: one for $\{7, 3\}$ and $\{6, 4\}$, and three for $\{3, 7\}$. The second keeps lettering and figures from appearing mirrored where the tiling allows it. The third only makes the choice repeatable.
+The window keeps the `DefaultArrangement`, so a change of a colour, a picture, or a placement needs no new search. When there is no default arrangement, Section 7.4 applies.
 
 ## 7. Window
 
@@ -219,8 +215,8 @@ The panel applies the inverse of these movements to the picture placement. The n
 | A frame cannot be drawn | A message in the status line with the reason, until a frame succeeds |
 | The picture cannot be read, is not a PNG file, or is over a limit (G5) | A message with the file name and the reason |
 | The symmetry takes no pictures (G5) | A note in the slot list, and Open picture is disabled |
-| A search runs on the search thread (G6 or G10) | The canvas of Section 8.2, and "Finding the colouring" or "Finding the arrangement" in the status line. The controls stay active |
-| Such a search finds nothing or stops at its limit (G6 or G10) | The tiles in the plain colour of slot A, with the pictures greyed and the reason in the status line |
+| A search runs on the search thread (G6) | The canvas of Section 8.2, and "Finding the arrangement", or from G10 "Finding the colouring", in the status line. The controls stay active |
+| Such a search finds nothing or stops at its limit (G6). For the default arrangement, the error kinds are `NoArrangement` and `DefaultArrangementSearchStopped` | The tiles in the plain colour of slot A, with the pictures greyed. The status line says that no arrangement was found up to the largest number of pictures, or that the search stopped and one may exist |
 | An export fails (G7) | A message with the reason |
 
 The pan limit message appears when `dragged` returns `None` and `shows` is `true` for both positions, so a pointer that leaves the disk or the ball during a drag causes no message. The status line shows one message at a time: the pan limit first, then a failed frame, then a stopped search. A new symmetry clears all three.
@@ -235,7 +231,7 @@ The application has these threads:
 | --- | --- |
 | UI thread | The Slint event loop, and the only writer of the document |
 | Render thread | Builds domains, searches the default colouring, takes render requests, and renders the rows on its own rayon pool with one thread fewer than the machine has, and at least one |
-| Search thread (G6 or G10) | The searches for arrangements and for other colourings |
+| Search thread (G6) | The searches for arrangements and, from G10, for other colourings |
 | File thread (G5) | The file dialogs and picture decoding |
 | Export thread (G7) | One export at a time, on a second pool with half the threads of the machine, and at least one |
 
@@ -268,7 +264,7 @@ Every typed signature carries a number. The UI thread drops a domain whose numbe
 
 While the render thread builds a domain and searches its default colouring, the last tiling stays on the canvas.
 
-The rest of this section is planned with the search thread, which G6 or G10 adds when the arrangement searches need it. A search cannot be cancelled. The search thread therefore runs one at a time, and holds one waiting request, which a newer one replaces. Every request carries a number, as a signature does.
+The rest of this section is planned with the search thread (G6). The search for the default arrangement can take seconds, so the window needs a state for the wait. The thread works on a `RegularTiling`, which holds no reference to the domain. A search cannot be cancelled. The search thread therefore runs one at a time, and holds one waiting request, which a newer one replaces. Every request carries a number, as a signature does.
 
 Until such a search returns, the canvas shows the plain colour of slot A: on the basic tiles, or on the polygons through the Wythoff fill, which needs no search. The parity colouring appears at once where it needs none. The slot list fills in when the result is known. A result stays available for the session.
 
@@ -323,7 +319,6 @@ The development container lacks `libXcursor`, so the application runs there on W
 | Preview schedule, with scripted requests and pass times in place of the renderer | The order and the kind of the passes of Section 8.1 | A starved preview, and a missing full pass |
 | Single passes of the render thread, without a window | The size, the edges, and the borders of the image, and the view that the frame carries | A pass with the wrong samples or border, a full pass that new input does not stop, and a view beyond the pan limit |
 | Window tests with `i-slint-backend-testing` | The canvas and the texts of the window after simulated input | A control that is connected wrongly, and a frame that never reaches the event loop |
-| Default arrangement in `escher-scene` (G6) | The listing of `escher info` and the steps of Section 6.3 | A choice that needs more pictures or mirrors without need |
 | Export (G7) | The bytes of the renderer for the same document, and the untouched target file after a cancel | A different view, and a damaged file |
 
 The owner judges the look and the feel of dragging at the end of each milestone.
@@ -335,7 +330,7 @@ Each milestone merges on its own.
 | Milestone | Result | Needs |
 | --- | --- | --- |
 | G5 | Slots, plain colours, and pictures on the basic tiles, with `rfd` and the file thread, dragging, the source panel, and carrying over between symmetries | None |
-| G6 | Whole pictures on the polygons of a regular tiling, with the default arrangement added to `escher-scene` | G5 |
+| G6 | Whole pictures on the polygons of a regular tiling, with the search thread | G5 |
 | G7 | PNG export with its panel and its thread | G5 |
 | G8 | Thumbnails of the signatures and tilings, and the look panel. The core is complete | G6, G7 |
 | G9 | JPEG pictures | G5 |

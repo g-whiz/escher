@@ -74,6 +74,33 @@ fn a_stopped_search_names_what_it_looked_for() {
 }
 
 #[test]
+fn a_missing_default_arrangement_counts_the_pictures_in_words() {
+    let texts = |count| {
+        [
+            ErrorKind::NoArrangement {
+                max_pictures: count,
+            }
+            .to_string(),
+            ErrorKind::DefaultArrangementSearchStopped { pictures: count }.to_string(),
+        ]
+    };
+    assert_eq!(
+        texts(1),
+        [
+            "the tiling has no arrangement with at most 1 picture",
+            "the search for the arrangements with 1 picture stopped at a limit"
+        ]
+    );
+    assert_eq!(
+        texts(3),
+        [
+            "the tiling has no arrangement with at most 3 pictures",
+            "the search for the arrangements with 3 pictures stopped at a limit"
+        ]
+    );
+}
+
+#[test]
 fn a_wrong_number_of_colours_gives_both_numbers() {
     assert_eq!(
         ErrorKind::PaintCount {

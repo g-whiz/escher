@@ -174,6 +174,19 @@ pub enum ErrorKind {
         /// The id of the arrangement that the search looked for.
         id: ColouringId,
     },
+    /// Every search was complete and the tiling has no arrangement with any
+    /// number of pictures that can be searched.
+    NoArrangement {
+        /// The largest number of pictures that was searched.
+        max_pictures: u32,
+    },
+    /// The search for the default arrangement stopped at a limit, so it is not
+    /// known whether an arrangement with that number of pictures exists.
+    DefaultArrangementSearchStopped {
+        /// The number of pictures of the arrangements that were searched last.
+        /// The tiling has no arrangement with fewer.
+        pictures: u32,
+    },
     /// No arrangement of the tiling can have the index: it is 0, not a multiple
     /// of [`WholeFace::index`](escher_render::WholeFace::index), or above
     /// [`ColouringId::MAX_ARRANGEMENT_INDEX`].
@@ -240,6 +253,16 @@ impl fmt::Display for ErrorKind {
             Self::ArrangementSearchStopped { id } => write!(
                 formatter,
                 "the search for the arrangement {id} stopped at a limit before it found it"
+            ),
+            Self::NoArrangement { max_pictures } => write!(
+                formatter,
+                "the tiling has no arrangement with at most {}",
+                counted(&max_pictures, "picture")
+            ),
+            Self::DefaultArrangementSearchStopped { pictures } => write!(
+                formatter,
+                "the search for the arrangements with {} stopped at a limit",
+                counted(&pictures, "picture")
             ),
             Self::InvalidArrangementIndex { index } => write!(
                 formatter,

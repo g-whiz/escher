@@ -3,12 +3,12 @@
 | Field | Value |
 | --- | --- |
 | Status | Living document |
-| Date | 2026-12-22 |
+| Date | 2026-12-23 |
 | Applies to | `crates/escher-scene` |
 
 ## 1. Scope
 
-This document specifies the crate `escher-scene`, which holds what every front end of Escher must decide in the same way: the default colours, the colouring or arrangement that a choice names, and the fill that draws it. Two copies of these rules would diverge, and one id would then give different pictures in two programs.
+This document specifies the crate `escher-scene`, which holds what every front end of Escher must decide in the same way: the default colours, colouring, and arrangement, the colouring or arrangement that a choice names, and the fill that draws it. Two copies of these rules would diverge, and one id would then give different pictures in two programs.
 
 `docs/design/group.md` specifies the searches and the grammar of the ids, and `docs/design/render.md` the fills, the constructions, and the whole face. The options and diagnostics of the command line are in `docs/design/cli.md`.
 
@@ -35,7 +35,8 @@ This document uses the terms of Section 2.1 of `docs/design/architecture.md` and
 | `parse_colour`, `default_colours` | Colours from text, and the colours of a tiling for which the user gave none (Section 4) |
 | `ColouringChoice`, `ChosenColouring`, `COLOURING_SET` | The choice of a colouring, its resolution by a search, and its fill (Section 5) |
 | `wythoff_fill` | The fill of a Wythoff construction, with one colour for each face type in the order of the corners |
-| `whole_face`, `picture_count`, `Pictures`, `Picture`, `arrangement_indices`, `arrangements_of_index`, `resolve_arrangement`, `whole_face_fill` | The pictures that an arrangement needs, the listing of arrangements, the resolution of an id, and the fill (Section 6) |
+| `whole_face`, `picture_count`, `Pictures`, `Picture`, `arrangement_indices`, `arrangements_of_index`, `resolve_arrangement`, `whole_face_fill` | The pictures that an arrangement needs, the listing of arrangements, the resolution of an id, and the fill (Sections 6.1 and 6.2) |
+| `RegularTiling`, `DefaultArrangement` | The regular tilings that a domain offers, and the default arrangement of each with its fill (Section 6.3) |
 | `Error`, `ErrorKind`, `Result` | The errors (Section 7) |
 
 Every function that can search takes the `SearchBudget` from its caller, so the front end bounds the search, and a test can reach the limit with a small budget.
@@ -87,7 +88,7 @@ SCN-7. `fill` MUST return `Fill::One` for `One` and `1a` on every domain, and `F
 
 ## 6. Pictures on Polygons
 
-`whole_face` builds the Wythoff construction of the marks and its whole face, which the other functions of this section take. `escher-render` alone decides which domains and marks it accepts.
+`whole_face` builds the Wythoff construction of the marks and its whole face, which the functions of Sections 6.1 and 6.2 take. `escher-render` alone decides which domains and marks it accepts.
 
 ### 6.1. Index and Pictures
 
@@ -118,13 +119,26 @@ SCN-10. `resolve_arrangement` MUST find an id through one call of `arrangements_
 
 `whole_face_fill` resolves the id and builds the fill. Like `fill`, it returns `PaintCount` for a wrong number of paints before any search. `wythoff_fill`, which needs no search, returns the same kind.
 
+### 6.3. Default Arrangement
+
+`RegularTiling::all` lists the regular tilings whose polygons can take whole pictures. The domain of a signature `*pq2` with $p \ge q \ge 3$ has $\{p, q\}$ with the marks `010` and then, when $p > q$, the dual $\{q, p\}$ with the marks `100`. A tiling whose polygons have more than 32 sides is left out, because even one picture on them needs an index above the limit of Section 6.1. Every other domain gives an empty list, because `escher-render` refuses it with `InvalidOption` or gives it several face types.
+
+SCN-13. `RegularTiling::default_arrangement` MUST search the indices of SCN-9 in increasing order, with no limit on the pictures but the index limit, and MUST stop at the first index that has an arrangement, because the user should need as few pictures as possible. Among the arrangements of that index, it MUST take the lowest id for which `WholeFace::edges` reports no mirrored neighbour, because lettering and figures look wrong in a mirror image. When every arrangement has a mirrored neighbour, it MUST take the lowest id of all, so that the choice is repeatable.
+
+Each search can use the whole budget of the caller. The two failures have their own kinds, for the reason of SCN-6:
+
+- `NoArrangement`: Every search is complete and found nothing. The kind holds the largest number of pictures searched.
+- `DefaultArrangementSearchStopped`: A search stopped at a limit. The kind holds the number of pictures of that search. The function searches no further, because a stopped search returns no list, so an arrangement with that number of pictures may exist.
+
+`DefaultArrangement` keeps the arrangement that the search found, so `fill` runs no search, and a front end can build a new fill after each change of a picture. `fill` returns `PaintCount` for a wrong number of paints.
+
 ## 7. Errors
 
 `Error` has the shape of ERR-1 of `docs/rust-coding-standards.md`. `ErrorKind` carries the values involved, such as the choice and the number of colourings that exist.
 
 SCN-11. The crate MUST NOT name a command-line flag or a control of a window in an error, because each front end tells its user where to correct the input in its own terms. The error of `parse_colour` also does not hold the text that it refused, which is untrusted.
 
-SCN-12. The crate MUST return every error of another crate as the `source()` of its own error, of the kind `Library` or, where Section 6.2 states it, `InvalidArrangementIndex`, and MUST give it back unchanged through `Error::into_source`, because a front end that prints the chain of sources can then report the cause without a line for this crate. CLI-79 of `docs/design/cli.md` states how `escher` does so.
+SCN-12. Except for the refusals that Section 6.3 turns into an empty list, the crate MUST return every error of another crate as the `source()` of its own error, of the kind `Library` or, where Section 6.2 states it, `InvalidArrangementIndex`, and MUST give it back unchanged through `Error::into_source`, because a front end that prints the chain of sources can then report the cause without a line for this crate. CLI-79 of `docs/design/cli.md` states how `escher` does so.
 
 ## 8. Dependencies
 
@@ -132,12 +146,13 @@ The crate depends on `escher-domain`, `escher-group`, and `escher-render`, and o
 
 ## 9. Tests
 
-A unit test covers the one failure that no known tiling reaches, a complete search that finds no arrangement.
+Unit tests cover the one failure that no known tiling reaches, a complete search that finds no arrangement, for an id and for the default. Another covers the default when every arrangement has a mirrored neighbour, on a part of a real listing.
 
 | Layer | Oracle | What it catches |
 | --- | --- | --- |
 | Tests of colours, choices, ids, and errors | Values written by hand for small signatures | A wrong default, set, index, picture name, count, or text |
-| Tests with a budget of one step | The kind of the error, or success where no search is needed | A needless or second search, and a stopped search reported as a missing id |
+| Tests of the default arrangement | Tilings, numbers of pictures, and ids written by hand, and the fill of `whole_face_fill` for the same id | A tiling offered wrongly, a default with too many pictures or a needless mirror image, and a fill of another arrangement |
+| Tests with a small budget | The kind of the error, or success where no search is needed | A needless or second search, and a stopped search reported as a missing id or arrangement |
 | Comparison of pixels | The rendering of `Fill::One` against that of the coset fill of `1a` | A breach of SCN-7 for one colour |
 | Snapshots of `escher-cli` | Section 8.1 of `docs/design/cli.md` | A changed default, id, or text that a user sees |
 
@@ -149,13 +164,13 @@ This is the list that PLAN-3 of `docs/design/poc-plan.md` requires. The crate re
 | --- | --- | --- |
 | `UNV-18` | `Fill::Parity` stands for the coset fill of `2a` on an all-reversing domain | 5.3 |
 | `UNV-36` | `Parity` takes the first valid colouring with 2 colours as the only one | 5.1, 5.2 |
-| `UNV-43` | The number of pictures of a regular construction follows from the index | 6.1 |
+| `UNV-43` | The number of pictures of a regular construction follows from the index, so the least index with an arrangement needs the fewest pictures | 6.1, 6.3 |
 | `UNV-50` | As for `UNV-43`, for each of several face types | 6.1 |
 | `UNV-51` | An id whose number is not a multiple of $2n$ names no arrangement | 6.1 |
 
 ## 11. Security Considerations
 
-The text of a colour, and the counts, ids, and indices that a caller passes, are untrusted. The crate refuses more default colours than its table holds (SCN-2), a colour count or an index above the limits of Section 7.12 of `docs/design/group.md`, and a wrong number of paints. `parse_colour` refuses a text with more than 6 bytes after the `#` before it reads the digits. The caller chooses the `SearchBudget`, whose maximum that section also gives, so a caller with a deadline passes a small one.
+The text of a colour, and the counts, ids, and indices that a caller passes, are untrusted. The crate refuses more default colours than its table holds (SCN-2), a colour count or an index above the limits of Section 7.12 of `docs/design/group.md`, and a wrong number of paints. `parse_colour` refuses a text with more than 6 bytes after the `#` before it reads the digits. The caller chooses the `SearchBudget`, whose maximum that section also gives, so a caller with a deadline passes a small one. The default arrangement can take up to 10 searches of that budget, because triangles have 10 indices to search (SCN-13).
 
 ## 12. References
 
