@@ -4,16 +4,16 @@ use std::fs::File;
 use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::thread::JoinHandle;
 
 use escher_render::Image;
 use rfd::FileDialog;
 use slint::{Rgba8Pixel, SharedPixelBuffer};
 
-use crate::error::{Error, Result};
+use crate::error::Result;
 use crate::mailbox::{Delivery, Mailbox};
 use crate::news::NewsSender;
 use crate::save::Destination;
+use crate::threads::spawn;
 
 const FIRST_NAME: &str = "escher.png";
 const LONGEST_PREVIEW_SIDE: u32 = 512;
@@ -133,13 +133,6 @@ impl Drop for Files {
         self.jobs.close();
         self.dialogs.close();
     }
-}
-
-pub(crate) fn spawn(name: &str, work: impl FnOnce() + Send + 'static) -> Result<JoinHandle<()>> {
-    std::thread::Builder::new()
-        .name(name.to_owned())
-        .spawn(work)
-        .map_err(Error::threads)
 }
 
 pub(crate) fn typed_path(text: &str) -> Option<PathBuf> {

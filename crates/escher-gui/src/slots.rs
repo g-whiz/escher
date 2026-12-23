@@ -44,6 +44,7 @@ pub(crate) struct Picture {
 pub(crate) enum Pictures {
     #[default]
     Refused,
+    Awaited,
     Shown,
 }
 
@@ -51,13 +52,15 @@ pub(crate) enum Pictures {
 pub(crate) struct Slots {
     list: Vec<Slot>,
     active: usize,
+    carried: usize,
     pictures: Pictures,
 }
 
 impl Slots {
     pub(crate) fn carry_over(&mut self, defaults: &[Colour], pictures: Pictures) {
         self.pictures = pictures;
-        let earlier = core::mem::replace(&mut self.active, defaults.len());
+        self.active = defaults.len();
+        let earlier = core::mem::replace(&mut self.carried, defaults.len());
         for (index, &colour) in defaults.iter().enumerate().skip(earlier) {
             match self.list.get_mut(index) {
                 Some(slot) if slot.picture.is_some() => {}
@@ -72,12 +75,21 @@ impl Slots {
         }
     }
 
+    pub(crate) fn hold_back(&mut self, pictures: Pictures) {
+        self.pictures = pictures;
+        self.active = 1;
+    }
+
+    pub(crate) fn pictures(&self) -> Pictures {
+        self.pictures
+    }
+
     pub(crate) fn active(&self) -> usize {
         self.active
     }
 
-    pub(crate) fn takes_pictures(&self) -> bool {
-        self.pictures == Pictures::Shown
+    pub(crate) fn can_open(&self, index: usize) -> bool {
+        self.pictures != Pictures::Refused && index < self.active
     }
 
     pub(crate) fn get(&self, index: usize) -> Option<&Slot> {
@@ -89,7 +101,7 @@ impl Slots {
     }
 
     pub(crate) fn has_place(&self, index: usize) -> bool {
-        self.takes_pictures() && index < self.active
+        self.pictures == Pictures::Shown && index < self.active
     }
 
     pub(crate) fn shown_picture(&self, index: usize) -> Option<&Picture> {
@@ -114,7 +126,7 @@ impl Slots {
             .iter()
             .take(self.active)
             .map(|slot| match &slot.picture {
-                Some(picture) if self.takes_pictures() => Paint::Placed {
+                Some(picture) if self.pictures == Pictures::Shown => Paint::Placed {
                     image: picture.image.clone(),
                     placement: slot.placement,
                     backing: Some(slot.colour),

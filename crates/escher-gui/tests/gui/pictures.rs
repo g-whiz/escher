@@ -7,11 +7,11 @@ use slint::{LogicalPosition, Model as _, SharedString};
 
 use crate::common::{Fixture, fits};
 
-const PATH: &str = "Path of a picture";
+pub(crate) const PATH: &str = "Path of a picture";
 const FIRST: [u8; 3] = [0xe9, 0xc4, 0x6a];
 const SECOND: [u8; 3] = [0x2a, 0x9d, 0x8f];
 
-fn saved(name: &str, colour: [u8; 3]) -> PathBuf {
+pub(crate) fn saved(name: &str, colour: [u8; 3]) -> PathBuf {
     let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
     let file = encode_png(30, 20, &colour.repeat(600)).expect("the picture is encoded");
     std::fs::write(&path, file).expect("the picture is saved");
@@ -34,7 +34,7 @@ fn open(name: &str) -> Fixture {
     fixture
 }
 
-fn texts(fixture: &Fixture) -> Vec<SharedString> {
+pub(crate) fn texts(fixture: &Fixture) -> Vec<SharedString> {
     let rows = fixture.window().get_slots();
     rows.iter().map(|row| row.text).collect()
 }
@@ -46,7 +46,7 @@ fn colours(fixture: &Fixture) -> Vec<[u8; 3]> {
         .collect()
 }
 
-fn shows(window: &MainWindow, colour: [u8; 3]) -> bool {
+pub(crate) fn shows(window: &MainWindow, colour: [u8; 3]) -> bool {
     let pixels = window.get_canvas().to_rgb8();
     let pixels = pixels.expect("the canvas has pixels");
     let pixels = pixels.as_slice().iter();

@@ -9,4 +9,6 @@ mod export;
 #[cfg(test)]
 mod pictures;
 #[cfg(test)]
+mod polygons;
+#[cfg(test)]
 mod window;

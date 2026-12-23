@@ -1,10 +1,11 @@
 use core::error::Error;
+use core::fmt::Display;
 use std::sync::Arc;
 
 use escher_domain::{ErrorKind, FundamentalDomain};
 use escher_group::SearchBudget;
 use escher_render::{Colour, Fill, Masks, Paint};
-use escher_scene::{ChosenColouring, ColouringChoice, default_colours};
+use escher_scene::{ChosenColouring, ColouringChoice, RegularTiling, default_colours};
 use escher_signature::Signature;
 
 use crate::slots::Pictures;
@@ -15,6 +16,7 @@ pub(crate) struct Symmetry {
     pub(crate) domain: Arc<FundamentalDomain>,
     pub(crate) colours: Vec<Colour>,
     pub(crate) pictures: Pictures,
+    pub(crate) tilings: Vec<RegularTiling>,
     chosen: ChosenColouring,
     pub(crate) problem: Option<String>,
 }
@@ -32,7 +34,7 @@ impl Symmetry {
                 reason(&error, "cannot build fundamental domain: ")
             ),
         })?;
-        let (chosen, problem) = match ChosenColouring::default_for(&domain, budget) {
+        let (chosen, mut problem) = match ChosenColouring::default_for(&domain, budget) {
             Ok(chosen) => (chosen, None),
             Err(error) => (ColouringChoice::One.into(), Some(explained(&error))),
         };
@@ -48,11 +50,16 @@ impl Symmetry {
         } else {
             Pictures::Refused
         };
+        let tilings = RegularTiling::all(&domain).unwrap_or_else(|error| {
+            problem.get_or_insert(explained(&error));
+            Vec::new()
+        });
         Ok(Self {
             signature,
             domain: Arc::new(domain),
             colours,
             pictures,
+            tilings,
             chosen,
             problem,
         })
@@ -64,6 +71,11 @@ impl Symmetry {
             .fill(&self.domain, paints, SearchBudget::DEFAULT)
             .map_err(|error| explained(&error))
     }
+}
+
+pub(crate) fn counted(count: impl Copy + Display + PartialEq + From<u8>, thing: &str) -> String {
+    let end = if count == 1.into() { "" } else { "s" };
+    format!("{count} {thing}{end}")
 }
 
 pub(crate) fn explained(error: &dyn Error) -> String {

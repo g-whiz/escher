@@ -1,8 +1,9 @@
 mod pictures;
+mod tiles;
 
 use std::sync::Arc;
 
-use escher_render::{HyperbolicModel, Paint, Renderer, View};
+use escher_render::{Fill, HyperbolicModel, Paint, Renderer, View};
 use glam::DVec2;
 
 use crate::outline::Target;
@@ -10,10 +11,12 @@ use crate::page::{Page, Shape, Size};
 use crate::slots::Slots;
 use crate::source;
 use crate::symmetry::Symmetry;
+use crate::tiles::{Arrangement, Tiles};
 use crate::ui::{Command, Grip};
 
 pub(crate) use pictures::Marked;
 use pictures::{Edited, Hold};
+use tiles::Arrangements;
 
 const CLICK_REACH: f64 = 4.0;
 const WHEEL_STEP: f64 = 60.0;
@@ -24,6 +27,8 @@ const PAN_STEP: f64 = 0.1;
 #[derive(Debug)]
 pub(crate) struct Session {
     symmetry: Option<Symmetry>,
+    tiles: Tiles,
+    arrangements: Arrangements,
     model: HyperbolicModel,
     view: View,
     page: Page,
@@ -34,7 +39,7 @@ pub(crate) struct Session {
     at_pan_limit: bool,
     frame_problem: Option<String>,
     asked: u64,
-    applied: u64,
+    laid: u64,
     changed: bool,
     look: u64,
     place: u64,
@@ -70,12 +75,19 @@ pub(crate) struct Request {
     pub(crate) look: u64,
     pub(crate) place: u64,
     pub(crate) symmetry: Symmetry,
+    pub(crate) tiles: Tiles,
     pub(crate) paints: Vec<Paint>,
     pub(crate) edited: Option<Target>,
     pub(crate) model: HyperbolicModel,
     pub(crate) view: View,
     pub(crate) width: u32,
     pub(crate) height: u32,
+}
+
+impl Request {
+    pub(crate) fn fill(&self) -> Result<Fill, String> {
+        self.tiles.fill(&self.symmetry, self.paints.clone())
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -88,6 +100,7 @@ pub(crate) enum DragPath {
 pub(crate) enum Message {
     None,
     PanLimit,
+    Searching,
     Problem(String),
 }
 
@@ -106,6 +119,8 @@ impl Session {
     pub(crate) fn new() -> Self {
         Self {
             symmetry: None,
+            tiles: Tiles::Basic,
+            arrangements: Arrangements::default(),
             model: HyperbolicModel::Disk,
             view: View::HOME,
             page: Page::default(),
@@ -119,7 +134,7 @@ impl Session {
             at_pan_limit: false,
             frame_problem: None,
             asked: 0,
-            applied: 0,
+            laid: 0,
             changed: false,
             look: 0,
             place: 0,
@@ -145,12 +160,21 @@ impl Session {
         if self.at_pan_limit {
             return Message::PanLimit;
         }
-        let colouring_problem = || self.symmetry.as_ref()?.problem.as_ref();
-        self.frame_problem
-            .as_ref()
-            .or_else(colouring_problem)
-            .cloned()
-            .map_or(Message::None, Message::Problem)
+        if let Some(problem) = &self.frame_problem {
+            return Message::Problem(problem.clone());
+        }
+        match &self.tiles {
+            Tiles::Basic => self
+                .symmetry
+                .as_ref()
+                .and_then(|symmetry| symmetry.problem.clone())
+                .map_or(Message::None, Message::Problem),
+            Tiles::Polygons { arrangement, .. } => match arrangement {
+                Arrangement::Awaited => Message::Searching,
+                Arrangement::Missing(reason) => Message::Problem(reason.clone()),
+                Arrangement::Found { .. } => Message::None,
+            },
+        }
     }
 
     pub(crate) fn next_number(&mut self) -> u64 {
@@ -162,26 +186,20 @@ impl Session {
         number == self.asked
     }
 
-    pub(crate) fn apply(&mut self, number: u64, symmetry: Symmetry) {
+    pub(crate) fn apply(&mut self, symmetry: Symmetry) {
         self.at_pan_limit = false;
         self.frame_problem = None;
-        self.slots.carry_over(&symmetry.colours, symmetry.pictures);
-        if self.selected >= self.slots.active() {
-            self.selected = 0;
-        }
         self.symmetry = Some(symmetry);
         self.view = View::HOME;
         self.shown = None;
         self.gesture = None;
-        self.source_hold = None;
-        self.entry_refused = false;
-        self.edited = None;
-        self.applied = number;
+        let polygons = self.same_polygons();
+        self.lay(polygons);
         self.change_place();
     }
 
     pub(crate) fn show(&mut self, shown: Shown) -> bool {
-        let current = shown.number == self.applied;
+        let current = shown.number == self.laid;
         if current {
             self.frame_problem = None;
             if self.view == shown.asked && self.view != shown.view {
@@ -212,10 +230,11 @@ impl Session {
     fn request(&self) -> Option<Request> {
         let Area { width, height, .. } = self.area;
         Some(Request {
-            number: self.applied,
+            number: self.laid,
             look: self.look,
             place: self.place,
             symmetry: self.symmetry.clone()?,
+            tiles: self.tiles.clone(),
             paints: self.slots.paints(),
             edited: self.edited.as_ref().map(Edited::target),
             model: self.model,
@@ -247,6 +266,9 @@ impl Session {
     }
 
     pub(crate) fn image_request(&self) -> Option<Request> {
+        if self.awaits_arrangement() {
+            return None;
+        }
         let Size { width, height } = self.image_size(self.page).ok()?;
         Some(Request {
             width,
@@ -518,7 +540,7 @@ mod tests {
 
     pub(super) fn apply(session: &mut Session, text: &str) {
         let number = session.next_number();
-        session.apply(number, symmetry(text));
+        session.apply(symmetry(text));
         let shown = shown(session, number, 1.0);
         assert!(session.show(shown));
         assert!(session.take_request().is_some());
@@ -706,7 +728,7 @@ mod tests {
         let stopped_message = Message::Problem("the search stopped".to_owned());
         let failed_message = Message::Problem("no frame".to_owned());
         let number = session.next_number();
-        session.apply(number, stopped);
+        session.apply(stopped);
         assert_eq!(session.message(), stopped_message);
         session.report("no frame".to_owned());
         assert_eq!(session.message(), failed_message);
@@ -717,8 +739,7 @@ mod tests {
         assert_eq!(session.message(), stopped_message);
         session.command(Command::ZoomIn);
         assert_eq!(session.message(), stopped_message);
-        let next = session.next_number();
-        session.apply(next, symmetry("*442"));
+        session.apply(symmetry("*442"));
         assert_eq!(session.message(), Message::None);
     }
 
@@ -748,7 +769,7 @@ mod tests {
         let number = session.next_number();
         assert!(session.awaits(number));
         assert!(!session.awaits(1));
-        session.apply(number, symmetry("*442"));
+        session.apply(symmetry("*442"));
         assert_eq!(session.view(), View::HOME);
         assert!(!session.show(old));
         session.command(Command::ZoomIn);
@@ -796,8 +817,7 @@ mod tests {
     #[test]
     fn take_request_waits_for_a_symmetry_and_an_area() {
         let mut session = Session::new();
-        let number = session.next_number();
-        session.apply(number, symmetry("*442"));
+        session.apply(symmetry("*442"));
         assert!(session.take_request().is_none());
         for (width, height) in [(0, 10), (10, 0)] {
             session.resize(Area {

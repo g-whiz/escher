@@ -1,0 +1,67 @@
+import { Palette } from "std-widgets.slint";
+import { Note } from "parts.slint";
+
+component TilesRow inherits Rectangle {
+    in property <string> name;
+    in property <bool> chosen;
+    callback clicked;
+    height: 30px;
+    border-radius: 4px;
+    background: area.has-hover ? Palette.alternate-background : transparent;
+    accessible-role: radio-button;
+    accessible-label: self.name;
+    accessible-checkable: true;
+    accessible-checked: self.chosen;
+    accessible-action-default => {
+        root.clicked();
+    }
+    area := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: 6px;
+        padding-right: 6px;
+        spacing: 8px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 16px;
+                height: 16px;
+                border-radius: 8px;
+                border-width: root.chosen ? 5px : 1px;
+                border-color: root.chosen ? Palette.accent-background : Palette.foreground.transparentize(35%);
+            }
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            text: root.name;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
+export component TilesChoice inherits VerticalLayout {
+    in property <[string]> names;
+    in property <int> chosen;
+    callback choose(index: int);
+    Note {
+        height: 26px;
+        quiet: false;
+        text: "Pictures on";
+        font-weight: 600;
+        vertical-alignment: center;
+    }
+
+    for name[index] in root.names: TilesRow {
+        name: name;
+        chosen: index == root.chosen;
+        clicked => {
+            root.choose(index);
+        }
+    }
+}

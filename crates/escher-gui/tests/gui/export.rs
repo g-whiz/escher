@@ -66,20 +66,26 @@ fn shows_the_file(window: &MainWindow, file: &Image) -> bool {
             })
 }
 
+fn colours(image: &Image) -> usize {
+    let texels = image.texels().as_chunks::<4>().0;
+    texels.iter().collect::<BTreeSet<_>>().len()
+}
+
 fn decoded(path: &PathBuf) -> Image {
     let file = std::fs::File::open(path).expect("the file exists");
     Image::decode_png(file).expect("the file is a picture")
 }
 
-#[test]
-fn exported_file_holds_what_the_canvas_shows_without_the_outline() {
-    let (fixture, folder) = open("export-same");
+fn check_against_the_canvas(folder: &str, signature: &str, polygons: Option<&str>, summary: &str) {
+    let (fixture, folder) = open(folder);
     let window = fixture.window();
     press(&fixture, "Close");
-    fixture.enter("*442");
-    fixture.wait("the tiling of *442", |window| {
-        window.get_summary() == "*442, plane, 2 colours"
-    });
+    fixture.enter(signature);
+    if let Some(polygons) = polygons {
+        fixture.wait("the polygons", |window| has(window, polygons));
+        press(&fixture, polygons);
+    }
+    fixture.wait("the tiling", |window| window.get_summary() == summary);
     let picture: Vec<u8> = (0..=199).flat_map(|shade| [shade, 90, 9]).collect();
     let source = folder.join("source.png");
     let picture = encode_png(20, 10, &picture).expect("the picture is encoded");
@@ -90,6 +96,7 @@ fn exported_file_holds_what_the_canvas_shows_without_the_outline() {
     fixture.click(LogicalPosition::new(middle.x + 30.0, middle.y + 12.0));
     fixture.press("+");
     fixture.press("[");
+    fixture.type_into("Turn deg", "30");
     fixture.wait("the outline", MainWindow::get_outline_shown);
     press(&fixture, "Export");
     choose_shape(&fixture, 8);
@@ -105,10 +112,24 @@ fn exported_file_holds_what_the_canvas_shows_without_the_outline() {
     fixture.wait("the end of the export", |window| has(window, START));
     fixture.element(&saved);
     let file = decoded(&path);
+    assert!(colours(&file) > 100);
     fixture.wait("the pixels of the file", |window| {
         shows_the_file(window, &file)
     });
     assert!(window.get_outline_shown());
+}
+
+#[test]
+fn exported_file_holds_what_the_canvas_shows_without_the_outline() {
+    let summary = "*442, plane, 2 colours";
+    check_against_the_canvas("export-same", "*442", None, summary);
+}
+
+#[test]
+fn exported_file_holds_the_placed_picture_on_the_polygons_of_the_canvas() {
+    let summary = "*732, hyperbolic plane, {7,3}, 1 picture";
+    let polygons = Some("Heptagons {7,3}");
+    check_against_the_canvas("export-polygons", "*732", polygons, summary);
 }
 
 #[test]
@@ -204,10 +225,6 @@ fn samples_and_a_name_without_an_extension_reach_the_file() {
     fixture.press(Key::UpArrow);
     fixture.press(Key::UpArrow);
     let rough = export("rough.png");
-    let colours = |image: &Image| {
-        let texels = image.texels().as_chunks::<4>().0;
-        texels.iter().collect::<BTreeSet<_>>().len()
-    };
     assert!(colours(&rough) < colours(&smooth));
 }
 

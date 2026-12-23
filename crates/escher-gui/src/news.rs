@@ -1,12 +1,15 @@
 use core::fmt;
 use std::sync::Arc;
 
+use escher_scene::RegularTiling;
+
 use crate::export::Exported;
 use crate::files::{Chosen, Opened};
 use crate::mailbox::Mailbox;
 use crate::outline::Trace;
 use crate::painter::Frame;
 use crate::symmetry::Symmetry;
+use crate::tiles::Arrangement;
 
 #[derive(Debug, Default)]
 pub(crate) struct News {
@@ -14,6 +17,7 @@ pub(crate) struct News {
     pub(crate) frame: Option<Result<Frame, String>>,
     pub(crate) trace: Option<Trace>,
     pub(crate) pictures: Vec<Opened>,
+    pub(crate) arrangement: Option<(RegularTiling, Arrangement)>,
     pub(crate) chosen: Option<Chosen>,
     pub(crate) progress: Option<u32>,
     pub(crate) exported: Option<Exported>,

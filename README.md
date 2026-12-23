@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/g-whiz/escher/actions/workflows/ci.yml/badge.svg)](https://github.com/g-whiz/escher/actions/workflows/ci.yml)
 
-Escher is a command-line tool that renders symmetric tilings, like those in some works of M. C. Escher, into PNG images. You name a symmetry in Conway's orbifold notation, such as `*632`, and Escher draws its tiling in the Euclidean plane, on a shaded ball for a spherical symmetry, or in the Poincare disk or another model of the hyperbolic plane for a hyperbolic one. It also counts and lists the colourings of a tiling that respect its symmetry and give neighbouring tiles different colours, and draws any of them in colours that you choose. A second program, `escher-gui`, shows a tiling in a window, where you can put your own pictures on the tiles, change the view, and save the result as a PNG image.
+Escher is a command-line tool that renders symmetric tilings, like those in some works of M. C. Escher, into PNG images. You name a symmetry in Conway's orbifold notation, such as `*632`, and Escher draws its tiling in the Euclidean plane, on a shaded ball for a spherical symmetry, or in the Poincare disk or another model of the hyperbolic plane for a hyperbolic one. It also counts and lists the colourings of a tiling that respect its symmetry and give neighbouring tiles different colours, and draws any of them in colours that you choose. A second program, `escher-gui`, shows a tiling in a window, where you can put your own pictures on the tiles or on whole polygons, change the view, and save the result as a PNG image.
 
 ## Status
 
@@ -16,7 +16,7 @@ The workspace holds the command-line tool, the window application, six libraries
 | Crate | Use it to |
 | --- | --- |
 | [escher-cli](https://github.com/g-whiz/escher/tree/main/crates/escher-cli) | Run the command-line tool `escher`, with its commands `info`, `render`, and `render-masks`. |
-| [escher-gui](https://github.com/g-whiz/escher/tree/main/crates/escher-gui) | Fill the tiles of a signature with pictures and colours in a window, change the view, and export the tiling as a PNG file. |
+| [escher-gui](https://github.com/g-whiz/escher/tree/main/crates/escher-gui) | Fill the tiles of a signature, or the polygons of a regular tiling, with pictures and colours in a window, change the view, and export the tiling as a PNG file. |
 | [escher-scene](https://github.com/g-whiz/escher/tree/main/crates/escher-scene) | Choose the default colours, colourings, and arrangements of a tiling and build its fills, in a program that lets a user pick them. |
 | [escher-render](https://github.com/g-whiz/escher/tree/main/crates/escher-render) | Render the tiling of a fundamental domain into an image and encode it as a PNG file. |
 | [escher-domain](https://github.com/g-whiz/escher/tree/main/crates/escher-domain) | Build and verify the fundamental domain of a signature and the side pairings of its group. |
@@ -79,9 +79,10 @@ The window opens with the tiling of `*642`. To see another one, type its signatu
 
 To put a picture on the tiles:
 
-1. Click a tile. An outline marks it, and the panel on the right selects its letter. All tiles with the same letter show the same picture.
-2. Click `Open picture for A` in that panel, where `A` stands for the letter of the tile, and choose a PNG file. You can also type the path of the file in the field below the button and press Enter.
-3. Drag the outlined tile to move the picture on it. Hold Ctrl and turn the mouse wheel to resize the picture, or hold Shift and turn the wheel to turn it.
+1. In the panel on the right, choose under `Pictures on` what each picture fills. `Basic tiles` stands for the triangles that you see first, and `Hexagons {6,4}` and `Squares {4,6}` for whole polygons made of them, which then count as the tiles. The window shows `Finding the arrangement` until the polygons can take pictures. Other signatures offer other polygons, or have no such list.
+2. Click a tile. An outline marks it, and the panel selects its letter. All tiles with the same letter show the same picture.
+3. Click `Open picture for A` in that panel, where `A` stands for the letter of the tile, and choose a PNG file. You can also type the path of the file in the field below the button and press Enter.
+4. Drag the outlined tile to move the picture on it. Hold Ctrl and turn the mouse wheel to resize the picture, or hold Shift and turn the wheel to turn it.
 
 The panel also shows the whole picture with the outline of the tile over it. You can drag the outline there, or type exact values below it. `Remove` takes the picture off the tiles.
 

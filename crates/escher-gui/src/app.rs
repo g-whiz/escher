@@ -17,9 +17,11 @@ use crate::files::{Chosen, Files, Loaded, Opened, Question, typed_path};
 use crate::news::{News, NewsSender};
 use crate::painter::Painter;
 use crate::panel::{Panel, source_size};
+use crate::search::Searcher;
 use crate::session::{Area, DragPath, Message, Session};
 use crate::slots::Picture;
-use crate::symmetry::{Symmetry, explained, reason, sentence};
+use crate::symmetry::{Symmetry, counted, explained, reason, sentence};
+use crate::tiles::{Arrangement, Tiles};
 use crate::ui::{MainWindow, Wheel};
 use export::ExportPanel;
 
@@ -39,10 +41,11 @@ const MODELS: [(HyperbolicModel, &str); 4] = [
 /// The window shows the tiling of the signature `*642` first. A thread draws
 /// it and hands each picture to the event loop, so the canvas stays empty
 /// until the event loop runs. Another thread reads the pictures that the artist
-/// opens, one more shows the file dialogs, and another writes the tiling to a
-/// file when the artist exports it. Each thread ends after the value is dropped
-/// and its present work is done, and a running export is cancelled.
-/// [`close`](Self::close) also waits until that export has ended.
+/// opens, one shows the file dialogs, one searches how the pictures lie on the
+/// polygons of a tiling, and one writes the tiling to a file when the artist
+/// exports it. Each thread ends after the value is dropped and its present work
+/// is done, and a running export is cancelled. [`close`](Self::close) also
+/// waits until that export has ended.
 ///
 /// The type is neither `Send` nor `Sync`, because a window belongs to the
 /// thread that made it.
@@ -69,7 +72,8 @@ impl fmt::Debug for App {
 
 impl App {
     /// Creates the window, without showing it, and starts the threads that
-    /// draw the tiling, open the pictures, and export the tiling.
+    /// draw the tiling, open the pictures, arrange them on polygons, and export
+    /// the tiling.
     ///
     /// Uses the Slint platform of the process, and the default one of Slint
     /// when none is set.
@@ -121,12 +125,14 @@ fn assemble() -> Result<(MainWindow, Rc<Controller>)> {
     let painter = Painter::start(sender.clone())?;
     let files = Files::start(&sender)?;
     let export_panel = ExportPanel::start(sender.clone())?;
+    let searcher = Searcher::start(sender.clone())?;
     let controller = Rc::new(Controller {
         window: window.as_weak(),
         session: RefCell::new(Session::new()),
         painter,
         files,
         export_panel,
+        searcher,
         sender,
         panel: Panel::new(&window),
     });
@@ -183,6 +189,7 @@ struct Controller {
     painter: Painter,
     files: Files,
     export_panel: ExportPanel,
+    searcher: Searcher,
     sender: NewsSender,
     panel: Panel,
 }
@@ -242,6 +249,12 @@ fn connect(window: &MainWindow, controller: &Rc<Controller>) {
 }
 
 fn connect_panel(window: &MainWindow, controller: &Rc<Controller>) {
+    let handler = Rc::clone(controller);
+    window.on_choose_tiles(move |index| {
+        if let Ok(index) = usize::try_from(index) {
+            handler.change(|session| session.choose_tiles(index.checked_sub(1)));
+        }
+    });
     let handler = Rc::clone(controller);
     window.on_slot_chosen(move |index| {
         if let Ok(index) = usize::try_from(index) {
@@ -310,6 +323,9 @@ impl Controller {
         if let Some(request) = session.take_request() {
             self.painter.give(|work| work.request = Some(request));
         }
+        if let Some(tiling) = session.take_search() {
+            self.searcher.search(tiling);
+        }
         if let Some(window) = self.window.upgrade() {
             describe(&session, &window);
             self.panel.show(&session, &window);
@@ -320,7 +336,7 @@ impl Controller {
     fn selected_place(&self) -> Option<usize> {
         let session = self.session.borrow();
         let selected = session.selected();
-        session.slots().has_place(selected).then_some(selected)
+        session.slots().can_open(selected).then_some(selected)
     }
 
     fn choose_picture(&self) {
@@ -396,12 +412,16 @@ impl Controller {
             frame,
             trace,
             pictures,
+            arrangement,
             chosen,
             progress,
             exported,
         } = self.sender.take();
         if let Some((number, built)) = built {
             self.receive(&window, number, built);
+        }
+        if let Some((tiling, arrangement)) = arrangement {
+            self.change(|session| session.receive_arrangement(tiling, arrangement));
         }
         match frame {
             Some(Ok(frame)) => {
@@ -459,7 +479,7 @@ impl Controller {
         match built {
             Ok(symmetry) => {
                 window.set_signature_error(SharedString::new());
-                self.change(|session| session.apply(number, symmetry));
+                self.change(|session| session.apply(symmetry));
             }
             Err(problem) => window.set_signature_error(problem.into()),
         }
@@ -496,11 +516,15 @@ fn describe(session: &Session, window: &MainWindow) {
             Geometry::Euclidean => "plane",
             Geometry::Spherical => "sphere",
         };
-        let colours = match symmetry.colours.len() {
-            1 => "1 colour".to_owned(),
-            colours => format!("{colours} colours"),
+        let fills = match session.tiles() {
+            Tiles::Basic => counted(symmetry.colours.len(), "colour"),
+            Tiles::Polygons {
+                tiling,
+                arrangement: Arrangement::Found { colours, .. },
+            } => format!("{tiling}, {}", counted(colours.len(), "picture")),
+            Tiles::Polygons { tiling, .. } => tiling.to_string(),
         };
-        window.set_summary(format!("{}, {surface}, {colours}", symmetry.signature).into());
+        window.set_summary(format!("{}, {surface}, {fills}", symmetry.signature).into());
     }
     window.set_zoom(format!("Zoom {:.0}%", 100.0 * session.view().zoom()).into());
     window.set_away_from_home(session.view() != View::HOME);
@@ -509,6 +533,7 @@ fn describe(session: &Session, window: &MainWindow) {
     let message = match message {
         Message::None => SharedString::new(),
         Message::PanLimit => "The view cannot move further.".into(),
+        Message::Searching => "Finding the arrangement".into(),
         Message::Problem(problem) => problem.into(),
     };
     window.set_message(message);
@@ -520,14 +545,17 @@ mod tests {
     use std::path::PathBuf;
     use std::time::{Duration, Instant};
 
+    use escher_render::{Image, encode_png};
     use glam::DVec2;
-    use i_slint_backend_testing::init_no_event_loop;
+    use i_slint_backend_testing::{ElementHandle, init_no_event_loop};
     use slint::platform::{Key, WindowEvent};
-    use slint::{ComponentHandle as _, SharedString};
+    use slint::{ComponentHandle as _, Model as _, SharedString};
 
     use super::assemble;
     use crate::save::Destination;
+    use crate::slots::Picture;
     use crate::symmetry::Symmetry;
+    use crate::tiles::Arrangement;
     use crate::ui::{ExportStage, ExportState};
 
     #[test]
@@ -594,6 +622,109 @@ mod tests {
         assert_eq!(std::fs::read(&second).expect("the file is read"), b"old");
         assert_ne!(std::fs::read(&first).expect("the file is read"), b"old");
         std::fs::remove_dir_all(&folder).expect("the folder is removed");
+    }
+
+    #[test]
+    fn missing_arrangement_is_explained_until_the_basic_tiles_return() {
+        init_no_event_loop();
+        let (window, controller) = assemble().expect("the window opens");
+        let number = controller.session.borrow_mut().next_number();
+        let built = Symmetry::build("*732".parse().expect("the signature is valid"));
+        controller.receive(&window, number, built);
+        let file = encode_png(1, 1, &[90; 3]).expect("the picture is encoded");
+        let picture = Picture {
+            name: "grey.png".to_owned(),
+            image: Image::decode_png(file.as_slice()).expect("the picture is decoded"),
+            preview: slint::Image::default(),
+        };
+        controller.change(|session| {
+            let opening = session.open_picture(0).expect("the slot exists");
+            session.receive_picture(0, opening, Ok(picture));
+        });
+        let text = || window.get_slots().row_data(0).map(|row| row.text);
+        assert_eq!(text().as_deref(), Some("grey.png"));
+        let export = window.global::<ExportState<'_>>();
+        assert!(!export.get_waiting());
+        window.invoke_choose_tiles(1);
+        assert!(export.get_waiting());
+        assert_eq!(text().as_deref(), Some("Finding its place"));
+        assert_eq!(window.get_message(), "Finding the arrangement");
+        assert_eq!(window.get_tiles_chosen(), 1);
+        let tiling = controller.session.borrow().tiles().tiling().cloned();
+        let tiling = tiling.expect("the heptagons are chosen");
+        let missing = Arrangement::Missing("None was found.".to_owned());
+        controller.change(|session| session.receive_arrangement(tiling, missing));
+        assert!(!export.get_waiting());
+        assert_eq!(window.get_message(), "None was found.");
+        assert_eq!(window.get_summary(), "*732, hyperbolic plane, {7,3}");
+        assert_eq!(text().as_deref(), Some("No place on these polygons"));
+        assert_eq!(
+            window.get_picture_hint(),
+            "These polygons take no pictures. Choose other tiles above."
+        );
+        assert!(!window.get_slot_can_open());
+        window.invoke_choose_tiles(0);
+        assert_eq!(window.get_message(), "");
+        assert_eq!(window.get_tiles_chosen(), 0);
+        assert_eq!(window.get_summary(), "*732, hyperbolic plane, 2 colours");
+    }
+
+    #[test]
+    fn export_and_replace_wait_for_the_arrangement() {
+        init_no_event_loop();
+        let (window, controller) = assemble().expect("the window opens");
+        window.show().expect("the window is shown");
+        let start = Instant::now();
+        let wait = |done: &dyn Fn() -> bool| {
+            while !done() {
+                assert!(start.elapsed() < Duration::from_secs(60), "no answer");
+                std::thread::sleep(Duration::from_millis(1));
+                window.invoke_news_arrived();
+            }
+        };
+        wait(&|| controller.session.borrow().symmetry().is_some());
+        let number = controller.session.borrow_mut().next_number();
+        let built = Symmetry::build("*442".parse().expect("the signature is valid"));
+        controller.receive(&window, number, built);
+        let file = format!("escher-waiting-{}.png", std::process::id());
+        let file = std::env::temp_dir().join(file);
+        std::fs::write(&file, "old").expect("the file is written");
+        let state = window.global::<ExportState<'_>>();
+        state.set_open(true);
+        state.set_longer_side("20".into());
+        state.invoke_size_edited();
+        state.set_path(file.to_string_lossy().as_ref().into());
+        state.invoke_path_edited();
+        let find = |label: &str| ElementHandle::find_by_accessible_label(&window, label).next();
+        let enabled = |label: &str| find(label).and_then(|button| button.accessible_enabled());
+        let note = "The export can start when the arrangement of the pictures is found.";
+        assert_eq!(enabled("Export image"), Some(true));
+        assert!(find(note).is_none());
+        state.invoke_start();
+        wait(&|| !state.get_busy());
+        assert_eq!(state.get_stage(), ExportStage::Asking);
+        assert_eq!(enabled("Replace"), Some(true));
+
+        window.invoke_choose_tiles(1);
+        assert_eq!(enabled("Replace"), Some(false));
+        assert!(find(note).is_some());
+        state.invoke_replace();
+        assert_eq!(state.get_stage(), ExportStage::Asking);
+        state.invoke_forget_result();
+        assert_eq!(enabled("Export image"), Some(false));
+        assert!(find(note).is_some());
+        state.invoke_start();
+        assert_eq!(state.get_stage(), ExportStage::Idle);
+
+        wait(&|| !controller.session.borrow().awaits_arrangement());
+        assert_eq!(enabled("Export image"), Some(true));
+        assert!(find(note).is_none());
+        state.invoke_start();
+        wait(&|| !state.get_busy());
+        assert_eq!(state.get_stage(), ExportStage::Asking);
+        assert_eq!(enabled("Replace"), Some(true));
+        assert!(find(note).is_none());
+        std::fs::remove_file(&file).expect("the file is removed");
     }
 
     #[test]

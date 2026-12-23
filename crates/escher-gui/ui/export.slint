@@ -16,6 +16,7 @@ export global ExportState {
     in-out property <int> samples;
     in property <string> size;
     in property <string> size-problem;
+    in property <bool> waiting;
     in-out property <string> path;
     in-out property <string> note;
     in-out property <ExportStage> stage;
@@ -194,10 +195,15 @@ export component ExportPanel inherits ScrollView {
             text: ExportState.note;
         }
 
+        if ExportState.waiting && !ExportState.busy: Note {
+            quiet: false;
+            text: "The export can start when the arrangement of the pictures is found.";
+        }
+
         if ExportState.stage != ExportStage.asking && !ExportState.busy: Button {
             text: "Export image";
             primary: true;
-            enabled: root.drawable && ExportState.size != "";
+            enabled: root.drawable && ExportState.size != "" && !ExportState.waiting;
             clicked => {
                 ExportState.start();
             }
@@ -221,7 +227,7 @@ export component ExportPanel inherits ScrollView {
             Button {
                 horizontal-stretch: 1;
                 text: "Replace";
-                enabled: ExportState.size != "";
+                enabled: ExportState.size != "" && !ExportState.waiting;
                 clicked => {
                     ExportState.replace();
                 }

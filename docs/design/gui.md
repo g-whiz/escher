@@ -8,13 +8,13 @@
 
 ## 1. Scope
 
-This document specifies the first iteration of the graphical user interface (GUI) of Escher, which runs on Linux and renders on the central processing unit (CPU). A part marked with a milestone of Section 12, such as (G6), is planned. When the mark is on a heading, it covers the whole section. Every other part exists.
+This document specifies the first iteration of the graphical user interface (GUI) of Escher, which runs on Linux and renders on the central processing unit (CPU). A part marked with a milestone of Section 12, such as (G8), is planned. When the mark is on a heading, it covers the whole section. Every other part exists.
 
 The core has these parts, and Section 12 lists the later steps:
 
 - Choice of a symmetry.
 - View control: pan, zoom, rotation, turning the sphere, and the hyperbolic models.
-- Plain and picture fills on the basic tiles, and whole pictures on the polygons of a regular tiling (G6).
+- Plain and picture fills on the basic tiles, and whole pictures on the polygons of a regular tiling.
 - Placing pictures by dragging.
 - PNG export.
 
@@ -76,7 +76,7 @@ The application state is one document, which holds everything that the image on 
 | Part | Contents | Default |
 | --- | --- | --- |
 | Symmetry | The signature and its shape parameters. The parameters have their defaults until G11 | `*642`, with the default parameters |
-| Tiles | The basic tiles with a colouring, or the polygons of a regular construction, `010` or `100`, with an arrangement (G6) | The basic tiles with the default colouring of SCN-5 of `docs/design/scene.md`. For polygons, the default arrangement of its SCN-13 |
+| Tiles | The basic tiles with a colouring, or the polygons of a regular construction, `010` or `100`, with an arrangement | The basic tiles with the default colouring of SCN-5 of `docs/design/scene.md`. For polygons, the default arrangement of its SCN-13 |
 | Slots | For each: a plain colour, an optional picture, and its placement | The default colours, no picture |
 | Look | The border width and colour, the background, and the light and shading of the ball. They are fixed at the defaults until G8 | Border 2 thousandths of the shorter side of the picture area, in black, with the other defaults of `escher render` |
 | View | `View` and the hyperbolic model | The home view, in the Poincare disk |
@@ -84,7 +84,7 @@ The application state is one document, which holds everything that the image on 
 
 The GUI passes each picture as a `Paint::Placed` with the plain colour of its slot as the `backing` (Section 5.20 of `docs/design/render.md`).
 
-Each frame works on its own copy of the parts that it needs, together with the pixel size of the picture area. The copy is cheap, because the domain and the pictures are shared. Each search (G6) and each export also works on its own copy. The interface state, such as a running drag, the size of the window, the selected slot, and the edited tile, is not part of the document.
+Each frame works on its own copy of the parts that it needs, together with the pixel size of the picture area. The copy is cheap, because the domain and the pictures are shared. Each search and each export also works on its own copy. The interface state, such as a running drag, the size of the window, the selected slot, and the edited tile, is not part of the document.
 
 GUI-9. The GUI MUST give the border width relative to the shorter side of the picture area and convert it to pixels for each render, because a width fixed in pixels would look thinner in a large export than on the canvas.
 
@@ -94,7 +94,7 @@ GUI-9. The GUI MUST give the border width relative to the shorter side of the pi
 | --- | --- |
 | View, model, window size, shape of the page, plain colour, picture, placement | The fill and the renderer |
 | Border, background, light (G8) | The render options and the renderer |
-| Tiles (G6) | The colouring or the arrangement, by a search where it needs one, then the fill and the renderer |
+| Tiles | The colouring or the arrangement, by a search where it needs one, then the fill and the renderer |
 | Shape parameter (G11) | The domain, the coset fill on it with the same colouring id, and the renderer |
 | Symmetry | Everything |
 
@@ -103,32 +103,32 @@ GUI-9. The GUI MUST give the border width relative to the shorter side of the pi
 On a change of symmetry:
 
 1. The view returns to the home view, because the present centre shows nothing meaningful in another tiling, and the renderer can refuse it in another geometry. The hyperbolic model stays for the next hyperbolic symmetry.
-2. The shape parameters and the colouring take their defaults. The choice between basic tiles and polygons (G6) stays where the new symmetry offers the same construction (Section 6.3), and returns to the basic tiles otherwise. A thumbnail (G8) sets it.
+2. The shape parameters and the colouring take their defaults. The choice between basic tiles and polygons stays where the new symmetry offers the same construction (Section 6.3), and returns to the basic tiles otherwise. A thumbnail (G8) sets it.
 3. Each new slot takes the colour, picture, and placement of the slot with the same letter. A slot without a predecessor starts with its default colour and no picture, or takes over the greyed slot with its letter (step 4), with its colour.
-4. A picture without a place stays in the slot list, greyed, with the reason. This happens to slots beyond the new number, and to every picture on a domain without a mask polygon (Section 5.22 of `docs/design/render.md`). It returns when a later choice has a place for it.
+4. A picture without a place stays in the slot list, greyed, with the reason. This happens to slots beyond the new number, and to every picture on a domain without a mask polygon (Section 5.22 of `docs/design/render.md`) or on polygons without a known arrangement (Section 8.2). It returns when a later choice or the result of the search has a place for it.
 
-A change between basic tiles and polygons within one symmetry (G6) follows steps 3 and 4 and keeps the view. A picture that finishes decoding after a change goes to the slot letter that it was opened for, greyed when that slot is gone.
+A change of tiles within one symmetry follows steps 3 and 4 and keeps the view. A picture that finishes decoding after a change goes to the slot letter that it was opened for, greyed when that slot is gone.
 
 GUI-10. A change of symmetry or tiles MUST NOT discard a picture or its placement, because the artist tries many symmetries with one picture and would otherwise have to open and place it again. Only removing or replacing a picture discards it.
 
-### 6.3. Default Arrangement (G6)
+### 6.3. Default Arrangement
 
 The window offers the polygons of each tiling that `RegularTiling::all` lists, and draws them in the arrangement of `RegularTiling::default_arrangement` (Section 6.3 of `docs/design/scene.md`).
 
-The window keeps the `DefaultArrangement`, so a change of a colour, a picture, or a placement needs no new search. When there is no default arrangement, Section 7.4 applies.
+When there is no default arrangement, Section 7.4 applies.
 
 ## 7. Window
 
 The window has the canvas in the middle and these parts around it:
 
 - Left panel: the signature field with example signatures, the symmetry thumbnails (G8), and a short list of pointer and key actions.
-- Right panel: the slot list, the controls that open and remove a picture, the source panel, and the colour editor, all for the selected slot. The panel scrolls when they do not fit. The export panel (Section 9) takes its place while it is open.
+- Right panel: the choice of the tiles, the slot list, and for the selected slot the controls that open and remove a picture, the source panel, and the colour editor. The panel scrolls when they do not fit. The export panel (Section 9) takes its place while it is open.
 - Toolbar above: Home, Model, Look (G8), and Export.
-- Status line below: the signature, the geometry, the number of colours, the zoom, and messages.
+- Status line below: the signature, the geometry, the number of colours, the zoom, and messages. For polygons, the tiling and, once it is known, the number of pictures replace the number of colours.
 
 The side panels have a fixed width.
 
-At the start, the canvas shows the default symmetry in its default colours, and slot A is selected. Slot A is selected again when a new symmetry has too few slots for the selected one, or when the artist removes the picture of a slot beyond the number of slots, so the right panel always has a slot to act on. Below the slot list, a hint names the next step, such as "Click a tile to choose it, then open a picture." while no slot has a picture.
+At the start, the canvas shows the default symmetry in its default colours, and slot A is selected. Slot A is selected again when a new symmetry or new tiles have too few slots for the selected one, or when the artist removes the picture of a slot beyond the number of slots, so the right panel always has a slot to act on. Below the slot list, a hint names the next step, such as "Click a tile to choose it, then open a picture." while no slot has a picture.
 
 ### 7.1. Controls of the Core
 
@@ -138,10 +138,10 @@ At the start, the canvas shows the default symmetry in its default colours, and 
 | Home | Returns to the home view. Disabled while the view is the home view |
 | Model | Poincare disk, half-plane, band, or Klein disk. Shown for a hyperbolic symmetry only |
 | Symmetry thumbnails (G8) | One group each for the plane, the sphere, and the hyperbolic plane. A click applies the symmetry |
-| Pictures on (G6) | "Basic tiles", or the polygons by name, such as "Heptagons {7,3}" and "Triangles {3,7}". Shown where polygons are available (Section 6.3) |
-| Slot list | One row for each slot, with its letter, swatch, and thumbnail, and the file name of its picture, the reason why the picture has no place, or "New picture not opened" after a refused file. A click selects the slot |
-| Open picture | Opens a PNG file for the selected slot through the file dialog. Disabled while a dialog is open, and when the slot has no place for a picture |
-| Path field | Opens the PNG file at a typed path for the selected slot. It ignores spaces around the path and expands a leading `~/` to the home directory. Disabled when the slot has no place for a picture |
+| Pictures on | A list with "Basic tiles" and the polygons by name, such as "Heptagons {7,3}" and "Triangles {3,7}". Shown where polygons are available (Section 6.3) |
+| Slot list | One row for each slot, with its letter, swatch, and thumbnail, and the file name of its picture, the reason why the picture has no place, or "New picture not opened" after a refused file. The reason can be that a search still runs. A click selects the slot |
+| Open picture | Opens a PNG file for the selected slot through the file dialog. Disabled while a dialog is open, and when the slot has no place for a picture. During a search, slot A counts as a place, because every arrangement has it |
+| Path field | Opens the PNG file at a typed path for the selected slot. It ignores spaces around the path and expands a leading `~/` to the home directory. Disabled when the slot has no place for a picture, as for "Open picture" |
 | Remove | Returns the slot to its plain colour and its placement to the default, clears the message of a refused picture, and discards an opening that still runs. Enabled when the slot has a picture or such a message. A replaced picture instead leaves its placement to the new one |
 | Source panel | The picture of the selected slot with the outline of its polygon over it, fields for the offset, angle, and scale, and a reset link (Section 7.3) |
 | Colour editor | The twelve default colours, and behind the link "More", sliders for hue, saturation, and brightness and a field that takes the colours of SCN-1 of `docs/design/scene.md` |
@@ -162,7 +162,7 @@ The thumbnail of a signature shows the parity colouring where it needs no search
 
 A click on the canvas selects the slot of the tile under the pointer, which is `Location::colour`, and makes that tile the edited tile. The tile is outlined with or without a picture, so the artist sees which tile an opened picture will fill. On a domain without a mask polygon, which takes no pictures, a click only selects the slot.
 
-The editing ends with `Escape`, with a click in the picture area outside the tiling, and with the choice of another slot in the slot list, because the tile does not belong to that slot. It also ends with a change of symmetry, tiles (G6), or shape (G11), because the tile then no longer exists.
+The editing ends with `Escape`, with a click in the picture area outside the tiling, and with the choice of another slot in the slot list, because the tile does not belong to that slot. It also ends with a change of symmetry, tiles, or shape (G11), because the tile then no longer exists, and with the result of a search for the present polygons, because the tile can then belong to another slot.
 
 | Action | Effect |
 | --- | --- |
@@ -189,13 +189,13 @@ The keys act while the canvas has the focus, which a press on it gives. `Ctrl+O`
 
 The GUI moves the view through `dragged`, `zoomed`, and `turned` of `Renderer` (Section 5.38 of `docs/design/render.md`), and keeps the last view when one of them returns `None`. A pan starts from the view and the pointer position at the start of the gesture. A turn, the wheel, and the keys start from the view in the document, so that quick steps add up before the next frame appears. The home action also undoes the turn that a drag along a loop can leave.
 
-The frame on screen keeps its renderer, which serves these methods, `shows`, `locate`, and `picture_outline`. The window converts each pointer position to the pixels of that frame, which can have half the size of the picture area (Section 8.1), so the result matches what the artist sees. After a change of symmetry, neither the pointer nor the keys move the view until the first frame of the new tiling is on screen.
+The frame on screen keeps its renderer, which serves these methods, `shows`, `locate`, and `picture_outline`. The window converts each pointer position to the pixels of that frame, which can have half the size of the picture area (Section 8.1), so the result matches what the artist sees. After a change of symmetry, neither the pointer nor the keys move the view until the first frame of the new tiling is on screen. After a change of tiles, or the result of the search for them, they still move the view, but a click does nothing until the next frame.
 
 When the view, the model, or the size of the picture area changes during a drag, such as by the wheel, the gesture starts again at the present pointer position and from the new view. A picture drag starts again from the present placement in the same way, and takes a new derivative when the frame of the new view arrives. So does a picture drag that starts while the canvas still shows an older view.
 
 A change of the model or the size of the picture area can leave the view beyond the pan limit. The render thread then draws the view that `Renderer::within_pan_limit` returns, and the document takes that view when the frame arrives, unless its own view has changed since the request.
 
-During a picture drag, the GUI converts the pointer movement to a change of the `offset` with the derivative of `Location::picture` (Section 5.39 of `docs/design/render.md`) at the start of the drag. It takes that derivative by differences over at most half a pixel inside the tile. The drag can then leave the tile and continue without a jump. The picture follows the pointer exactly in the plane, and to first order elsewhere. When the tile is too small for the differences, the drag pans.
+During a picture drag, the GUI converts the pointer movement to a change of the `offset` with the derivative of `Location::picture` (Section 5.39 of `docs/design/render.md`) at the start of the drag. It takes that derivative by differences over at most half a pixel inside the tile. The drag can then leave the tile and continue without a jump. The picture follows the pointer exactly in the plane, and to first order elsewhere. A picture on a hyperbolic or spherical polygon also bends along the mirror lines inside it, because the face mask map takes each triangle of the polygon on its own (Section 5.31 of `docs/design/render.md`). A picture that is dragged across such a line can therefore drift from the pointer. When the tile is too small for the differences, the drag pans.
 
 The arrow keys and the turn of a picture act as seen on the edited tile, also when it is mirrored or turned. They take the same derivative at the pixel of the tile nearest to the mean of its visible pixels, and at the clicked pixel until the outline is known. An arrow key moves the picture along the derivative of its screen direction, and a turn takes the sign of the determinant. When no pixel of the tile is visible, they follow the axes of the mask, as if the tile were neither mirrored nor turned.
 
@@ -215,21 +215,21 @@ The panel applies the inverse of these movements to the picture placement. The n
 | --- | --- |
 | The signature does not parse | A message under the field with the reason, and the wrong characters selected in the field. The message starts with the position of the first of them, unless the whole text is wrong |
 | The signature is valid, but its tiling cannot be built | A message under the field that names the signature, and says that Escher cannot draw it yet or gives the reason |
-| The search for the default colouring stops at its limit | The tiles in one colour, and the reason in the status line until the next symmetry |
+| The search for the default colouring stops at its limit | The tiles in one colour, and the reason in the status line while the basic tiles of this symmetry are chosen |
 | The view reaches a pan limit | "The view cannot move further." in the status line, with a link to the home view, until the view next changes or the artist chooses Home |
 | A frame cannot be drawn | A message in the status line with the reason, until a frame succeeds |
 | The picture cannot be read, is not a PNG file, or is over a limit | A message below the path field with the file name and the reason, shown while the slot of the picture is selected, until the artist opens or removes a picture there. A slot without a picture also loses the message when a change of symmetry removes the slot |
 | A file dialog returns nothing | A note that nothing was chosen, and that a path can be typed if no dialog appeared. It appears below the path field of the right panel, or below "Choose file" in the export panel |
-| The symmetry takes no pictures | A note below the slot list |
-| A search runs on the search thread (G6) | The canvas of Section 8.2, and "Finding the arrangement", or from G10 "Finding the colouring", in the status line. The controls stay active |
-| Such a search finds nothing or stops at its limit (G6). For the default arrangement, the error kinds are `NoArrangement` and `DefaultArrangementSearchStopped` | The tiles in the plain colour of slot A, with the pictures greyed. The status line says that no arrangement was found up to the largest number of pictures, or that the search stopped and one may exist |
+| The symmetry or the polygons take no pictures | A note below the slot list |
+| The chosen tiles wait for a search | The canvas of Section 8.2, and "Finding the arrangement", or from G10 "Finding the colouring", in the status line. The controls stay active, but no export can start (GUI-14), as a note in the export panel explains |
+| Such a search fails, finds nothing, or stops at its limit | The tiles in the plain colour of slot A, with the pictures greyed. The status line gives the reason. After a stopped search, it says that an arrangement may exist |
 | The size of an export is not accepted | A message in the export panel with the reason. The export cannot start, and a refused width or height does not change the picture area |
 | An export starts with a blank path | A message in the export panel that asks for the path |
 | An export fails | A message with the file name and the reason, where Section 9 puts the messages of an export |
 
-The pan limit message appears when `dragged` returns `None` and `shows` is `true` for both positions, so a pointer that leaves the disk or the ball during a drag causes no message. The status line shows one message at a time: the pan limit first, then a failed frame, then a stopped search. A new symmetry clears all three.
+The pan limit message appears when `dragged` returns `None` and `shows` is `true` for both positions, so a pointer that leaves the disk or the ball during a drag causes no message. The status line shows one message at a time: the pan limit first, then a failed frame, then the message on the colouring of the basic tiles or on the arrangement of the polygons. A change of symmetry or tiles clears the first two.
 
-GUI-11. The GUI MUST leave the document as it was after an error, because the artist would otherwise lose work to a typing mistake. A search without a result (G6) also keeps every picture and placement in the document, and the greying is display only. Messages appear beside the control, in the toolbar, or in the status line, and no error opens a dialog that blocks the window.
+GUI-11. The GUI MUST leave the document as it was after an error, because the artist would otherwise lose work to a typing mistake. A search without a result also keeps every picture and placement in the document, and the greying is display only. Messages appear beside the control, in the toolbar, or in the status line, and no error opens a dialog that blocks the window.
 
 ## 8. Threads
 
@@ -239,12 +239,12 @@ The application has these threads:
 | --- | --- |
 | UI thread | The Slint event loop, and the only writer of the document |
 | Render thread | Builds domains, searches the default colouring, takes render requests, and renders the rows on its own rayon pool with one thread fewer than the machine has, and at least one |
-| Search thread (G6) | The searches for arrangements and, from G10, for other colourings |
+| Search thread | The searches for arrangements and, from G10, for other colourings |
 | File thread | Reads and decodes the pictures, in the order in which they were opened, and shrinks a copy of each for the panels. A newer opening for the same slot replaces one that the thread has not taken yet |
 | Dialog thread | The file dialogs, one at a time |
 | Export thread | One export at a time, from the check of the path to the finished file. It renders on a second pool with half the threads of the machine, and at least one |
 
-The search for the default colouring is short, so it needs no thread of its own. Domains stay on the render thread when the search thread is added, because a new symmetry would otherwise wait behind a search. File dialogs and exports have threads of their own, so that neither an open dialog nor a long export blocks a typed path. The libraries start no threads, so the pools belong to `escher-gui` (RND-2).
+The search for the default colouring is short, so it needs no thread of its own. Domains are not built on the search thread, because a new symmetry would otherwise wait behind a search. File dialogs and exports have threads of their own, so that neither an open dialog nor a long export blocks a typed path. The libraries start no threads, so the pools belong to `escher-gui` (RND-2).
 
 GUI-12. The UI thread MUST NOT render, build a domain, search, or read or write a file, because each of these can take longer than a frame and would freeze the window.
 
@@ -268,19 +268,21 @@ While the view moves, the outline is hidden. While a picture moves, the outline 
 
 GUI-13. The canvas MUST show complete frames only, because a frame with bands of two views looks torn.
 
-The render thread fills a `SharedPixelBuffer` and leaves it for the UI thread in a mailbox, which holds one frame and replaces it by a newer one. The UI thread makes the `Image`, which cannot cross threads [SLINT-API]. The file, dialog, and export threads leave their results in the same mailbox, and the export thread also leaves its progress there. The mailbox keeps every picture until the UI thread takes it. Slint does not merge posted closures, so a thread calls `Weak::upgrade_in_event_loop` only when the mailbox was empty.
+The render thread fills a `SharedPixelBuffer` and leaves it for the UI thread in a mailbox, which holds one frame and replaces it by a newer one. The UI thread makes the `Image`, which cannot cross threads [SLINT-API]. The search, file, dialog, and export threads leave their results in the same mailbox, and the export thread also leaves its progress there. The mailbox keeps every picture until the UI thread takes it. Slint does not merge posted closures, so a thread calls `Weak::upgrade_in_event_loop` only when the mailbox was empty.
 
 A frame has the physical pixel size of the picture area, or half of it. The UI thread makes no request for an area with a side of 0, because an empty buffer causes a panic. An export in the shape of the canvas takes the last shape without a side of 0.
 
-Every typed signature carries a number. The UI thread drops a domain whose number is not the latest, and a frame of an earlier symmetry. Each opening of a picture also carries a number, and the UI thread drops a picture or a refusal whose number is not the latest of its slot.
+Every typed signature carries a number. The UI thread drops a domain whose number is not the latest, and a frame of an earlier symmetry or of earlier tiles. Each opening of a picture also carries a number, and the UI thread drops a picture or a refusal whose number is not the latest of its slot.
 
 ### 8.2. Searches
 
 While the render thread builds a domain and searches its default colouring, the last tiling stays on the canvas.
 
-The rest of this section is planned with the search thread (G6). The search for the default arrangement can take seconds, so the window needs a state for the wait. The thread works on a `RegularTiling`, which holds no reference to the domain. A search cannot be cancelled. The search thread therefore runs one at a time, and holds one waiting request, which a newer one replaces. Every request carries a number, as a signature does.
+The search for the default arrangement can take seconds, so the window has a state for the wait. The search thread works on a `RegularTiling`, which holds no reference to the domain. A search cannot be cancelled, so the UI thread gives the search thread one tiling at a time. After each result, it asks for the polygons that are chosen then, unless their result is known. Polygons that the artist has left in the meantime therefore cost no search.
 
-Until such a search returns, the canvas shows the plain colour of slot A: on the basic tiles, or on the polygons through the Wythoff fill, which needs no search. The parity colouring appears at once where it needs none. The slot list fills in when the result is known. A result stays available for the session.
+A result carries its tiling and no number, because it holds for that tiling whenever it arrives. The window keeps every result, also a failed one, until it closes, so neither a changed picture nor a return to the same polygons needs a new search.
+
+Until the search returns, the canvas shows the polygons in the plain colour of slot A through the Wythoff fill, which needs no search. The slot list fills in when the result is known. A search for a colouring (G10) shows the basic tiles in that colour instead, and the parity colouring (G10) appears at once where it needs no search.
 
 ## 9. PNG Export
 
@@ -294,7 +296,7 @@ The export panel has these settings:
 
 The picture area is the largest rectangle of the chosen shape that fits on the canvas, with grey around it. It keeps this shape after the panel closes. A typed width and height change it on Enter, when the field loses the focus, or when the export starts. Every screen map scales with the size of the image, so the same `View` shows the same part of the tiling on the canvas and in the export.
 
-GUI-14. An export MUST use the document as it is when the artist starts it, at the size and samples of the panel, and MUST leave out the outline of the edited tile, because the artist exports the tiling on the canvas and the outline is a tool. A view beyond the pan limit moves back as on the canvas (Section 7.2).
+GUI-14. An export MUST use the document as it is when the artist starts it, at the size and samples of the panel, and MUST leave out the outline of the edited tile, because the artist exports the tiling on the canvas and the outline is a tool. It MUST NOT start while the chosen polygons wait for the result of a search, because the canvas then shows plain polygons and the file would lack the pictures. After a search without a result, it writes the plain polygons of the canvas. A view beyond the pan limit moves back as on the canvas (Section 7.2).
 
 "Choose file" opens the save dialog, whose answer fills the path field. The artist can also type a path there, which the panel reads as the path field of a picture does (Section 7.1). "Export image" starts the export. A name without an extension gets `.png`, and any other extension stays.
 
@@ -348,8 +350,8 @@ The development container lacks `libXcursor`, so the application runs there on W
 
 | Layer | Oracle | What it catches |
 | --- | --- | --- |
-| State tests, without a window | The rules of Sections 6.2, 7.2, and 7.4, and the table of Section 6.1 | A wrong movement of the view, stale parts, and lost pictures or placements |
-| Picture drags, wheel steps, and arrow keys, without a window | The image positions that `Renderer::locate` gives before and after, on straight and mirrored tiles | A picture that does not follow the pointer, or moves or turns the wrong way on a mirrored tile |
+| State tests, without a window | The rules of Sections 6.2, 7.2, 7.4, and 8.2, and the table of Section 6.1 | A wrong movement of the view, stale parts, lost pictures or placements, and a search that is repeated or changes other tiles than its own |
+| Picture drags, wheel steps, and arrow keys, without a window | The image positions that `Renderer::locate` gives before and after, on straight and mirrored tiles and, for drags, on polygons | A picture that does not follow the pointer, or moves or turns the wrong way on a mirrored tile |
 | The outline of the edited tile, and the drawing commands and the movements of the outline in the source panel | Pixels, commands, and movements written by hand | A line at the wrong place, and a drag in the panel that moves the picture the wrong way |
 | Reading of picture files | Files that the test writes, each wrong in one way | A damaged, large, or foreign file that is accepted, and a message without its reason |
 | Preview schedule, with scripted requests and pass times in place of the renderer | The order and the kind of the passes of Section 8.1 | A starved preview, and a missing full pass |
@@ -365,8 +367,7 @@ Each milestone merges on its own.
 
 | Milestone | Result | Needs |
 | --- | --- | --- |
-| G6 | Whole pictures on the polygons of a regular tiling, with the search thread | None |
-| G8 | Thumbnails of the signatures and tilings, and the look panel. The core is complete | G6 |
+| G8 | Thumbnails of the signatures and tilings, and the look panel. The core is complete | None |
 | G9 | JPEG pictures | None |
 | G10 | Choice of a colouring and an arrangement, and tilings with several kinds of polygon | G8 |
 | G11 | Shape sliders | G8 |

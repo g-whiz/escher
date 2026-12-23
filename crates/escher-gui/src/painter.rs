@@ -15,6 +15,7 @@ use crate::outline::{Outline, Seen, Spot, Target, Trace, middle_pixel};
 use crate::preview::{self, Event, Outcome, Pass, Stage};
 use crate::session::{Request, Shown};
 use crate::symmetry::{Symmetry, explained};
+use crate::threads::spawn;
 
 const BORDER: f64 = 0.002;
 const THINNEST_FAST_BORDER: f64 = 1.1;
@@ -53,10 +54,7 @@ impl Painter {
             drawn: None,
             traced: None,
         };
-        std::thread::Builder::new()
-            .name("render".to_owned())
-            .spawn(move || preview::run(&mut worker))
-            .map_err(Error::threads)?;
+        spawn("render", move || preview::run(&mut worker))?;
         Ok(Self { work })
     }
 
@@ -94,7 +92,7 @@ impl RenderWorker {
         if self.traced == Some((request.place, number)) {
             return true;
         }
-        let Ok(fill) = request.symmetry.fill(request.paints.clone()) else {
+        let Ok(fill) = request.fill() else {
             return true;
         };
         let Ok((renderer, _)) = renderer(
@@ -150,10 +148,7 @@ impl RenderWorker {
             Pass::FastHalfSize => (request.width.div_ceil(2), request.height.div_ceil(2)),
         };
         let failed = |reason| format!("Escher cannot draw the tiling: {reason}.");
-        let fill = request
-            .symmetry
-            .fill(request.paints.clone())
-            .map_err(failed)?;
+        let fill = request.fill().map_err(failed)?;
         let (renderer, view) = renderer(request, &fill, pass.into(), width, height)
             .map_err(|error| failed(explained(&error)))?;
         let mut pixels = SharedPixelBuffer::new(width, height);
@@ -326,6 +321,7 @@ mod tests {
     use crate::preview::{Outcome, Pass, Stage as _};
     use crate::session::Request;
     use crate::symmetry::Symmetry;
+    use crate::tiles::Tiles;
 
     fn worker() -> RenderWorker {
         RenderWorker {
@@ -349,6 +345,7 @@ mod tests {
             look: 1,
             place: 1,
             symmetry,
+            tiles: Tiles::Basic,
             paints,
             edited: None,
             model: HyperbolicModel::Disk,
@@ -455,10 +452,7 @@ mod tests {
             let count = pixels.iter().filter(|&&pixel| pixel == [0; 3]).count();
             f64::from(u32::try_from(count).unwrap_or(u32::MAX))
         };
-        let fill = request
-            .symmetry
-            .fill(request.paints.clone())
-            .expect("the fill is valid");
+        let fill = request.fill().expect("the fill is valid");
         let options = RenderOptions::builder(fill)
             .size(300, 300)
             .samples(1)

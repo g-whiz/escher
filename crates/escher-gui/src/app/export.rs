@@ -199,6 +199,7 @@ impl ExportPanel {
             Ok(Size { width, height }) => (format!("{width} x {height} pixels"), String::new()),
             Err(problem) => (String::new(), problem),
         };
+        state.set_waiting(session.awaits_arrangement());
         state.set_size(text.into());
         state.set_size_problem(problem.into());
     }

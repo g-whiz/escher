@@ -9,13 +9,13 @@ use escher_render::encode_png;
 use rayon::{ThreadPool, ThreadPoolBuilder};
 
 use crate::error::{Error, Result};
-use crate::files::spawn;
 use crate::mailbox::{Delivery, Mailbox};
 use crate::news::NewsSender;
 use crate::painter::{Quality, draw_rows, renderer};
 use crate::save::{Destination, Stop};
 use crate::session::Request;
 use crate::symmetry::explained;
+use crate::threads::spawn;
 
 #[derive(Debug)]
 pub(crate) struct Export {
@@ -130,10 +130,7 @@ impl Export {
         progress: impl Fn(u32) + Sync,
     ) -> core::result::Result<Vec<u8>, Stop> {
         let request = &self.request;
-        let fill = request
-            .symmetry
-            .fill(request.paints.clone())
-            .map_err(Stop::Failed)?;
+        let fill = request.fill().map_err(Stop::Failed)?;
         let quality = Quality::exact(self.samples);
         let failed = |error| Stop::Failed(explained(&error));
         let (renderer, _) =
@@ -181,6 +178,7 @@ mod tests {
     use crate::save::{Destination, Stop};
     use crate::session::Request;
     use crate::symmetry::Symmetry;
+    use crate::tiles::Tiles;
 
     fn pool(threads: usize) -> ThreadPool {
         ThreadPoolBuilder::new()
@@ -217,6 +215,7 @@ mod tests {
                 look: 1,
                 place: 1,
                 symmetry,
+                tiles: Tiles::Basic,
                 paints,
                 edited: None,
                 model: HyperbolicModel::Klein,
@@ -251,19 +250,14 @@ mod tests {
         assert_eq!(percents.len(), 100);
         assert_eq!(percents.iter().max(), Some(&100));
         let request = &export.request;
-        let options = RenderOptions::builder(
-            request
-                .symmetry
-                .fill(request.paints.clone())
-                .expect("the fill is valid"),
-        )
-        .size(150, 100)
-        .samples(2)
-        .border_width(0.2)
-        .model(HyperbolicModel::Klein)
-        .view(request.view)
-        .build()
-        .expect("the options are valid");
+        let options = RenderOptions::builder(request.fill().expect("the fill is valid"))
+            .size(150, 100)
+            .samples(2)
+            .border_width(0.2)
+            .model(HyperbolicModel::Klein)
+            .view(request.view)
+            .build()
+            .expect("the options are valid");
         let (expected, _) = Renderer::new(&request.symmetry.domain, options)
             .expect("the domain has a renderer")
             .render();

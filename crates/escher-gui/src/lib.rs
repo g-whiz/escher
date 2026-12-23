@@ -1,12 +1,12 @@
 //! Opens the window of Escher, in which an artist chooses a symmetry, fills
-//! its tiles with pictures, moves about its tiling, and exports it as a PNG
-//! file.
+//! its tiles or the polygons that they form with pictures, moves about its
+//! tiling, and exports it as a PNG file.
 //!
 //! The crate sits on top of the others. `escher-domain` builds the
 //! fundamental domain of the typed signature, `escher-scene` picks its
 //! colours, and `escher-render` draws it on threads of this crate, so that
-//! the window never waits for a drawing or a file. Use the program `escher` of
-//! `escher-cli` instead for images without a window.
+//! the window never waits for a drawing, a search, or a file. Use the program
+//! `escher` of `escher-cli` instead for images without a window.
 //!
 //! [`run`] is the whole program. [`App`] is the window with its state, for a
 //! caller that starts the event loop itself.
@@ -40,10 +40,13 @@ mod painter;
 mod panel;
 mod preview;
 mod save;
+mod search;
 mod session;
 mod slots;
 mod source;
 mod symmetry;
+mod threads;
+mod tiles;
 #[expect(
     clippy::let_underscore_must_use,
     clippy::panic,

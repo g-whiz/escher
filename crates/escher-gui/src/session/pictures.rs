@@ -4,7 +4,7 @@ use escher_render::{Colour, Location, PicturePlacement, Renderer, Tile};
 use glam::{DMat2, DVec2};
 use slint::Image;
 
-use super::{DragPath, Session, WHEEL_STEP};
+use super::{DragPath, Session, Shown, WHEEL_STEP};
 use crate::outline::{Seen, Spot, Target, Trace};
 use crate::slots::{Picture, Slot, Slots, placement_text};
 use crate::source::{Source, mean, reshaped};
@@ -176,7 +176,7 @@ impl Session {
     }
 
     pub(super) fn choose_tile(&mut self, at: DVec2) {
-        let Some(shown) = &self.shown else {
+        let Some(shown) = self.shown_tiles() else {
             return;
         };
         let at = self.pixels(shown, at);
@@ -233,6 +233,12 @@ impl Session {
 
     pub(crate) fn is_over_picture(&self, at: DVec2) -> bool {
         self.derivative_at(at).is_some()
+    }
+
+    fn shown_tiles(&self) -> Option<&Shown> {
+        self.shown
+            .as_ref()
+            .filter(|shown| shown.number == self.laid)
     }
 
     fn shows_the_place(&self) -> bool {
@@ -358,7 +364,7 @@ impl Session {
 
     fn polygon(&self, slot: usize) -> Option<Vec<DVec2>> {
         let picture = &self.slots.shown_picture(slot)?.image;
-        let renderer = &self.shown.as_ref()?.renderer;
+        let renderer = &self.shown_tiles()?.renderer;
         let colour = u32::try_from(slot).ok()?;
         renderer.picture_outline(colour, picture.width(), picture.height())
     }

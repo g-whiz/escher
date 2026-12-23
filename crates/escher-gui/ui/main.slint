@@ -1,6 +1,7 @@
 import { Button, ComboBox, LineEdit, Palette, ScrollView, Slider } from "std-widgets.slint";
 import { ExportBrief, ExportPanel, ExportState } from "export.slint";
 import { Entry, Heading, Link, Note, Problem } from "parts.slint";
+import { TilesChoice } from "tiles.slint";
 
 export { ExportStage, ExportState } from "export.slint";
 
@@ -175,11 +176,13 @@ export component MainWindow inherits Window {
     in property <bool> outline-shown;
     in property <int> outline-x;
     in property <int> outline-y;
+    in property <[string]> tiles-names;
+    in property <int> tiles-chosen;
     in property <[SlotRow]> slots;
     in property <int> selected-slot;
     in property <string> selected-letter;
     in property <bool> slot-active;
-    in property <bool> slot-has-place;
+    in property <bool> slot-can-open;
     in property <bool> slot-removable;
     in property <string> picture-error;
     in property <string> picture-hint;
@@ -217,6 +220,7 @@ export component MainWindow inherits Window {
     callback area-changed();
     callback news-arrived();
     callback over-picture(x: length, y: length) -> bool;
+    callback choose-tiles(index: int);
     callback slot-chosen(slot: int);
     callback open-picture();
     callback path-entered(text: string);
@@ -576,6 +580,14 @@ export component MainWindow inherits Window {
                                 text: "Tiles";
                             }
 
+                            if root.tiles-names.length > 1: TilesChoice {
+                                names: root.tiles-names;
+                                chosen: root.tiles-chosen;
+                                choose(index) => {
+                                    root.choose-tiles(index);
+                                }
+                            }
+
                             for row in root.slots: SlotButton {
                                 content: row;
                                 selected: row.slot == root.selected-slot;
@@ -593,7 +605,7 @@ export component MainWindow inherits Window {
                                 Button {
                                     horizontal-stretch: 1;
                                     text: "Open picture for " + root.selected-letter;
-                                    enabled: root.slot-has-place && !root.dialog-open;
+                                    enabled: root.slot-can-open && !root.dialog-open;
                                     clicked => {
                                         root.open-picture();
                                     }
@@ -611,7 +623,7 @@ export component MainWindow inherits Window {
                             LineEdit {
                                 accessible-label: "Path of a picture";
                                 placeholder-text: "Or type the path of a PNG file";
-                                enabled: root.slot-has-place;
+                                enabled: root.slot-can-open;
                                 accepted(text) => {
                                     root.path-entered(text);
                                 }
