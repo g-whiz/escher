@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use escher_group::SearchBudget;
 use escher_render::{Colour, Fill, Paint, Wythoff};
 use escher_scene::{DefaultArrangement, ErrorKind, RegularTiling, default_colours, wythoff_fill};
@@ -8,7 +10,7 @@ use crate::symmetry::{Symmetry, counted, explained};
 pub(crate) enum Tiles {
     Basic,
     Polygons {
-        tiling: Box<RegularTiling>,
+        tiling: Arc<RegularTiling>,
         arrangement: Arrangement,
     },
 }
@@ -18,7 +20,7 @@ pub(crate) enum Arrangement {
     Awaited,
     Missing(String),
     Found {
-        arrangement: Box<DefaultArrangement>,
+        arrangement: Arc<DefaultArrangement>,
         colours: Vec<Colour>,
     },
 }
@@ -33,7 +35,7 @@ impl Arrangement {
         });
         match found {
             Ok((colours, arrangement)) => Self::Found {
-                arrangement: Box::new(arrangement),
+                arrangement: Arc::new(arrangement),
                 colours,
             },
             Err(error) => Self::Missing(missing(tiling, error.kind(), &explained(&error))),
@@ -41,7 +43,33 @@ impl Arrangement {
     }
 }
 
+impl PartialEq for Tiles {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Basic, Self::Basic) => true,
+            (
+                Self::Polygons {
+                    tiling,
+                    arrangement: _,
+                },
+                Self::Polygons {
+                    tiling: other,
+                    arrangement: _,
+                },
+            ) => tiling == other,
+            (Self::Basic, Self::Polygons { .. }) | (Self::Polygons { .. }, Self::Basic) => false,
+        }
+    }
+}
+
 impl Tiles {
+    pub(crate) fn of(tiling: Option<RegularTiling>) -> Self {
+        tiling.map_or(Self::Basic, |tiling| Self::Polygons {
+            tiling: Arc::new(tiling),
+            arrangement: Arrangement::Awaited,
+        })
+    }
+
     pub(crate) fn tiling(&self) -> Option<&RegularTiling> {
         match self {
             Self::Basic => None,
@@ -106,6 +134,8 @@ fn missing(tiling: &RegularTiling, kind: ErrorKind, cause: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use escher_group::SearchBudget;
     use escher_render::{Colour, Paint};
     use escher_scene::ErrorKind;
@@ -142,7 +172,7 @@ mod tests {
             .iter()
             .map(|tiling| {
                 let tiles = Tiles::Polygons {
-                    tiling: Box::new(tiling.clone()),
+                    tiling: Arc::new(tiling.clone()),
                     arrangement: Arrangement::Awaited,
                 };
                 let paints = vec![Paint::Solid(Colour::WHITE)];

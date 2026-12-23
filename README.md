@@ -16,7 +16,7 @@ The workspace holds the command-line tool, the window application, six libraries
 | Crate | Use it to |
 | --- | --- |
 | [escher-cli](https://github.com/g-whiz/escher/tree/main/crates/escher-cli) | Run the command-line tool `escher`, with its commands `info`, `render`, and `render-masks`. |
-| [escher-gui](https://github.com/g-whiz/escher/tree/main/crates/escher-gui) | Fill the tiles of a signature, or the polygons of a regular tiling, with pictures and colours in a window, change the view, the borders, and the background, and export the tiling as a PNG file. |
+| [escher-gui](https://github.com/g-whiz/escher/tree/main/crates/escher-gui) | Fill the tiles of a signature, or the polygons of a regular tiling, with pictures and colours in a window, change the view, the borders, and the background, undo and redo changes, and export the tiling as a PNG file. |
 | [escher-scene](https://github.com/g-whiz/escher/tree/main/crates/escher-scene) | Choose the default colours, colourings, and arrangements of a tiling and build its fills, in a program that lets a user pick them. |
 | [escher-render](https://github.com/g-whiz/escher/tree/main/crates/escher-render) | Render the tiling of a fundamental domain into an image and encode it as a PNG file. |
 | [escher-domain](https://github.com/g-whiz/escher/tree/main/crates/escher-domain) | Build and verify the fundamental domain of a signature and the side pairings of its group. |
@@ -89,6 +89,8 @@ The panel also shows the whole picture with the outline of the tile over it. You
 To give the tiles of a letter a plain colour, click one of the colours at the bottom of the panel, or click `More` to mix your own. This colour also shows where a picture is transparent or does not cover the tile.
 
 To change the width and the colour of the borders, the background, or the shading of a ball, click `Look` above the tiling. `Close` brings the panel for the pictures back.
+
+To take back a change, click `Undo` above the tiling or press Ctrl+Z. `Redo` or Ctrl+Shift+Z restores it.
 
 To save the tiling as a PNG file, click `Export` above the tiling. In the panel that opens, you can change the shape and the size of the image, whose longer side has 4096 pixels by default. Type the path of the file, such as `/tmp/tiling.png`, or click `Choose file`. A name without an extension gets `.png`. Then click `Export image`.
 

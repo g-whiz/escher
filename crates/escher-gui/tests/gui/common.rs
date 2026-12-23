@@ -1,11 +1,14 @@
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use escher_gui::{App, MainWindow};
+use escher_render::encode_png;
 use i_slint_backend_testing::{AccessibleRole, ElementHandle, init_no_event_loop};
 use slint::platform::{Key, PointerEventButton, WindowEvent};
-use slint::{ComponentHandle as _, Image, LogicalPosition, LogicalSize, SharedString};
+use slint::{ComponentHandle as _, Image, LogicalPosition, LogicalSize, Model as _, SharedString};
 
 const CHANGED: f64 = 0.2;
+pub(crate) const PATH: &str = "Path of a picture";
 pub(crate) const PATIENCE: Duration = Duration::from_secs(300);
 
 pub(crate) struct Fixture {
@@ -99,6 +102,28 @@ impl Fixture {
     pub(crate) fn press(&self, key: impl Into<SharedString>) {
         self.send(WindowEvent::KeyPressed { text: key.into() });
     }
+
+    pub(crate) fn press_with(&self, held: &[Key], key: &str) {
+        for &key in held {
+            self.press(key);
+        }
+        self.press(key);
+        for text in [key.into()]
+            .into_iter()
+            .chain(held.iter().rev().map(|&key| key.into()))
+        {
+            self.send(WindowEvent::KeyReleased { text });
+        }
+    }
+
+    pub(crate) fn text_of(&self, field: &str) -> SharedString {
+        let text = self.element(field).accessible_value();
+        text.expect("a field has a text")
+    }
+
+    pub(crate) fn is_enabled(&self, label: &str) -> bool {
+        self.element(label).accessible_enabled() == Some(true)
+    }
 }
 
 pub(crate) fn has(window: &MainWindow, label: &str) -> bool {
@@ -111,6 +136,46 @@ pub(crate) fn fits(window: &MainWindow) -> bool {
     let size = window.get_canvas().size();
     i32::try_from(size.width) == Ok(window.get_pixel_width())
         && i32::try_from(size.height) == Ok(window.get_pixel_height())
+}
+
+pub(crate) fn saved(name: &str, colour: [u8; 3]) -> PathBuf {
+    let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let file = encode_png(30, 20, &colour.repeat(600)).expect("the picture is encoded");
+    std::fs::write(&path, file).expect("the picture is saved");
+    path
+}
+
+pub(crate) fn texts(fixture: &Fixture) -> Vec<SharedString> {
+    let rows = fixture.window().get_slots();
+    rows.iter().map(|row| row.text).collect()
+}
+
+pub(crate) fn shows(window: &MainWindow, colour: [u8; 3]) -> bool {
+    let pixels = window.get_canvas().to_rgb8();
+    let pixels = pixels.expect("the canvas has pixels");
+    let pixels = pixels.as_slice().iter();
+    let near = |[red, green, blue]: [u8; 3]| {
+        [(red, colour[0]), (green, colour[1]), (blue, colour[2])]
+            .iter()
+            .all(|&(found, expected)| found.abs_diff(expected) < 4)
+    };
+    pixels
+        .map(|pixel| [pixel.r, pixel.g, pixel.b])
+        .filter(|&pixel| near(pixel))
+        .count()
+        > 5000
+}
+
+pub(crate) fn select_tile_a(fixture: &Fixture) -> LogicalPosition {
+    let middle = fixture.middle_of("Tiling");
+    for step in [30.0, -30.0] {
+        let position = LogicalPosition::new(middle.x + step, middle.y + 12.0);
+        fixture.click(position);
+        if fixture.window().get_selected_slot() == 0 {
+            return position;
+        }
+    }
+    panic!("no tile A is near the middle");
 }
 
 fn changed_share(one: &Image, other: &Image) -> f64 {

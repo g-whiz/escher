@@ -21,6 +21,21 @@ pub(crate) struct Symmetry {
     pub(crate) problem: Option<String>,
 }
 
+impl PartialEq for Symmetry {
+    fn eq(&self, other: &Self) -> bool {
+        let Self {
+            signature,
+            domain: _,
+            colours: _,
+            pictures: _,
+            tilings: _,
+            chosen: _,
+            problem: _,
+        } = self;
+        *signature == other.signature
+    }
+}
+
 impl Symmetry {
     pub(crate) fn build(signature: Signature) -> Result<Self, String> {
         Self::build_with(signature, SearchBudget::DEFAULT)

@@ -1,22 +1,11 @@
-use std::path::PathBuf;
-
 use escher_gui::MainWindow;
-use escher_render::encode_png;
 use slint::platform::{Key, PointerEventButton, WindowEvent};
-use slint::{LogicalPosition, Model as _, SharedString};
+use slint::{LogicalPosition, Model as _};
 
-use crate::common::{Fixture, fits};
+use crate::common::{Fixture, PATH, fits, saved, select_tile_a, shows, texts};
 
-pub(crate) const PATH: &str = "Path of a picture";
 const FIRST: [u8; 3] = [0xe9, 0xc4, 0x6a];
 const SECOND: [u8; 3] = [0x2a, 0x9d, 0x8f];
-
-pub(crate) fn saved(name: &str, colour: [u8; 3]) -> PathBuf {
-    let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
-    let file = encode_png(30, 20, &colour.repeat(600)).expect("the picture is encoded");
-    std::fs::write(&path, file).expect("the picture is saved");
-    path
-}
 
 fn open(name: &str) -> Fixture {
     let fixture = Fixture::open();
@@ -34,44 +23,11 @@ fn open(name: &str) -> Fixture {
     fixture
 }
 
-pub(crate) fn texts(fixture: &Fixture) -> Vec<SharedString> {
-    let rows = fixture.window().get_slots();
-    rows.iter().map(|row| row.text).collect()
-}
-
 fn colours(fixture: &Fixture) -> Vec<[u8; 3]> {
     let rows = fixture.window().get_slots();
     rows.iter()
         .map(|row| [row.colour.red(), row.colour.green(), row.colour.blue()])
         .collect()
-}
-
-pub(crate) fn shows(window: &MainWindow, colour: [u8; 3]) -> bool {
-    let pixels = window.get_canvas().to_rgb8();
-    let pixels = pixels.expect("the canvas has pixels");
-    let pixels = pixels.as_slice().iter();
-    let near = |[red, green, blue]: [u8; 3]| {
-        [(red, colour[0]), (green, colour[1]), (blue, colour[2])]
-            .iter()
-            .all(|&(found, expected)| found.abs_diff(expected) < 4)
-    };
-    pixels
-        .map(|pixel| [pixel.r, pixel.g, pixel.b])
-        .filter(|&pixel| near(pixel))
-        .count()
-        > 5000
-}
-
-fn select_tile_a(fixture: &Fixture) -> LogicalPosition {
-    let middle = fixture.middle_of("Tiling");
-    for step in [30.0, -30.0] {
-        let position = LogicalPosition::new(middle.x + step, middle.y + 12.0);
-        fixture.click(position);
-        if fixture.window().get_selected_slot() == 0 {
-            return position;
-        }
-    }
-    panic!("no tile A is near the middle");
 }
 
 #[test]
@@ -153,7 +109,7 @@ fn pointer_and_wheel_change_the_picture_of_the_outlined_tile_and_not_the_view() 
         });
     };
     drag(false);
-    assert_ne!(window.get_placement_right(), "0");
+    assert_ne!(window.get_placement_right().text, "0");
     let wheel = |key: Key| {
         fixture.press(key);
         fixture.send(WindowEvent::PointerScrolled {
@@ -164,17 +120,17 @@ fn pointer_and_wheel_change_the_picture_of_the_outlined_tile_and_not_the_view() 
         fixture.send(WindowEvent::KeyReleased { text: key.into() });
     };
     wheel(Key::Control);
-    assert_eq!(window.get_placement_scale(), "105");
+    assert_eq!(window.get_placement_scale().text, "105");
     wheel(Key::Shift);
-    let turn = window.get_placement_angle();
+    let turn = window.get_placement_angle().text;
     assert!(["5", "-5"].contains(&turn.as_str()), "{turn}");
     assert!(!window.get_away_from_home());
     fixture.activate("Reset");
-    assert_eq!(window.get_placement_right(), "0");
-    assert_eq!(window.get_placement_scale(), "100");
+    assert_eq!(window.get_placement_right().text, "0");
+    assert_eq!(window.get_placement_scale().text, "100");
     drag(true);
     assert!(window.get_away_from_home());
-    assert_eq!(window.get_placement_right(), "0");
+    assert_eq!(window.get_placement_right().text, "0");
 }
 
 #[test]
@@ -186,15 +142,15 @@ fn panel_places_the_picture_and_colours_the_tile() {
     }
     fixture.type_into("Size %", "9999");
     fixture.type_into("Down %", "nothing");
-    assert_eq!(window.get_placement_right(), "250");
-    assert_eq!(window.get_placement_down(), "-12.5");
+    assert_eq!(window.get_placement_right().text, "250");
+    assert_eq!(window.get_placement_down().text, "-12.5");
     assert!(window.get_entry_refused());
     fixture.element("Type a number, such as 12.5.");
     fixture.type_into("Down %", "-12,5");
-    assert_eq!(window.get_placement_down(), "-12.5");
+    assert_eq!(window.get_placement_down().text, "-12.5");
     assert!(!window.get_entry_refused());
-    assert_eq!(window.get_placement_angle(), "45");
-    assert_eq!(window.get_placement_scale(), "2000");
+    assert_eq!(window.get_placement_angle().text, "45");
+    assert_eq!(window.get_placement_scale().text, "2000");
     let picture = fixture.middle_of("Picture");
     let to = LogicalPosition::new(picture.x + 20.0, picture.y + 10.0);
     let button = PointerEventButton::Left;
@@ -208,7 +164,7 @@ fn panel_places_the_picture_and_colours_the_tile() {
         position: to,
         button,
     });
-    assert!(window.get_placement_right().starts_with('-'));
+    assert!(window.get_placement_right().text.starts_with('-'));
     fixture.activate("Remove");
     fixture.wait("the plain tiling", |window| shows(window, FIRST));
     fixture.click(fixture.middle_of("Colour 11"));
@@ -229,7 +185,7 @@ fn typed_colour_paints_the_chosen_tile_and_other_text_changes_nothing() {
     fixture.wait("the typed colour", |window| shows(window, typed));
     fixture.type_into(field, "red");
     assert_eq!(colours(&fixture), [typed, SECOND]);
-    assert_eq!(fixture.window().get_colour_text(), "#102030");
+    assert_eq!(fixture.window().get_colour_text().text, "#102030");
 }
 
 #[test]

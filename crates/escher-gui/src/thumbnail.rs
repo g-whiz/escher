@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use escher_group::SearchBudget;
 use escher_render::{HyperbolicModel, Paint, View};
 use escher_signature::{Geometry, Signature};
@@ -98,7 +100,7 @@ fn request(entry: Entry, side: u32, stops: impl Fn() -> bool) -> Result<Option<R
         place: 0,
         tiles,
         paints,
-        symmetry,
+        symmetry: Arc::new(symmetry),
         edited: None,
         look: Look::DEFAULT.with_border(border),
         model: HyperbolicModel::Disk,
@@ -117,7 +119,7 @@ impl Entry {
     fn tiles(self, symmetry: &Symmetry) -> Tiles {
         match self.tiling(&symmetry.tilings) {
             Some(tiling) => Tiles::Polygons {
-                tiling: Box::new(tiling.clone()),
+                tiling: Arc::new(tiling.clone()),
                 arrangement: Arrangement::search(tiling, SearchBudget::DEFAULT),
             },
             None => Tiles::Basic,

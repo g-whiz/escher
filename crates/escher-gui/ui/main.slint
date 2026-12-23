@@ -1,13 +1,15 @@
-import { Button, ComboBox, LineEdit, Palette, ScrollView } from "std-widgets.slint";
+import { Button, ComboBox, Palette, ScrollView } from "std-widgets.slint";
 import { ColourEditor } from "colour.slint";
 import { ExportBrief, ExportPanel, ExportState } from "export.slint";
 import { LookPanel, LookState } from "look.slint";
 import { Entry, Heading, Link, Note, Problem } from "parts.slint";
+import { FieldText, FocusState, Section, StepState, TextField } from "steps.slint";
 import { SymmetryChoice, SymmetryState } from "symmetry.slint";
 import { TilesChoice } from "tiles.slint";
 
 export { ExportStage, ExportState } from "export.slint";
 export { LookState } from "look.slint";
+export { FieldText, StepState } from "steps.slint";
 export { SymmetryState, ThumbnailGroup, ThumbnailItem } from "symmetry.slint";
 
 export enum Command { home, cancel, zoom-in, zoom-out, turn-left, turn-right, go-left, go-right, go-up, go-down }
@@ -123,7 +125,7 @@ export component MainWindow inherits Window {
     in property <[string]> models;
     in property <bool> hyperbolic;
     in property <bool> away-from-home;
-    in-out property <string> signature;
+    in-out property <FieldText> signature;
     in-out property <int> model;
     out property <bool> panels-shown: true;
     out property <length> area-width: area.width;
@@ -147,12 +149,13 @@ export component MainWindow inherits Window {
     in property <bool> slot-can-open;
     in property <bool> slot-removable;
     in property <string> picture-error;
+    in-out property <FieldText> picture-path;
     in property <string> picture-hint;
     in-out property <string> picture-note;
     in-out property <bool> dialog-open;
     in property <[color]> swatches;
     in property <color> slot-colour;
-    in-out property <string> colour-text;
+    in-out property <FieldText> colour-text;
     in property <bool> source-shown;
     in property <image> source-picture;
     in property <string> source-outline;
@@ -160,14 +163,17 @@ export component MainWindow inherits Window {
     out property <length> source-panel-height: 176px;
     in property <length> source-width;
     in property <length> source-height;
-    in-out property <string> placement-right;
-    in-out property <string> placement-down;
-    in-out property <string> placement-angle;
-    in-out property <string> placement-scale;
+    in-out property <FieldText> placement-right;
+    in-out property <FieldText> placement-down;
+    in-out property <FieldText> placement-angle;
+    in-out property <FieldText> placement-scale;
     in property <bool> entry-refused;
     private property <bool> actions-shown: root.height >= 720px;
     private property <bool> space-held;
     private property <bool> over-tile;
+    private property <bool> look-open: LookState.open;
+    private property <bool> export-open: ExportState.open;
+    private property <int> focus-losses: FocusState.losses;
 
     callback signature-entered(text: string);
     callback model-chosen(index: int);
@@ -184,7 +190,7 @@ export component MainWindow inherits Window {
     callback open-picture();
     callback path-entered(text: string);
     callback remove-picture();
-    callback colour-chosen(colour: color);
+    callback colour-chosen(colour: color, slides: bool);
     callback colour-entered(text: string);
     callback source-grabbed(x: length, y: length);
     callback source-dragged(x: length, y: length);
@@ -223,6 +229,35 @@ export component MainWindow inherits Window {
     min-height: 560px;
     forward-focus: keys;
 
+    changed focus-losses => {
+        keys.focus();
+    }
+    changed source-shown => {
+        if !root.source-shown {
+            FocusState.end-section(Section.placement);
+        }
+    }
+    changed slot-can-open => {
+        if !root.slot-can-open {
+            FocusState.end-section(Section.picture);
+        }
+    }
+    changed slot-active => {
+        if !root.slot-active {
+            FocusState.end-section(Section.colour);
+        }
+    }
+    changed look-open => {
+        if !root.look-open {
+            FocusState.end-section(Section.border);
+            FocusState.end-section(Section.background);
+        }
+    }
+    changed export-open => {
+        if !root.export-open {
+            FocusState.end-section(Section.export);
+        }
+    }
     changed pixel-width => {
         root.area-changed();
     }
@@ -243,6 +278,14 @@ export component MainWindow inherits Window {
         focus-on-click: false;
         focus-on-tab-navigation: false;
         key-pressed(event) => {
+            if StepState.asks-undo(event) {
+                StepState.undo();
+                return accept;
+            }
+            if StepState.asks-redo(event) {
+                StepState.redo();
+                return accept;
+            }
             if event.modifiers.control && event.text.to-lowercase() == "o" {
                 root.close-export();
                 LookState.open = false;
@@ -259,6 +302,24 @@ export component MainWindow inherits Window {
             HorizontalLayout {
                 padding: 8px;
                 spacing: 8px;
+                Button {
+                    text: "Undo";
+                    enabled: StepState.can-undo;
+                    clicked => {
+                        StepState.slider-released();
+                        StepState.undo();
+                    }
+                }
+
+                Button {
+                    text: "Redo";
+                    enabled: StepState.can-redo;
+                    clicked => {
+                        StepState.slider-released();
+                        StepState.redo();
+                    }
+                }
+
                 Button {
                     text: "Home";
                     enabled: root.away-from-home;
@@ -328,10 +389,10 @@ export component MainWindow inherits Window {
                             text: "Symmetry";
                         }
 
-                        field := LineEdit {
-                            accessible-label: "Signature";
+                        field := TextField {
+                            name: "Signature";
                             placeholder-text: "Signature";
-                            text <=> root.signature;
+                            content <=> root.signature;
                             accepted(text) => {
                                 root.signature-entered(text);
                             }
@@ -604,8 +665,10 @@ export component MainWindow inherits Window {
                                 }
                             }
 
-                            LineEdit {
-                                accessible-label: "Path of a picture";
+                            TextField {
+                                name: "Path of a picture";
+                                section: Section.picture;
+                                content <=> root.picture-path;
                                 placeholder-text: "Or type the path of the file";
                                 enabled: root.slot-can-open;
                                 accepted(text) => {
@@ -674,11 +737,14 @@ export component MainWindow inherits Window {
                                         mouse-cursor: self.pressed ? grabbing : grab;
                                         pointer-event(event) => {
                                             if event.kind == PointerEventKind.down {
+                                                keys.focus();
                                                 root.source-grabbed(self.mouse-x, self.mouse-y);
                                             } else if event.kind == PointerEventKind.move {
                                                 root.source-dragged(self.mouse-x, self.mouse-y);
-                                            } else {
+                                            } else if event.kind == PointerEventKind.up {
                                                 root.source-released();
+                                            } else {
+                                                root.command(Command.cancel);
                                             }
                                         }
                                     }
@@ -692,7 +758,8 @@ export component MainWindow inherits Window {
                                     spacing: 8px;
                                     Entry {
                                         name: "Right %";
-                                        text <=> root.placement-right;
+                                        section: Section.placement;
+                                        content <=> root.placement-right;
                                         accepted(text) => {
                                             root.placement-entered(PlacementField.right, text);
                                         }
@@ -700,7 +767,8 @@ export component MainWindow inherits Window {
 
                                     Entry {
                                         name: "Down %";
-                                        text <=> root.placement-down;
+                                        section: Section.placement;
+                                        content <=> root.placement-down;
                                         accepted(text) => {
                                             root.placement-entered(PlacementField.down, text);
                                         }
@@ -711,7 +779,8 @@ export component MainWindow inherits Window {
                                     spacing: 8px;
                                     Entry {
                                         name: "Turn deg";
-                                        text <=> root.placement-angle;
+                                        section: Section.placement;
+                                        content <=> root.placement-angle;
                                         accepted(text) => {
                                             root.placement-entered(PlacementField.angle, text);
                                         }
@@ -719,7 +788,8 @@ export component MainWindow inherits Window {
 
                                     Entry {
                                         name: "Size %";
-                                        text <=> root.placement-scale;
+                                        section: Section.placement;
+                                        content <=> root.placement-scale;
                                         accepted(text) => {
                                             root.placement-entered(PlacementField.scale, text);
                                         }
@@ -735,11 +805,12 @@ export component MainWindow inherits Window {
                                 padding-top: 8px;
                                 title: "Colour of tile " + root.selected-letter;
                                 kind: "Colour";
+                                section: Section.colour;
                                 swatches: root.swatches;
                                 colour: root.slot-colour;
-                                text <=> root.colour-text;
-                                chosen(colour) => {
-                                    root.colour-chosen(colour);
+                                content <=> root.colour-text;
+                                chosen(colour, slides) => {
+                                    root.colour-chosen(colour, slides);
                                 }
                                 entered(text) => {
                                     root.colour-entered(text);

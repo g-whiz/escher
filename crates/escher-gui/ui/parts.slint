@@ -1,4 +1,5 @@
-import { LineEdit, Palette, Slider } from "std-widgets.slint";
+import { Palette, Slider } from "std-widgets.slint";
+import { FieldText, Section, StepState, TextField } from "steps.slint";
 
 export component Note inherits Text {
     in property <bool> quiet: true;
@@ -23,7 +24,8 @@ export component Problem inherits Text {
 export component Entry inherits VerticalLayout {
     width: 120px;
     in property <string> name;
-    in-out property <string> text;
+    in property <Section> section;
+    in-out property <FieldText> content;
     callback edited();
     callback accepted(text: string);
     callback left();
@@ -33,21 +35,20 @@ export component Entry inherits VerticalLayout {
         accessible-role: none;
     }
 
-    LineEdit {
+    TextField {
         min-width: 40px;
         preferred-width: 40px;
-        accessible-label: root.name;
-        text <=> root.text;
+        name: root.name;
+        section: root.section;
+        content <=> root.content;
         edited => {
             root.edited();
         }
         accepted(text) => {
             root.accepted(text);
         }
-        changed has-focus => {
-            if !self.has-focus {
-                root.left();
-            }
+        left => {
+            root.left();
         }
     }
 }
@@ -89,6 +90,14 @@ export component Channel inherits HorizontalLayout {
         value <=> root.value;
         changed => {
             root.moved();
+        }
+        released => {
+            StepState.slider-released();
+        }
+        changed has-focus => {
+            if !self.has-focus {
+                StepState.slider-released();
+            }
         }
     }
 }

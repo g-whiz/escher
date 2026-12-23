@@ -1,12 +1,14 @@
+use std::rc::Rc;
 use std::sync::Arc;
 
 use escher_render::{Colour, Location, PicturePlacement, Renderer, Tile};
 use glam::{DMat2, DVec2};
 use slint::Image;
 
+use super::requests::Subject;
 use super::{DragPath, Session, Shown, WHEEL_STEP};
 use crate::outline::{Seen, Spot, Target, Trace};
-use crate::slots::{Picture, Slot, Slots, placement_text};
+use crate::slots::{Picture, Slots, placement_text};
 use crate::source::{Source, mean, reshaped};
 use crate::ui::PlacementField;
 
@@ -41,7 +43,6 @@ pub(crate) struct Marked {
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Hold {
     slot: usize,
-    before: PicturePlacement,
     start: PicturePlacement,
     derivative: DMat2,
     stale: bool,
@@ -50,10 +51,6 @@ pub(super) struct Hold {
 impl Hold {
     pub(super) fn slot(self) -> usize {
         self.slot
-    }
-
-    pub(super) fn before(self) -> PicturePlacement {
-        self.before
     }
 
     pub(super) fn dragged(self, movement: DVec2, path: DragPath) -> Option<PicturePlacement> {
@@ -75,7 +72,7 @@ impl Hold {
 
 impl Session {
     pub(crate) fn slots(&self) -> &Slots {
-        &self.slots
+        &self.artwork.slots
     }
 
     pub(crate) fn selected(&self) -> usize {
@@ -104,7 +101,9 @@ impl Session {
     }
 
     pub(crate) fn open_picture(&mut self, slot: usize) -> Option<u64> {
-        self.slots.get_mut(slot).map(Slot::next_opening)
+        self.artwork.slots.get(slot)?;
+        self.problems.remove(&slot);
+        Some(self.requests.ask(Subject::Picture(slot)))
     }
 
     pub(crate) fn receive_picture(
@@ -113,31 +112,41 @@ impl Session {
         opening: u64,
         picture: Result<Picture, String>,
     ) {
-        let Some(target) = self.slots.get_mut(slot) else {
-            return;
-        };
-        if !target.awaits(opening) {
+        if !self.requests.take(opening) {
             return;
         }
         match picture {
-            Ok(picture) => {
-                target.picture = Some(picture);
-                self.end_drag(slot);
-                self.change_image();
+            Ok(picture) => self.make_step(|session| {
+                if let Some(target) = session.artwork.slots.get_mut(slot) {
+                    if target.picture.as_deref() != Some(&picture) {
+                        target.picture = Some(Rc::new(picture));
+                    }
+                    session.end_drag(slot);
+                    session.change_image();
+                }
+            }),
+            Err(problem) => {
+                if self.artwork.slots.keeps(slot) {
+                    self.problems.insert(slot, problem);
+                }
             }
-            Err(problem) => target.problem = Some(problem),
         }
     }
 
+    pub(crate) fn problem(&self, slot: usize) -> Option<&str> {
+        self.problems.get(&slot).map(String::as_str)
+    }
+
     pub(crate) fn remove_picture(&mut self) {
-        if let Some(slot) = self.slots.get_mut(self.selected) {
-            slot.next_opening();
+        if let Some(slot) = self.artwork.slots.get_mut(self.selected) {
             slot.picture = None;
             slot.placement = PicturePlacement::default();
+            self.problems.remove(&self.selected);
+            self.requests.forget(Subject::Picture(self.selected));
             self.end_drag(self.selected);
             self.change_image();
         }
-        if self.selected >= self.slots.active() {
+        if self.selected >= self.artwork.slots.active() {
             self.selected = 0;
         }
     }
@@ -151,7 +160,7 @@ impl Session {
     }
 
     pub(crate) fn paint(&mut self, colour: Colour) {
-        if let Some(slot) = self.slots.get_mut(self.selected)
+        if let Some(slot) = self.artwork.slots.get_mut(self.selected)
             && slot.colour != colour
         {
             slot.colour = colour;
@@ -166,7 +175,7 @@ impl Session {
 
     pub(super) fn place_picture(&mut self, slot: usize, placement: Option<PicturePlacement>) {
         if let Some(placement) = placement
-            && let Some(slot) = self.slots.get_mut(slot)
+            && let Some(slot) = self.artwork.slots.get_mut(slot)
             && slot.placement != placement
         {
             slot.placement = placement;
@@ -249,10 +258,9 @@ impl Session {
 
     pub(super) fn hold_picture(&self, at: DVec2) -> Option<Hold> {
         let slot = self.edited.as_ref()?.slot;
-        let start = self.slots.get(slot)?.placement;
+        let start = self.artwork.slots.get(slot)?.placement;
         Some(Hold {
             slot,
-            before: start,
             start,
             derivative: self.derivative_at(at)?,
             stale: !self.shows_the_place(),
@@ -264,7 +272,7 @@ impl Session {
             return;
         };
         if let Some(hold) = &mut gesture.hold
-            && let Some(slot) = self.slots.get(hold.slot)
+            && let Some(slot) = self.artwork.slots.get(hold.slot)
         {
             gesture.from = gesture.at;
             hold.start = slot.placement;
@@ -287,7 +295,7 @@ impl Session {
         if let Some(derivative) = derivative
             && let Some(gesture) = &mut self.gesture
             && let Some(hold) = &mut gesture.hold
-            && let Some(slot) = self.slots.get(hold.slot)
+            && let Some(slot) = self.artwork.slots.get(hold.slot)
         {
             gesture.from = gesture.at;
             hold.start = slot.placement;
@@ -297,7 +305,11 @@ impl Session {
     }
 
     fn picture_size(&self) -> Option<[u32; 2]> {
-        let image = &self.slots.shown_picture(self.edited.as_ref()?.slot)?.image;
+        let image = &self
+            .artwork
+            .slots
+            .shown_picture(self.edited.as_ref()?.slot)?
+            .image;
         Some([image.width(), image.height()])
     }
 
@@ -363,7 +375,7 @@ impl Session {
     }
 
     fn polygon(&self, slot: usize) -> Option<Vec<DVec2>> {
-        let picture = &self.slots.shown_picture(slot)?.image;
+        let picture = &self.artwork.slots.shown_picture(slot)?.image;
         let renderer = &self.shown_tiles()?.renderer;
         let colour = u32::try_from(slot).ok()?;
         renderer.picture_outline(colour, picture.width(), picture.height())
@@ -376,7 +388,11 @@ impl Session {
         let Some(slot) = self.edited.as_ref().map(|edited| edited.slot) else {
             return;
         };
-        let placement = self.slots.get(slot).and_then(|slot| change(slot.placement));
+        let placement = self
+            .artwork
+            .slots
+            .get(slot)
+            .and_then(|slot| change(slot.placement));
         self.place_picture(slot, placement);
         self.restart_hold();
     }
@@ -386,7 +402,12 @@ impl Session {
     }
 
     pub(crate) fn enter_placement(&mut self, field: PlacementField, text: &str) {
-        let Some(placement) = self.slots.get(self.selected).map(|slot| slot.placement) else {
+        let Some(placement) = self
+            .artwork
+            .slots
+            .get(self.selected)
+            .map(|slot| slot.placement)
+        else {
             return;
         };
         self.entry_refused = false;
@@ -414,7 +435,7 @@ impl Session {
     }
 
     pub(crate) fn source(&self, size: DVec2) -> Option<Source> {
-        let picture = &self.slots.shown_picture(self.selected)?.image;
+        let picture = &self.artwork.slots.shown_picture(self.selected)?.image;
         let [width, height] = [picture.width(), picture.height()];
         let outline = self.polygon(self.selected)?;
         Some(Source::new(size, [width, height], outline))
@@ -423,7 +444,7 @@ impl Session {
     pub(crate) fn grab_source(&mut self, size: DVec2, at: DVec2) {
         self.source_hold = self
             .source(size)
-            .zip(self.slots.get(self.selected))
+            .zip(self.artwork.slots.get(self.selected))
             .map(|(source, slot)| source.grab(slot.placement, at));
     }
 
@@ -476,7 +497,7 @@ mod tests {
     use super::{derivative, mean};
     use crate::outline::{Outline, Seen, Spot, Trace};
     use crate::session::tests::{MIDDLE, SIZE, apply, session, shown};
-    use crate::session::{Area, DragPath, Session};
+    use crate::session::{Action, Area, DragPath, Session};
     use crate::slots::{Picture, placement_text};
     use crate::ui::{Command, Grip, PlacementField};
 
@@ -658,7 +679,7 @@ mod tests {
             .expect("a tile is large");
         click(&mut session, at);
         let slot = session.selected();
-        session.grab(Grip::Slide, at);
+        session.act(Action::Drag, |session| session.grab(Grip::Slide, at));
         session.drag(at + STEP, DragPath::Free);
         let dragged = placement(&session, slot);
         session.scroll(at + STEP, 120.0);
@@ -881,7 +902,7 @@ mod tests {
         session.receive_picture(0, second, named("older.png"));
         session.receive_picture(0, second, Err("refused".to_owned()));
         let slot = session.slots().get(0).expect("the slot exists");
-        assert_eq!(slot.problem, None);
+        assert_eq!(session.problem(0), None);
         assert_eq!(
             slot.picture.as_ref().map(|picture| picture.name.as_str()),
             Some("newer.png")
@@ -891,10 +912,7 @@ mod tests {
     #[test]
     fn problem_of_a_picture_stays_with_its_slot_until_the_next_opening_or_removal() {
         let mut session = with_pictures("*442");
-        let problem = |session: &Session, slot| {
-            let slot = session.slots().get(slot).expect("the slot exists");
-            slot.problem.clone()
-        };
+        let problem = |session: &Session, slot| session.problem(slot).map(str::to_owned);
         let fail = |session: &mut Session| {
             let opening = session.open_picture(0).expect("the slot exists");
             session.receive_picture(0, opening, Err("refused".to_owned()));
@@ -909,6 +927,33 @@ mod tests {
         fail(&mut session);
         session.remove_picture();
         assert_eq!(problem(&session, 0), None);
+    }
+
+    #[test]
+    fn problem_leaves_with_a_slot_that_holds_no_picture() {
+        for has_picture in [false, true] {
+            let mut session = session("*442");
+            if has_picture {
+                put_picture(&mut session, 1);
+            }
+            let opening = session.open_picture(1).expect("the slot exists");
+            session.receive_picture(1, opening, Err("refused".to_owned()));
+            for text in ["732", "*442"] {
+                apply(&mut session, text);
+                assert_eq!(session.problem(1).is_some(), has_picture, "{text}");
+            }
+        }
+    }
+
+    #[test]
+    fn refusal_for_a_slot_that_is_gone_makes_no_problem_for_a_new_one() {
+        let mut session = session("*442");
+        let opening = session.open_picture(1).expect("the slot exists");
+        apply(&mut session, "732");
+        session.receive_picture(1, opening, Err("refused".to_owned()));
+        assert_eq!(session.problem(1), None);
+        apply(&mut session, "*442");
+        assert_eq!(session.problem(1), None);
     }
 
     #[test]

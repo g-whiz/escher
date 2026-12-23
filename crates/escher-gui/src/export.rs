@@ -231,7 +231,7 @@ mod tests {
                 number: 1,
                 version: 1,
                 place: 1,
-                symmetry,
+                symmetry: Arc::new(symmetry),
                 tiles: Tiles::Basic,
                 paints,
                 edited: None,

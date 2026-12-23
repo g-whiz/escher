@@ -1,5 +1,6 @@
-import { LineEdit, Palette } from "std-widgets.slint";
+import { Palette } from "std-widgets.slint";
 import { Channel, Heading, Link } from "parts.slint";
+import { FieldText, FocusState, Section, TextField } from "steps.slint";
 
 component Swatch inherits Rectangle {
     in property <bool> chosen;
@@ -25,10 +26,11 @@ component Swatch inherits Rectangle {
 export component ColourEditor inherits VerticalLayout {
     in property <string> title;
     in property <string> kind;
+    in property <Section> section;
     in property <[color]> swatches;
     in property <color> colour;
-    in-out property <string> text;
-    callback chosen(colour: color);
+    in-out property <FieldText> content;
+    callback chosen(colour: color, slides: bool);
     callback entered(text: string);
     private property <bool> more;
     private property <float> hue;
@@ -59,6 +61,9 @@ export component ColourEditor inherits VerticalLayout {
             text: root.more ? "Fewer" : "More";
             clicked => {
                 root.more = !root.more;
+                if !root.more {
+                    FocusState.end-section(root.section);
+                }
             }
         }
     }
@@ -71,7 +76,7 @@ export component ColourEditor inherits VerticalLayout {
             background: self.offered;
             chosen: self.offered == root.colour;
             clicked => {
-                root.chosen(self.offered);
+                root.chosen(self.offered, false);
             }
         }
     }
@@ -83,7 +88,7 @@ export component ColourEditor inherits VerticalLayout {
             maximum: 359;
             value <=> root.hue;
             moved => {
-                root.chosen(root.mixed);
+                root.chosen(root.mixed, true);
             }
         }
 
@@ -92,7 +97,7 @@ export component ColourEditor inherits VerticalLayout {
             maximum: 1;
             value <=> root.saturation;
             moved => {
-                root.chosen(root.mixed);
+                root.chosen(root.mixed, true);
             }
         }
 
@@ -101,13 +106,14 @@ export component ColourEditor inherits VerticalLayout {
             maximum: 1;
             value <=> root.brightness;
             moved => {
-                root.chosen(root.mixed);
+                root.chosen(root.mixed, true);
             }
         }
 
-        LineEdit {
-            accessible-label: root.kind + " as #rrggbb";
-            text <=> root.text;
+        TextField {
+            name: root.kind + " as #rrggbb";
+            section: root.section;
+            content <=> root.content;
             accepted(text) => {
                 root.entered(text);
             }

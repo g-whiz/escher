@@ -2,7 +2,6 @@ use escher_scene::RegularTiling;
 
 use super::Session;
 use crate::gallery::Entry;
-use crate::slots::Pictures;
 use crate::tiles::{Arrangement, Tiles};
 
 #[derive(Debug, Default)]
@@ -11,14 +10,23 @@ pub(super) struct Arrangements {
     searching: bool,
 }
 
+impl Arrangements {
+    pub(super) fn find(&self, tiling: &RegularTiling) -> Option<&Arrangement> {
+        let mut known = self.known.iter();
+        known
+            .find(|(known, _)| known == tiling)
+            .map(|(_, arrangement)| arrangement)
+    }
+}
+
 impl Session {
     pub(crate) fn tiles(&self) -> &Tiles {
-        &self.tiles
+        &self.artwork.tiles
     }
 
     pub(crate) fn awaits_arrangement(&self) -> bool {
         matches!(
-            self.tiles,
+            self.artwork.tiles,
             Tiles::Polygons {
                 arrangement: Arrangement::Awaited,
                 ..
@@ -27,7 +35,7 @@ impl Session {
     }
 
     pub(crate) fn choose_tiles(&mut self, polygons: Option<usize>) {
-        let Some(symmetry) = &self.symmetry else {
+        let Some(symmetry) = &self.artwork.symmetry else {
             return;
         };
         let tiling = polygons.and_then(|index| symmetry.tilings.get(index));
@@ -41,51 +49,38 @@ impl Session {
     }
 
     fn change_tiles(&mut self, tiling: Option<RegularTiling>) {
-        if tiling.as_ref() != self.tiles.tiling() {
-            self.at_pan_limit = false;
-            self.frame_problem = None;
-            self.lay(tiling);
+        if tiling.as_ref() != self.artwork.tiles.tiling() {
+            self.artwork.tiles = Tiles::of(tiling);
+            self.start_tiles();
         }
     }
 
     pub(super) fn polygons_of(&self, entry: Entry) -> Option<RegularTiling> {
-        entry.tiling(&self.symmetry.as_ref()?.tilings).cloned()
+        entry
+            .tiling(&self.artwork.symmetry.as_ref()?.tilings)
+            .cloned()
     }
 
     pub(super) fn same_polygons(&self) -> Option<RegularTiling> {
-        let marks = self.tiles.tiling()?.marks();
-        let tilings = &self.symmetry.as_ref()?.tilings;
+        let marks = self.artwork.tiles.tiling()?.marks();
+        let tilings = &self.artwork.symmetry.as_ref()?.tilings;
         tilings
             .iter()
             .find(|tiling| tiling.marks() == marks)
             .cloned()
     }
 
-    pub(super) fn lay(&mut self, polygons: Option<RegularTiling>) {
-        self.tiles = polygons.map_or(Tiles::Basic, |tiling| {
-            let mut known = self.arrangements.known.iter();
-            let arrangement = known
-                .find(|(known, _)| *known == tiling)
-                .map_or(Arrangement::Awaited, |(_, arrangement)| arrangement.clone());
-            Tiles::Polygons {
-                tiling: Box::new(tiling),
-                arrangement,
-            }
-        });
-        match (&self.tiles, &self.symmetry) {
-            (Tiles::Basic, Some(symmetry)) => {
-                self.slots.carry_over(&symmetry.colours, symmetry.pictures);
-            }
-            (Tiles::Polygons { arrangement, .. }, _) => match arrangement {
-                Arrangement::Awaited => self.slots.hold_back(Pictures::Awaited),
-                Arrangement::Missing(_) => self.slots.hold_back(Pictures::Refused),
-                Arrangement::Found { colours, .. } => {
-                    self.slots.carry_over(colours, Pictures::Shown);
-                }
-            },
-            (Tiles::Basic, None) => {}
-        }
-        if self.selected >= self.slots.active() {
+    pub(super) fn start_tiles(&mut self) {
+        self.at_pan_limit = false;
+        self.frame_problem = None;
+        self.follow_tiles();
+    }
+
+    fn follow_tiles(&mut self) {
+        self.artwork.settle(&self.arrangements);
+        let slots = &self.artwork.slots;
+        self.problems.retain(|&slot, _| slots.keeps(slot));
+        if self.selected >= slots.active() {
             self.selected = 0;
         }
         self.source_hold = None;
@@ -96,13 +91,13 @@ impl Session {
     }
 
     pub(crate) fn take_search(&mut self) -> Option<RegularTiling> {
-        match &self.tiles {
+        match &self.artwork.tiles {
             Tiles::Polygons {
                 tiling,
                 arrangement: Arrangement::Awaited,
             } if !self.arrangements.searching => {
                 self.arrangements.searching = true;
-                Some((**tiling).clone())
+                Some(RegularTiling::clone(tiling))
             }
             _ => None,
         }
@@ -110,9 +105,10 @@ impl Session {
 
     pub(crate) fn receive_arrangement(&mut self, tiling: RegularTiling, arrangement: Arrangement) {
         self.arrangements.searching = false;
-        self.arrangements.known.push((tiling.clone(), arrangement));
-        if self.tiles.tiling() == Some(&tiling) {
-            self.lay(Some(tiling));
+        let is_present = self.artwork.tiles.tiling() == Some(&tiling);
+        self.arrangements.known.push((tiling, arrangement));
+        if is_present {
+            self.follow_tiles();
         }
     }
 }
@@ -267,16 +263,16 @@ mod tests {
             ("*442", Some("{4,4}")),
             ("*532", Some("{5,3}")),
         ] {
-            session.apply(symmetry(text));
+            session.receive_symmetry(symmetry(text));
             assert_eq!(tiling(&session).as_deref(), expected, "{text}");
         }
         session.choose_tiles(Some(1));
         for (text, expected) in [("*642", Some("{4,6}")), ("*442", None), ("*732", None)] {
-            session.apply(symmetry(text));
+            session.receive_symmetry(symmetry(text));
             assert_eq!(tiling(&session).as_deref(), expected, "{text}");
         }
         session.choose_tiles(Some(0));
-        session.apply(symmetry("732"));
+        session.receive_symmetry(symmetry("732"));
         assert_eq!(tiling(&session), None);
         session.choose_tiles(Some(0));
         assert_eq!(tiling(&session), None);
@@ -399,14 +395,14 @@ mod tests {
         };
         let mut session = session("*442");
         let sides = |session: &Session| session.tiles().tiling().map(RegularTiling::sides);
-        session.next_number(NextTiles::Of(entry(Some("{3,7}"))));
-        session.apply(symmetry("*732"));
+        session.ask_symmetry(NextTiles::Of(entry(Some("{3,7}"))));
+        session.receive_symmetry(symmetry("*732"));
         assert_eq!(sides(&session), Some(3));
-        session.next_number(NextTiles::Same);
-        session.apply(symmetry("*832"));
+        session.ask_symmetry(NextTiles::Same);
+        session.receive_symmetry(symmetry("*832"));
         assert_eq!(sides(&session), Some(3));
-        session.next_number(NextTiles::Of(entry(None)));
-        session.apply(symmetry("*732"));
+        session.ask_symmetry(NextTiles::Of(entry(None)));
+        session.receive_symmetry(symmetry("*732"));
         assert_eq!(sides(&session), None);
         draw(&mut session);
         session.command(Command::ZoomIn);

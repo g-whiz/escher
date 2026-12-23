@@ -1,6 +1,6 @@
 //! Opens the window of Escher, in which an artist chooses a symmetry, fills
 //! its tiles or the polygons that they form with pictures, moves about its
-//! tiling, and exports it as a PNG file.
+//! tiling, undoes and redoes changes, and exports it as a PNG file.
 //!
 //! The crate sits on top of the others. `escher-domain` builds the
 //! fundamental domain of the typed signature, `escher-scene` picks its

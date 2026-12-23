@@ -41,6 +41,8 @@ The labels GUI-1 to GUI-8 and GUI-17 are withdrawn and are not reused.
 - canvas: The middle part of the window, which holds the picture area.
 - picture area: The rectangle on the canvas that shows the tiling. It has the shape of the exported image.
 - document: The value that holds the state of the application (Section 6).
+- artwork: The part of the document that undo restores: the symmetry, the tiles, all slots with the greyed ones, and the look.
+- step: One action of the artist that changed the artwork (GUI-20).
 - edited tile: The one tile, chosen by a click, on which a drag moves the picture of its slot.
 - fast pass: The rendering of a frame with one sample for each pixel.
 - full pass: The rendering of a frame with a grid of 4 by 4 samples for each pixel.
@@ -102,18 +104,56 @@ GUI-9. The GUI MUST give the border width relative to the shorter side of the pi
 
 On a change of symmetry:
 
-1. The view returns to the home view, because the present centre shows nothing meaningful in another tiling, and the renderer can refuse it in another geometry. The look stays, and the hyperbolic model stays for the next hyperbolic symmetry.
+1. The view returns to the home view, because the present centre shows nothing meaningful in another tiling, and the renderer can refuse it in another geometry. Undo and redo restore another view (GUI-19). The look stays, and the hyperbolic model stays for the next hyperbolic symmetry.
 2. The shape parameters and the colouring take their defaults. The choice between basic tiles and polygons stays where the new symmetry offers the same construction (Section 6.3), and returns to the basic tiles otherwise. A thumbnail sets it instead.
 3. Each new slot takes the colour, picture, and placement of the slot with the same letter. A slot without a predecessor starts with its default colour and no picture, or takes over the greyed slot with its letter (step 4), with its colour.
 4. A picture without a place stays in the slot list, greyed, with the reason. The greying is display only. It happens to slots beyond the new number, and to every picture on a domain without a mask polygon (Section 5.22 of `docs/design/render.md`) or on polygons without a known arrangement (Section 8.2). It returns when a later choice or the result of the search has a place for it.
 
-A change of tiles within one symmetry follows steps 3 and 4 and keeps the view. A picture that finishes decoding after a change goes to the slot letter that it was opened for, greyed when that slot is gone.
+A change of tiles within one symmetry follows steps 3 and 4 and keeps the view. A picture that finishes decoding after such a change goes to the slot letter that it was opened for, greyed when that slot is gone.
 
-GUI-10. A change of symmetry or tiles MUST NOT discard a picture or its placement, because the artist tries many symmetries with one picture and would otherwise have to open and place it again. Only removing or replacing a picture discards it.
+GUI-10. A change of symmetry or tiles MUST NOT discard a picture or its placement, because the artist tries many symmetries with one picture and would otherwise have to open and place it again. Only removing or replacing a picture, or undoing its opening, takes it out of the slot list.
 
 ### 6.3. Default Arrangement
 
 The window offers the polygons of each tiling that `RegularTiling::all` lists, and draws them in the arrangement of `RegularTiling::default_arrangement` (Section 6.3 of `docs/design/scene.md`).
+
+### 6.4. Undo and Redo
+
+The window keeps a copy of the artwork and the view from before each step, which shares the domain, the polygons, and the pictures. Undo puts back the copy from before the last step, and redo returns to the state that the undo left. A new step discards the steps that could be redone. The history begins with the first symmetry after the start, so neither this symmetry nor an earlier change can be undone.
+
+GUI-19. Undo and redo MUST restore the whole artwork and nothing else, except that the view returns with the symmetry. Movements of the view would otherwise bury the changes of the artwork, but a change of symmetry resets the view. The view therefore stays when both states have the same signature, and otherwise it is the one from the moment when the artist left the restored state.
+
+The selected slot and the edited tile stay as they are, unless the restored state has another symmetry, other tiles, or no such slot. The rules of Sections 7 and 7.2 then apply as for any such change.
+
+After undo and redo, the fields show the restored artwork, and the messages about refused entries and pictures disappear, because no copy holds them. The signature field keeps the entered text while its request runs. The path field shows no part of the artwork, so it always keeps its text.
+
+GUI-20. An action MUST make exactly one step when the artwork after it differs from the artwork before it, and no step otherwise, because each press of undo should take back one visible decision.
+
+A typed value, a chosen colour, a removed picture, or other tiles are an action each. These actions last for some time:
+
+| Action | From | To |
+| --- | --- | --- |
+| Drag of a picture, on the canvas or in the source panel | The press | The release, the end of the editing (Section 7.2), or `Escape`, which restores the placement |
+| Change by a slider | Its first change | The release of the slider or its key, the loss of its focus, or the next action |
+| Run of wheel steps or arrow keys on one picture | The first of them | The next press on the canvas or the source panel, movement of the view, entry, or choice, or `Escape` |
+
+Scaling, turning, and moving a picture are runs of their own. A picture or a symmetry that arrives and changes the artwork also ends the running action. If a drag or a slider change then goes on, the rest is a new action, and `Escape` takes a drag back only to the arrival.
+
+Undo and redo first end a run. During a drag, also one of the view, they do nothing, because the change is not complete. During a slider change, their keys do nothing either, but a click on Undo ends the change first.
+
+GUI-21. A result that arrives late MUST NOT bring back what was undone, because the artist does not control when it arrives.
+
+An opened picture and a chosen symmetry make their step when they apply, because the artist can edit the artwork until then. A refused one therefore makes no step, and the steps that could be redone stay. For polygons, the choice is the step, and the result of the search is none. A restored state takes the result that the window knows (Section 8.2), and otherwise waits for the search.
+
+GUI-24. While opened pictures or a chosen symmetry have not applied yet, undo MUST withdraw the latest of these requests and leave the artwork as it is, because the request would otherwise change the artwork right after the undo. Redo leaves the requests running, but withdraws an opening whose slot the restored state does not have.
+
+GUI-22. The window MUST keep a removed or replaced picture as long as a step holds it, because undo has to work after the file has changed or gone. Section 14 covers the memory for this.
+
+GUI-23. While the text in the focused field is not applied, the keys of undo and redo MUST act on that text and never on the artwork, not even a key that the field does not use, because the artist expects them to correct the typing. Once the text is applied, they act on the artwork.
+
+The applied text is the last one that the window put there or accepted on Enter. An entered signature or path counts as applied while its request runs, so that undo can withdraw it. When the request is refused, or a path is withdrawn, the text in the field is no longer applied.
+
+A field keeps the focus after Enter, so that the artist can try several values in it. When the focused field disappears or is disabled, the canvas takes the focus, so that the keys still work.
 
 ## 7. Window
 
@@ -121,7 +161,7 @@ The window has the canvas in the middle and these parts around it:
 
 - Left panel: the signature field, the symmetry thumbnails, and a short list of pointer and key actions. Until the artist shows or hides this list, it is hidden while the window is low, to leave room for the thumbnails.
 - Right panel: the choice of the tiles, the slot list, and for the selected slot the controls that open and remove a picture, the source panel, and the colour editor. The panel scrolls when they do not fit. The look panel or the export panel (Section 9) takes its place while it is open, and opening one closes the other.
-- Toolbar above: Home, Model, Look, and Export.
+- Toolbar above: Undo, Redo, Home, Model, Look, and Export.
 - Status line below: the signature, the geometry, the number of colours, the zoom, and messages. For polygons, the tiling and, once it is known, the number of pictures replace the number of colours.
 
 The side panels have a fixed width.
@@ -132,7 +172,8 @@ At the start, the canvas shows the default symmetry in its default colours, and 
 
 | Control | Behaviour |
 | --- | --- |
-| Signature field | Takes any supported signature in orbifold notation, ignores spaces around it, and applies it on Enter |
+| Signature field | Takes any supported signature in orbifold notation, ignores spaces around it, and applies it on Enter. Once the symmetry applies, the field shows the canonical form, unless the artist has typed something else |
+| Undo, Redo | Take back the last step, and restore it (Section 6.4). Each is disabled during a drag and when it has nothing to do. Undo also counts a running action that has changed something and a request that it can withdraw (GUI-24) |
 | Home | Returns to the home view. Disabled while the view is the home view |
 | Model | Poincare disk, half-plane, band, or Klein disk. Shown for a hyperbolic symmetry only |
 | Symmetry thumbnails | One tab each for the plane, the sphere, and the hyperbolic plane. A new symmetry opens its tab. A click applies the symmetry with the polygons or the basic tiles of the thumbnail. Within the present symmetry, it changes only the tiles |
@@ -172,12 +213,14 @@ The editing ends with `Escape`, with a click in the picture area outside the til
 | Ctrl and wheel | Scales the picture of the edited tile, by 1.05 for each step |
 | Shift and wheel | Turns the picture of the edited tile, by 5 degrees for each step |
 | Arrow keys, when the slot of the edited tile has a picture | Move the picture by a hundredth of its shorter side |
+| `Ctrl+Z` | Undo |
+| `Ctrl+Shift+Z`, `Ctrl+Y` | Redo |
 | `Ctrl+O` | Closes the look panel or the export panel, which would hide the messages about the picture, and opens a picture |
 | `Ctrl+E` | Opens the export panel |
 
 The wheel scales and turns a picture about the middle of the part that the tile takes from it, which is the mean of the corners of its polygon. The visible part then stays in place, while about the centre of the picture, which can lie far outside the tile, it would move away.
 
-The keys act while the canvas has the focus, which a press on it gives. `Ctrl+O` and `Ctrl+E` belong to the whole window. A press becomes a drag after 4 logical pixels of movement. Until then it is a click. A second button pressed during a drag starts no other drag. The release of any button ends the drag, because Slint may not report the release of the others after it.
+The keys act while the canvas has the focus, which a press on it or on the source panel gives. `Ctrl+O` and `Ctrl+E` belong to the whole window, and so do the keys of undo and redo, except while the focused field holds text that is not applied (GUI-23). A press becomes a drag after 4 logical pixels of movement. Until then it is a click. A second button pressed during a drag starts no other drag. The release of any button ends the drag, because Slint may not report the release of the others after it.
 
 The GUI moves the view through `dragged`, `zoomed`, and `turned` of `Renderer` (Section 5.38 of `docs/design/render.md`), and keeps the last view when one of them returns `None`. A pan starts from the view and the pointer position at the start of the gesture. A turn, the wheel, and the keys start from the view in the document, so that quick steps add up before the next frame appears. The home action also undoes the turn that a drag along a loop can leave.
 
@@ -206,7 +249,7 @@ The panel applies the inverse of these movements to the picture placement. The n
 | The search for the default colouring stops at its limit | The tiles in one colour, and the reason in the status line while the basic tiles of this symmetry are chosen |
 | The view reaches a pan limit | "The view cannot move further." in the status line, with a link to the home view, until the view next changes or the artist chooses Home |
 | A frame cannot be drawn | A message in the status line with the reason, until a frame succeeds |
-| The picture cannot be read, is not a PNG or JPEG file, is of a kind that Escher does not support, or is over a limit | A message below the path field with the file name and the reason, shown while the slot of the picture is selected, until the artist opens or removes a picture there. A slot without a picture also loses the message when a change of symmetry removes the slot |
+| The picture cannot be read, is not a PNG or JPEG file, is of a kind that Escher does not support, or is over a limit | A message below the path field with the file name and the reason, shown while the slot of the picture is selected, until the artist opens or removes a picture there, or uses undo or redo. A slot without a picture also loses the message when a change of symmetry removes the slot |
 | A file dialog returns nothing | A note that nothing was chosen, and that a path can be typed if no dialog appeared. It appears below the path field of the right panel, or below "Choose file" in the export panel |
 | The symmetry or the polygons take no pictures | A note below the slot list |
 | The chosen tiles wait for a search | The canvas of Section 8.2, and "Finding the arrangement", or from G10 "Finding the colouring", in the status line. The controls stay active, but no export can start (GUI-14), as a note in the export panel explains |
@@ -262,7 +305,7 @@ The render thread fills a `SharedPixelBuffer` and leaves it for the UI thread in
 
 A frame has the physical pixel size of the picture area, or half of it. The UI thread makes no request for an area with a side of 0, because an empty buffer causes a panic. An export in the shape of the canvas takes the last shape without a side of 0.
 
-Every signature, typed or from a thumbnail, carries a number. The UI thread drops a domain whose number is not the latest, and a frame or a failed frame of an earlier symmetry or of earlier tiles. Each opening of a picture also carries a number, and the UI thread drops a picture or a refusal whose number is not the latest of its slot.
+Every signature that the render thread has to build, typed or from a thumbnail, and every opening of a picture carries a number from one sequence, so undo can find the latest request. A newer signature replaces the waiting one, and a newer opening the waiting one of its slot. The UI thread drops a domain, a picture, or a refusal whose number no longer waits, because it was replaced or withdrawn. The numbers are not part of a step. The UI thread also drops a frame or a failed frame of an earlier symmetry or of earlier tiles.
 
 ### 8.2. Searches
 
@@ -341,13 +384,14 @@ The development container lacks `libXcursor`, so the application runs there on W
 | Layer | Oracle | What it catches |
 | --- | --- | --- |
 | State tests, without a window | The rules of Sections 6.2, 7.2, 7.4, and 8.2, and the table of Section 6.1 | A wrong movement of the view, stale parts, lost pictures or placements, and a search that is repeated or changes other tiles than its own |
+| Undo and redo, without a window | The artwork before and after each kind of action, compared after undo and redo, with each late result arriving before and after an undo or a redo | A part that a step leaves out, an action with no step or two, an undone change that returns, a lost picture, and a view that moves without a change of symmetry |
 | Picture drags, wheel steps, and arrow keys, without a window | The image positions that `Renderer::locate` gives before and after, on straight and mirrored tiles and, for drags, on polygons | A picture that does not follow the pointer, or moves or turns the wrong way on a mirrored tile |
 | The outline of the edited tile, and the drawing commands and the movements of the outline in the source panel | Pixels, commands, and movements written by hand | A line at the wrong place, and a drag in the panel that moves the picture the wrong way |
 | Reading of picture files | Files that the test writes, each wrong in one way | A damaged, large, or foreign file that is accepted, and a message without its reason |
 | Preview schedule, with scripted requests and pass times in place of the renderer | The order and the kind of the passes of Section 8.1 | A starved preview, and a missing full pass |
 | Single passes of the render thread, without a window | The size, the edges, and the borders of the image, and the view that the frame carries | A pass with the wrong samples or border, a full pass that new input does not stop, and a view beyond the pan limit |
 | Every thumbnail, without a window | The geometry of its tab, its default colours with the ball drawn without shading, and a list of the signatures without pictures written by hand | A signature in the wrong tab, a tiling without an arrangement, and a missing mark |
-| Window tests with `i-slint-backend-testing` | The canvas and the texts of the window after simulated input | A control that is connected wrongly, and a frame that never reaches the event loop |
+| Window tests with `i-slint-backend-testing` | The canvas and the texts of the window after simulated input, and the keys of undo and redo in each field, before and after Enter | A control that is connected wrongly, a frame that never reaches the event loop, and a key that changes the artwork in place of the text |
 | Export | The pixels of the renderer and of the canvas for the same document, and the files in the folder after a cancel, a failure, and each answer about an existing file | A different view, a file that is damaged or replaced without agreement, and a temporary file that is left behind |
 
 The owner judges the look and the feel of dragging at the end of each milestone.
@@ -360,12 +404,11 @@ Each milestone merges on its own.
 | --- | --- | --- |
 | G10 | Choice of a colouring and an arrangement, and tilings with several kinds of polygon | None |
 | G11 | Shape sliders | None |
-| G12 | Undo and redo | None |
-| G13 | Project files, with a format designed in its own section first | G12 |
+| G13 | Project files, with a format designed in its own section first | None |
 | G14 | Mask export | G10 |
 | G15 | Panning without a limit | A source or proof for its colour rule (Section 13) |
 
-The owner's order decides which of G10, G11, and G12 starts first.
+The owner decided that G11 comes before G10.
 
 ## 13. Unverified Statements
 
@@ -376,7 +419,7 @@ The owner's order decides which of G10, G11, and G12 starts first.
 
 ## 14. Security Considerations
 
-A picture is an untrusted file. The GUI decodes it only through `Image::decode_png` and `Image::decode_jpeg`, which bound its size before they allocate memory for the pixels (RND-62 and RND-95 of `docs/design/render.md`). Before that, it refuses a path that is not a regular file, and a file whose first bytes belong to neither format. The first bytes also choose the function, because an extension can be wrong or missing. A path on a stalled network mount, or a file that is swapped between the check and the opening, can still block all later openings. The window shows each control character and each character that changes the text direction in a file name as `?`, because such a name could mislead the artist. A picture at the limit takes 256 MiB of memory, and up to about 1.3 GiB while a JPEG file is decoded (Section 13 of `docs/design/render.md`). The GUI sets no bound on the total over all slots.
+A picture is an untrusted file. The GUI decodes it only through `Image::decode_png` and `Image::decode_jpeg`, which bound its size before they allocate memory for the pixels (RND-62 and RND-95 of `docs/design/render.md`). Before that, it refuses a path that is not a regular file, and a file whose first bytes belong to neither format. The first bytes also choose the function, because an extension can be wrong or missing. A path on a stalled network mount, or a file that is swapped between the check and the opening, can still block all later openings. The window shows each control character and each character that changes the text direction in a file name as `?`, because such a name could mislead the artist. A picture at the limit takes 256 MiB of memory, and up to about 1.3 GiB while a JPEG file is decoded (Section 13 of `docs/design/render.md`). The GUI sets no bound on the total over all slots or over all steps, whose number has no limit.
 
 An export always creates its temporary file (`OpenOptions` with `create_new`), so it never writes to a file or through a link that is already there. These limits remain:
 

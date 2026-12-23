@@ -1,0 +1,74 @@
+import { LineEdit } from "std-widgets.slint";
+
+export struct FieldText { text: string, applied: string }
+
+export enum Section { none, placement, picture, colour, border, background, export }
+
+export global StepState {
+    in property <bool> can-undo;
+    in property <bool> can-redo;
+
+    callback undo();
+    callback redo();
+    callback slider-released();
+
+    public pure function asks-undo(event: KeyEvent) -> bool {
+        return event.modifiers.control && !event.modifiers.alt && !event.modifiers.shift && event.text.to-lowercase() == "z";
+    }
+
+    public pure function asks-redo(event: KeyEvent) -> bool {
+        return event.modifiers.control && !event.modifiers.alt && (event.text.to-lowercase() == (event.modifiers.shift ? "z" : "y"));
+    }
+}
+
+export global FocusState {
+    in-out property <string> field;
+    in-out property <Section> section;
+    in-out property <int> losses;
+
+    public function end-section(section: Section) {
+        if self.section == section {
+            self.section = Section.none;
+            self.losses += 1;
+        }
+    }
+}
+
+export component TextField inherits LineEdit {
+    in property <string> name;
+    in property <Section> section;
+    in-out property <FieldText> content;
+    callback left();
+    accessible-label: root.name;
+    text <=> root.content.text;
+    key-pressed(event) => {
+        if StepState.asks-undo(event) {
+            if self.text == root.content.applied {
+                StepState.undo();
+            } else {
+                self.undo();
+            }
+            return accept;
+        }
+        if StepState.asks-redo(event) {
+            if self.text == root.content.applied {
+                StepState.redo();
+            } else {
+                self.redo();
+            }
+            return accept;
+        }
+        return reject;
+    }
+    changed has-focus => {
+        if self.has-focus {
+            FocusState.field = root.name;
+            FocusState.section = root.section;
+        } else {
+            if FocusState.field == root.name {
+                FocusState.section = Section.none;
+            }
+            root.left();
+        }
+    }
+}

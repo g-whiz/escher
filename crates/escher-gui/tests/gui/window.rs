@@ -42,7 +42,7 @@ fn refused_signature_keeps_the_tiling_and_shows_the_reason() {
         fixture.enter(text);
         fixture.wait(reason, |window| window.get_signature_error() == reason);
         assert_eq!(window.get_summary(), summary);
-        assert_eq!(window.get_signature(), text);
+        assert_eq!(window.get_signature().text, text);
     }
     fixture.enter("*732");
     fixture.wait("the tiling of *732", |window| {
@@ -66,7 +66,7 @@ fn spaces_around_a_signature_are_ignored_and_the_wrong_character_is_selected() {
         "At character 5: unexpected character 'q'."
     );
     fixture.press("3");
-    assert_eq!(window.get_signature(), " \u{a0}*732 ");
+    assert_eq!(window.get_signature().text, " \u{a0}*732 ");
 }
 
 #[test]
@@ -75,12 +75,12 @@ fn text_typed_while_a_tiling_is_built_stays() {
     let window = fixture.window();
     fixture.enter("*442");
     fixture.press("6");
-    let typed = window.get_signature();
+    let typed = window.get_signature().text;
     fixture.wait("the tiling of *442", |window| {
         window.get_summary() == "*442, plane, 2 colours"
     });
     fixture.press("3");
-    assert_eq!(window.get_signature(), format!("{typed}3"));
+    assert_eq!(window.get_signature().text, format!("{typed}3"));
 }
 
 #[test]

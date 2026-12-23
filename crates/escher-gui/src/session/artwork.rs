@@ -1,0 +1,56 @@
+use std::sync::Arc;
+
+use super::tiles::Arrangements;
+use crate::look::Look;
+use crate::slots::{Pictures, Slots};
+use crate::symmetry::Symmetry;
+use crate::tiles::{Arrangement, Tiles};
+
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Artwork {
+    pub(super) symmetry: Option<Arc<Symmetry>>,
+    pub(super) tiles: Tiles,
+    pub(super) slots: Slots,
+    pub(super) look: Look,
+}
+
+impl Artwork {
+    pub(super) fn new() -> Self {
+        Self {
+            symmetry: None,
+            tiles: Tiles::Basic,
+            slots: Slots::default(),
+            look: Look::DEFAULT,
+        }
+    }
+
+    pub(super) fn settle(&mut self, arrangements: &Arrangements) {
+        if let Tiles::Polygons {
+            tiling,
+            arrangement: arrangement @ Arrangement::Awaited,
+        } = &mut self.tiles
+            && let Some(known) = arrangements.find(tiling)
+        {
+            *arrangement = known.clone();
+        }
+        match (&self.tiles, &self.symmetry) {
+            (Tiles::Basic, Some(symmetry)) => {
+                self.slots.carry_over(&symmetry.colours, symmetry.pictures);
+            }
+            (Tiles::Polygons { arrangement, .. }, _) => match arrangement {
+                Arrangement::Awaited => self.slots.hold_back(Pictures::Awaited),
+                Arrangement::Missing(_) => self.slots.hold_back(Pictures::Refused),
+                Arrangement::Found { colours, .. } => {
+                    self.slots.carry_over(colours, Pictures::Shown);
+                }
+            },
+            (Tiles::Basic, None) => {}
+        }
+    }
+
+    pub(super) fn settled(&self, arrangements: &Arrangements) -> Self {
+        let mut settled = self.clone();
+        settled.settle(arrangements);
+        settled
+    }
+}

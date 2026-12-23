@@ -1,5 +1,6 @@
-import { Button, ComboBox, LineEdit, ProgressIndicator, ScrollView } from "std-widgets.slint";
+import { Button, ComboBox, ProgressIndicator, ScrollView } from "std-widgets.slint";
 import { Entry, Heading, Link, Note, Problem } from "parts.slint";
+import { FieldText, Section, TextField } from "steps.slint";
 
 export enum ExportStage { idle, asking, running, cancelling, cancelled, saved, failed }
 
@@ -9,15 +10,15 @@ export global ExportState {
     in-out property <int> shape;
     in property <bool> typed;
     in property <float> ratio;
-    in-out property <string> longer-side;
-    in-out property <string> width;
-    in-out property <string> height;
+    in-out property <FieldText> longer-side;
+    in-out property <FieldText> width;
+    in-out property <FieldText> height;
     in property <[string]> sample-grids;
     in-out property <int> samples;
     in property <string> size;
     in property <string> size-problem;
     in property <bool> waiting;
-    in-out property <string> path;
+    in-out property <FieldText> path;
     in-out property <string> note;
     in-out property <ExportStage> stage;
     in-out property <string> message;
@@ -30,6 +31,7 @@ export global ExportState {
     callback size-edited();
     callback size-entered();
     callback path-edited();
+    callback path-entered();
     callback choose-file();
     callback start();
     callback replace();
@@ -113,9 +115,13 @@ export component ExportPanel inherits ScrollView {
 
         if !ExportState.typed: Entry {
             name: "Longer side";
-            text <=> ExportState.longer-side;
+            section: Section.export;
+            content <=> ExportState.longer-side;
             edited => {
                 ExportState.size-edited();
+            }
+            accepted => {
+                ExportState.size-entered();
             }
         }
 
@@ -123,7 +129,8 @@ export component ExportPanel inherits ScrollView {
             spacing: 8px;
             Entry {
                 name: "Width";
-                text <=> ExportState.width;
+                section: Section.export;
+                content <=> ExportState.width;
                 edited => {
                     ExportState.size-edited();
                 }
@@ -137,7 +144,8 @@ export component ExportPanel inherits ScrollView {
 
             Entry {
                 name: "Height";
-                text <=> ExportState.height;
+                section: Section.export;
+                content <=> ExportState.height;
                 edited => {
                     ExportState.size-edited();
                 }
@@ -174,12 +182,16 @@ export component ExportPanel inherits ScrollView {
             text: "More samples for each pixel give smoother edges and take longer.";
         }
 
-        LineEdit {
-            accessible-label: "Path of the exported file";
+        TextField {
+            name: "Path of the exported file";
+            section: Section.export;
             placeholder-text: "Type the path of a PNG file";
-            text <=> ExportState.path;
+            content <=> ExportState.path;
             edited => {
                 ExportState.path-edited();
+            }
+            accepted => {
+                ExportState.path-entered();
             }
         }
 

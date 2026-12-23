@@ -1,3 +1,5 @@
+use std::rc::Rc;
+
 use escher_render::{Colour, Image, Paint, PicturePlacement};
 
 use crate::ui::PlacementField;
@@ -5,10 +7,8 @@ use crate::ui::PlacementField;
 #[derive(Clone, Debug)]
 pub(crate) struct Slot {
     pub(crate) colour: Colour,
-    pub(crate) picture: Option<Picture>,
+    pub(crate) picture: Option<Rc<Picture>>,
     pub(crate) placement: PicturePlacement,
-    pub(crate) problem: Option<String>,
-    opening: u64,
 }
 
 impl Slot {
@@ -17,19 +17,23 @@ impl Slot {
             colour,
             picture: None,
             placement: PicturePlacement::default(),
-            problem: None,
-            opening: 0,
         }
     }
+}
 
-    pub(crate) fn next_opening(&mut self) -> u64 {
-        self.problem = None;
-        self.opening += 1;
-        self.opening
-    }
-
-    pub(crate) fn awaits(&self, opening: u64) -> bool {
-        self.opening == opening
+impl PartialEq for Slot {
+    fn eq(&self, other: &Self) -> bool {
+        let Self {
+            colour,
+            picture,
+            placement,
+        } = self;
+        (colour, placement) == (&other.colour, &other.placement)
+            && match (picture, &other.picture) {
+                (Some(one), Some(other)) => Rc::ptr_eq(one, other) || one == other,
+                (None, None) => true,
+                (Some(_), None) | (None, Some(_)) => false,
+            }
     }
 }
 
@@ -40,6 +44,17 @@ pub(crate) struct Picture {
     pub(crate) preview: slint::Image,
 }
 
+impl PartialEq for Picture {
+    fn eq(&self, other: &Self) -> bool {
+        let Self {
+            name,
+            image,
+            preview: _,
+        } = self;
+        (name, image) == (&other.name, &other.image)
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Pictures {
     #[default]
@@ -48,7 +63,7 @@ pub(crate) enum Pictures {
     Shown,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Slots {
     list: Vec<Slot>,
     active: usize,
@@ -64,12 +79,7 @@ impl Slots {
         for (index, &colour) in defaults.iter().enumerate().skip(earlier) {
             match self.list.get_mut(index) {
                 Some(slot) if slot.picture.is_some() => {}
-                Some(slot) => {
-                    *slot = Slot {
-                        opening: slot.opening,
-                        ..Slot::plain(colour)
-                    }
-                }
+                Some(slot) => *slot = Slot::plain(colour),
                 None => self.list.push(Slot::plain(colour)),
             }
         }
@@ -107,7 +117,7 @@ impl Slots {
     pub(crate) fn shown_picture(&self, index: usize) -> Option<&Picture> {
         self.get(index)
             .filter(|_| self.has_place(index))
-            .and_then(|slot| slot.picture.as_ref())
+            .and_then(|slot| slot.picture.as_deref())
     }
 
     pub(crate) fn has_pictures(&self) -> bool {
@@ -118,7 +128,23 @@ impl Slots {
         self.list
             .iter()
             .enumerate()
-            .filter(|&(index, slot)| index < self.active || slot.picture.is_some())
+            .filter(|&(index, _)| self.is_listed(index))
+    }
+
+    pub(crate) fn is_listed(&self, index: usize) -> bool {
+        index < self.active || self.has_picture(index)
+    }
+
+    pub(crate) fn keeps(&self, index: usize) -> bool {
+        index < self.carried || self.has_picture(index)
+    }
+
+    pub(crate) fn count(&self) -> usize {
+        self.list.len()
+    }
+
+    fn has_picture(&self, index: usize) -> bool {
+        self.get(index).is_some_and(|slot| slot.picture.is_some())
     }
 
     pub(crate) fn paints(&self) -> Vec<Paint> {

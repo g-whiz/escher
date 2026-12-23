@@ -9,8 +9,9 @@ use crate::export::{Export, Exported, Exporter, PathKind};
 use crate::files::{Question, readable, shown_name, typed_path};
 use crate::news::NewsSender;
 use crate::page::{Page, SAMPLES, SHAPES, Shape, Size, pixels};
+use crate::panel::shown_text;
 use crate::save::{Destination, Stop, with_extension};
-use crate::session::Session;
+use crate::session::{Action, Session};
 use crate::ui::{ExportStage, ExportState, MainWindow};
 
 const NOTHING_CHOSEN: &str =
@@ -43,12 +44,12 @@ pub(super) fn connect(window: &MainWindow, controller: &Rc<Controller>) {
     };
     state.on_shape_chosen(with_window(|controller, window| {
         if let Some(shape) = entry(&SHAPES, export_state(window).get_shape()) {
-            controller.change(|session| session.choose_shape(shape));
+            controller.act(Action::Single, |session| session.choose_shape(shape));
         }
     }));
     state.on_samples_chosen(with_window(|controller, window| {
         if let Some(samples) = entry(&SAMPLES, export_state(window).get_samples()) {
-            controller.change(|session| {
+            controller.act(Action::Single, |session| {
                 session.set_page(Page {
                     samples,
                     ..session.page()
@@ -64,7 +65,14 @@ pub(super) fn connect(window: &MainWindow, controller: &Rc<Controller>) {
             controller.enter_size(window);
         }
     }));
-    state.on_size_entered(with_window(Controller::enter_size));
+    state.on_size_entered(with_window(|controller, window| {
+        controller.enter_size(window);
+        ExportPanel::accept_sizes(window);
+    }));
+    state.on_path_entered(with_window(|_, window| {
+        let state = export_state(window);
+        state.set_path(shown_text(state.get_path().text));
+    }));
     state.on_path_edited(with_window(|_, window| {
         let state = export_state(window);
         state.set_note(SharedString::new());
@@ -104,10 +112,10 @@ fn index<T: PartialEq>(list: &[(T, &str)], value: &T) -> i32 {
 
 fn page_with_texts(page: Page, state: &ExportState<'_>) -> core::result::Result<Page, String> {
     if page.shape == Shape::Typed {
-        let typed = Size::typed(&state.get_width(), &state.get_height())?;
+        let typed = Size::typed(&state.get_width().text, &state.get_height().text)?;
         Ok(Page { typed, ..page })
     } else {
-        let longer = pixels(&state.get_longer_side())?;
+        let longer = pixels(&state.get_longer_side().text)?;
         Ok(Page { longer, ..page })
     }
 }
@@ -123,7 +131,7 @@ impl Controller {
         let page = self.session.borrow().page();
         if let Ok(page) = page_with_texts(page, &export_state(window)) {
             self.export_panel.shown.set(Some(page));
-            self.change(|session| session.set_page(page));
+            self.act(Action::Single, |session| session.set_page(page));
         } else {
             self.change(|_| {});
         }
@@ -182,9 +190,9 @@ impl ExportPanel {
         let state = export_state(window);
         let page = session.page();
         if self.shown.replace(Some(page)) != Some(page) {
-            state.set_longer_side(page.longer.to_string().into());
-            state.set_width(page.typed.width.to_string().into());
-            state.set_height(page.typed.height.to_string().into());
+            state.set_longer_side(shown_text(page.longer.to_string()));
+            state.set_width(shown_text(page.typed.width.to_string()));
+            state.set_height(shown_text(page.typed.height.to_string()));
         }
         state.set_shape(index(&SHAPES, &page.shape));
         state.set_samples(index(&SAMPLES, &page.samples));
@@ -200,8 +208,17 @@ impl ExportPanel {
         state.set_size_problem(problem.into());
     }
 
+    fn accept_sizes(window: &MainWindow) {
+        let state = export_state(window);
+        if state.get_size_problem().is_empty() {
+            state.set_longer_side(shown_text(state.get_longer_side().text));
+            state.set_width(shown_text(state.get_width().text));
+            state.set_height(shown_text(state.get_height().text));
+        }
+    }
+
     fn destination(&self, window: &MainWindow) -> Option<Destination> {
-        let text = export_state(window).get_path();
+        let text = export_state(window).get_path().text;
         let chosen = self.chosen.borrow().clone();
         match chosen {
             Some((shown, destination)) if shown == text => Some(destination),
@@ -219,7 +236,7 @@ impl ExportPanel {
             return;
         };
         let text = SharedString::from(readable(destination.path.as_os_str()));
-        state.set_path(text.clone());
+        state.set_path(shown_text(text.clone()));
         state.invoke_forget_result();
         self.chosen.replace(Some((text, destination)));
     }

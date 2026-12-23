@@ -10,7 +10,7 @@ use slint::{Image, ModelRc, SharedString, VecModel};
 use crate::session::{Marked, Session};
 use crate::slots::{Pictures, letter, placement_text};
 use crate::tiles::{Tiles, name};
-use crate::ui::{MainWindow, PlacementField, SlotRow};
+use crate::ui::{FieldText, MainWindow, PlacementField, SlotRow};
 
 const SWATCHES: u32 = 12;
 
@@ -49,6 +49,11 @@ impl Panel {
         self.last.borrow_mut().colour = None;
     }
 
+    pub(crate) fn forget(&self) {
+        self.forget_colour();
+        self.forget_placement();
+    }
+
     pub(crate) fn forget_placement(&self) {
         self.last.borrow_mut().placement = None;
     }
@@ -67,17 +72,18 @@ impl Panel {
         let Some(slot) = slots.get(selected) else {
             return;
         };
-        window.set_slot_removable(slot.picture.is_some() || slot.problem.is_some());
-        window.set_picture_error(slot.problem.as_deref().unwrap_or_default().into());
+        let problem = session.problem(selected);
+        window.set_slot_removable(slot.picture.is_some() || problem.is_some());
+        window.set_picture_error(problem.unwrap_or_default().into());
         let mut last = self.last.borrow_mut();
         if last.colour != Some(slot.colour) {
             last.colour = Some(slot.colour);
-            window.set_colour_text(colour_text(slot.colour));
+            window.set_colour_text(shown_text(colour_text(slot.colour)));
             window.set_slot_colour(shown_colour(slot.colour));
         }
         if last.placement != Some(slot.placement) {
             last.placement = Some(slot.placement);
-            let text = |field| SharedString::from(placement_text(slot.placement, field));
+            let text = |field| shown_text(placement_text(slot.placement, field));
             window.set_placement_right(text(PlacementField::Right));
             window.set_placement_down(text(PlacementField::Down));
             window.set_placement_angle(text(PlacementField::Angle));
@@ -86,7 +92,7 @@ impl Panel {
         window.set_entry_refused(session.entry_refused());
         let source = session.source(source_size(window));
         window.set_source_shown(source.is_some());
-        let Some((source, picture)) = source.zip(slot.picture.as_ref()) else {
+        let Some((source, picture)) = source.zip(slot.picture.as_deref()) else {
             return;
         };
         window.set_source_outline(commands(&source.outline(slot.placement)).into());
@@ -119,7 +125,7 @@ impl Panel {
         let rows: Vec<_> = slots
             .listed()
             .map(|(index, slot)| {
-                let picture = slot.picture.as_ref();
+                let picture = slot.picture.as_deref();
                 SlotRow {
                     slot: i32::try_from(index).unwrap_or(-1),
                     letter: letter(index).into(),
@@ -129,7 +135,7 @@ impl Panel {
                     picture: picture.map_or_else(Image::default, |picture| picture.preview.clone()),
                     text: match picture {
                         Some(_) if !slots.has_place(index) => placeless.into(),
-                        _ if slot.problem.is_some() => "New picture not opened".into(),
+                        _ if session.problem(index).is_some() => "New picture not opened".into(),
                         None => "Plain colour".into(),
                         Some(picture) => SharedString::from(&picture.name),
                     },
@@ -199,6 +205,14 @@ fn hint(session: &Session) -> &'static str {
         "Drag the outlined tile to move its picture."
     } else {
         "Click a tile, then drag it to move its picture."
+    }
+}
+
+pub(crate) fn shown_text(text: impl Into<SharedString>) -> FieldText {
+    let text = text.into();
+    FieldText {
+        applied: text.clone(),
+        text,
     }
 }
 

@@ -1,8 +1,7 @@
 use escher_gui::MainWindow;
 use i_slint_backend_testing::ElementHandle;
 
-use crate::common::Fixture;
-use crate::pictures::{PATH, saved, shows, texts};
+use crate::common::{Fixture, PATH, saved, shows, texts};
 
 fn choices(fixture: &Fixture) -> Vec<&'static str> {
     [

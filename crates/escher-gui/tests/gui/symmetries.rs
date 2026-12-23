@@ -42,7 +42,7 @@ fn thumbnail_applies_its_symmetry_and_its_polygons() {
     ] {
         fixture.activate(group);
         fixture.activate(thumbnail);
-        assert_eq!(window.get_signature(), signature);
+        assert_eq!(window.get_signature().text, signature);
         assert_eq!(window.get_signature_error(), "");
         fixture.wait(summary, |window| window.get_summary() == summary);
         assert!(is_chosen(&fixture, thumbnail));

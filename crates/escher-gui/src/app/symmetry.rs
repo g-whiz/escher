@@ -6,7 +6,8 @@ use slint::{ComponentHandle as _, Image, Model as _, ModelRc, SharedString, VecM
 
 use super::{Controller, index};
 use crate::gallery::{Entry, GROUPS};
-use crate::session::{NextTiles, Session};
+use crate::panel::shown_text;
+use crate::session::{Action, NextTiles, Session};
 use crate::slots::Pictures;
 use crate::thumbnail::Thumbnail;
 use crate::ui::{MainWindow, SymmetryState, ThumbnailGroup, ThumbnailItem};
@@ -43,7 +44,7 @@ pub(super) fn connect(window: &MainWindow, controller: &Rc<Controller>) {
 impl Controller {
     fn choose_entry(&self, entry: Entry, signature: &Signature) {
         if let Some(window) = self.window.upgrade() {
-            window.set_signature(entry.signature.into());
+            window.set_signature(shown_text(entry.signature));
             window.set_signature_error(SharedString::new());
         }
         let is_shown = {
@@ -51,12 +52,13 @@ impl Controller {
             let shown = session.symmetry();
             shown.is_some_and(|symmetry| symmetry.signature == *signature)
         };
-        let number = self.session.borrow_mut().next_number(NextTiles::Of(entry));
         if is_shown {
-            self.change(|session| session.choose_entry(entry));
+            self.act(Action::Single, |session| {
+                session.forget_symmetry();
+                session.choose_entry(entry);
+            });
         } else {
-            self.painter
-                .give(|work| work.signature = Some((number, signature.clone())));
+            self.ask(NextTiles::Of(entry), signature.clone());
         }
     }
 

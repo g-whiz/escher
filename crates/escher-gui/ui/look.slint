@@ -1,6 +1,7 @@
 import { CheckBox, ScrollView } from "std-widgets.slint";
 import { ColourEditor } from "colour.slint";
 import { Channel, Heading, Link, Note } from "parts.slint";
+import { FieldText, Section } from "steps.slint";
 
 export global LookState {
     in-out property <bool> open;
@@ -8,16 +9,16 @@ export global LookState {
     in-out property <float> border-width;
     out property <float> shown-width: round(self.border-width * 10) / 10;
     in property <color> border-colour;
-    in-out property <string> border-text;
+    in-out property <FieldText> border-text;
     in property <color> background;
-    in-out property <string> background-text;
+    in-out property <FieldText> background-text;
     in property <bool> ball;
     in property <bool> shaded;
 
     callback width-chosen(thousandths: float);
-    callback border-chosen(colour: color);
+    callback border-chosen(colour: color, slides: bool);
     callback border-entered(text: string);
-    callback background-chosen(colour: color);
+    callback background-chosen(colour: color, slides: bool);
     callback background-entered(text: string);
     callback shading-chosen(shaded: bool);
 }
@@ -70,11 +71,12 @@ export component LookPanel inherits ScrollView {
             padding-top: 8px;
             title: "Colour of the border";
             kind: "Border";
+            section: Section.border;
             swatches: LookState.swatches;
             colour: LookState.border-colour;
-            text <=> LookState.border-text;
-            chosen(colour) => {
-                LookState.border-chosen(colour);
+            content <=> LookState.border-text;
+            chosen(colour, slides) => {
+                LookState.border-chosen(colour, slides);
             }
             entered(text) => {
                 LookState.border-entered(text);
@@ -85,11 +87,12 @@ export component LookPanel inherits ScrollView {
             padding-top: 8px;
             title: "Background";
             kind: "Background";
+            section: Section.background;
             swatches: LookState.swatches;
             colour: LookState.background;
-            text <=> LookState.background-text;
-            chosen(colour) => {
-                LookState.background-chosen(colour);
+            content <=> LookState.background-text;
+            chosen(colour, slides) => {
+                LookState.background-chosen(colour, slides);
             }
             entered(text) => {
                 LookState.background-entered(text);

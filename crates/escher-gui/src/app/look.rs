@@ -6,10 +6,10 @@ use escher_scene::parse_colour;
 use escher_signature::Geometry;
 use slint::{ComponentHandle as _, Model as _, ModelRc, SharedString, VecModel};
 
-use super::Controller;
+use super::{Controller, choice};
 use crate::look::Look;
-use crate::panel::{colour_text, picked_colour, shown_colour};
-use crate::session::Session;
+use crate::panel::{colour_text, picked_colour, shown_colour, shown_text};
+use crate::session::{Action, Session};
 use crate::ui::{LookState, MainWindow};
 
 const PLAIN_COLOURS: [[u8; 3]; 6] = [
@@ -37,11 +37,13 @@ pub(super) fn connect(window: &MainWindow, controller: &Rc<Controller>) {
     state.set_swatches(ModelRc::new(VecModel::from(swatches)));
     let handler = Rc::clone(controller);
     state.on_width_chosen(move |thousandths| {
-        handler.change_look(|look| look.with_border(f64::from(thousandths) / 1000.0));
+        handler.change_look(Action::Slide, |look| {
+            look.with_border(f64::from(thousandths) / 1000.0)
+        });
     });
     let handler = Rc::clone(controller);
-    state.on_border_chosen(move |colour| {
-        handler.change_look(|look| Look {
+    state.on_border_chosen(move |colour, slides| {
+        handler.change_look(choice(slides), |look| Look {
             border_colour: picked_colour(colour),
             ..look
         });
@@ -54,8 +56,8 @@ pub(super) fn connect(window: &MainWindow, controller: &Rc<Controller>) {
         });
     });
     let handler = Rc::clone(controller);
-    state.on_background_chosen(move |colour| {
-        handler.change_look(|look| Look {
+    state.on_background_chosen(move |colour, slides| {
+        handler.change_look(choice(slides), |look| Look {
             background: picked_colour(colour),
             ..look
         });
@@ -71,23 +73,29 @@ pub(super) fn connect(window: &MainWindow, controller: &Rc<Controller>) {
         } else {
             Shading::Flat
         };
-        handler.change_look(|look| Look { shading, ..look });
+        handler.change_look(Action::Single, |look| Look { shading, ..look });
     });
 }
 
 impl Controller {
-    fn change_look(&self, change: impl FnOnce(Look) -> Look) {
-        self.change(|session| session.set_look(change(session.look())));
+    fn change_look(&self, action: Action, change: impl FnOnce(Look) -> Look) {
+        self.act(action, |session| session.set_look(change(session.look())));
     }
 
     fn enter_look(&self, text: &SharedString, change: impl FnOnce(Look, Colour) -> Look) {
-        self.look_panel.shown.set(None);
+        self.look_panel.forget();
         let colour = parse_colour(text.trim());
-        self.change_look(|look| colour.map_or(look, |colour| change(look, colour)));
+        self.change_look(Action::Single, |look| {
+            colour.map_or(look, |colour| change(look, colour))
+        });
     }
 }
 
 impl LookPanel {
+    pub(super) fn forget(&self) {
+        self.shown.set(None);
+    }
+
     pub(super) fn show(&self, session: &Session, window: &MainWindow) {
         let state = window.global::<LookState<'_>>();
         let geometry = session
@@ -100,9 +108,9 @@ impl LookPanel {
         }
         state.set_border_width(look.thousandths());
         state.set_border_colour(shown_colour(look.border_colour));
-        state.set_border_text(colour_text(look.border_colour));
+        state.set_border_text(shown_text(colour_text(look.border_colour)));
         state.set_background(shown_colour(look.background));
-        state.set_background_text(colour_text(look.background));
+        state.set_background_text(shown_text(colour_text(look.background)));
         state.set_shaded(look.shading == Shading::Phong);
     }
 }

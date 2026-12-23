@@ -2,7 +2,7 @@ mod export;
 mod look;
 mod symmetry;
 
-use core::cell::RefCell;
+use core::cell::{Cell, RefCell};
 use core::fmt;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -18,13 +18,13 @@ use crate::error::{Error, Result};
 use crate::files::{Chosen, Files, Loaded, Opened, Question, typed_path};
 use crate::news::{News, NewsSender};
 use crate::painter::Painter;
-use crate::panel::{Panel, picked_colour, source_size};
+use crate::panel::{Panel, picked_colour, shown_text, source_size};
 use crate::search::Searcher;
-use crate::session::{Area, DragPath, Message, NextTiles, Session};
+use crate::session::{Action, Area, DragPath, Message, NextTiles, Session};
 use crate::slots::Picture;
 use crate::symmetry::{Symmetry, counted, explained, reason, sentence};
 use crate::tiles::{Arrangement, Tiles};
-use crate::ui::{MainWindow, Wheel};
+use crate::ui::{Command, FieldText, MainWindow, StepState, Wheel};
 use export::ExportPanel;
 use look::LookPanel;
 use symmetry::SymmetryPanel;
@@ -141,12 +141,13 @@ fn assemble() -> Result<(MainWindow, Rc<Controller>)> {
         searcher,
         sender,
         panel: Panel::new(&window),
+        typed_opening: Cell::default(),
     });
     let labels: Vec<SharedString> = MODELS.iter().map(|&(_, label)| label.into()).collect();
     window.set_models(ModelRc::new(VecModel::from(labels)));
     connect(&window, &controller);
     controller.measure();
-    window.set_signature(FIRST_SIGNATURE.into());
+    window.set_signature(shown_text(FIRST_SIGNATURE));
     controller.enter(FIRST_SIGNATURE);
     Ok((window, controller))
 }
@@ -200,6 +201,7 @@ struct Controller {
     searcher: Searcher,
     sender: NewsSender,
     panel: Panel,
+    typed_opening: Cell<Option<u64>>,
 }
 
 fn index(place: Option<usize>) -> i32 {
@@ -229,13 +231,17 @@ fn connect(window: &MainWindow, controller: &Rc<Controller>) {
             .ok()
             .and_then(|index| MODELS.get(index));
         if let Some(&(model, _)) = model {
-            handler.change(|session| session.choose_model(model));
+            handler.act(Action::Single, |session| session.choose_model(model));
         }
     });
     let handler = Rc::clone(controller);
-    window.on_command(move |command| handler.change(|session| session.command(command)));
+    window.on_command(move |command| {
+        handler.act(action_of(command), |session| session.command(command));
+    });
     let handler = Rc::clone(controller);
-    window.on_grabbed(move |grip, x, y| handler.change(|session| session.grab(grip, point(x, y))));
+    window.on_grabbed(move |grip, x, y| {
+        handler.act(Action::Drag, |session| session.grab(grip, point(x, y)));
+    });
     let handler = Rc::clone(controller);
     window.on_dragged(move |x, y, straight| {
         let path = if straight {
@@ -243,14 +249,19 @@ fn connect(window: &MainWindow, controller: &Rc<Controller>) {
         } else {
             DragPath::Free
         };
-        handler.change(|session| session.drag(point(x, y), path));
+        handler.drag(|session| session.drag(point(x, y), path));
     });
     let handler = Rc::clone(controller);
-    window.on_released(move |grip| handler.change(|session| session.release(grip)));
+    window.on_released(move |grip| handler.act(Action::Drag, |session| session.release(grip)));
     let handler = Rc::clone(controller);
     window.on_scrolled(move |wheel, x, y, distance| {
         let distance = f64::from(distance);
-        handler.change(|session| match wheel {
+        let action = match wheel {
+            Wheel::Zoom => Action::Single,
+            Wheel::ScalePicture => Action::ScalePicture,
+            Wheel::TurnPicture => Action::TurnPicture,
+        };
+        handler.act(action, |session| match wheel {
             Wheel::Zoom => session.scroll(point(x, y), distance),
             Wheel::ScalePicture => session.scale_picture(distance),
             Wheel::TurnPicture => session.turn_picture(distance),
@@ -259,6 +270,7 @@ fn connect(window: &MainWindow, controller: &Rc<Controller>) {
     let handler = Rc::clone(controller);
     window.on_over_picture(move |x, y| handler.session.borrow().is_over_picture(point(x, y)));
     connect_panel(window, controller);
+    connect_steps(window, controller);
     export::connect(window, controller);
     look::connect(window, controller);
     symmetry::connect(window, controller);
@@ -268,13 +280,15 @@ fn connect_panel(window: &MainWindow, controller: &Rc<Controller>) {
     let handler = Rc::clone(controller);
     window.on_choose_tiles(move |index| {
         if let Ok(index) = usize::try_from(index) {
-            handler.change(|session| session.choose_tiles(index.checked_sub(1)));
+            handler.act(Action::Single, |session| {
+                session.choose_tiles(index.checked_sub(1));
+            });
         }
     });
     let handler = Rc::clone(controller);
     window.on_slot_chosen(move |index| {
         if let Ok(index) = usize::try_from(index) {
-            handler.change(|session| session.select(index));
+            handler.act(Action::Single, |session| session.select(index));
         }
     });
     let handler = Rc::clone(controller);
@@ -282,16 +296,18 @@ fn connect_panel(window: &MainWindow, controller: &Rc<Controller>) {
     let handler = Rc::clone(controller);
     window.on_path_entered(move |text| handler.open_path(&text));
     let handler = Rc::clone(controller);
-    window.on_remove_picture(move || handler.change(Session::remove_picture));
+    window.on_remove_picture(move || handler.act(Action::Single, Session::remove_picture));
     let handler = Rc::clone(controller);
-    window.on_colour_chosen(move |colour| {
-        handler.change(|session| session.paint(picked_colour(colour)));
+    window.on_colour_chosen(move |colour, slides| {
+        handler.act(choice(slides), |session| {
+            session.paint(picked_colour(colour));
+        });
     });
     let handler = Rc::clone(controller);
     window.on_colour_entered(move |text| {
         let colour = parse_colour(text.trim());
         handler.panel.forget_colour();
-        handler.change(|session| {
+        handler.act(Action::Single, |session| {
             if let Ok(colour) = colour {
                 session.paint(colour);
             }
@@ -300,26 +316,62 @@ fn connect_panel(window: &MainWindow, controller: &Rc<Controller>) {
     let handler = Rc::clone(controller);
     window.on_source_grabbed(move |x, y| {
         if let Some(window) = handler.window.upgrade() {
-            handler.change(|session| session.grab_source(source_size(&window), point(x, y)));
+            handler.act(Action::Drag, |session| {
+                session.grab_source(source_size(&window), point(x, y));
+            });
         }
     });
     let handler = Rc::clone(controller);
     window.on_source_dragged(move |x, y| {
         if let Some(window) = handler.window.upgrade() {
-            handler.change(|session| session.drag_source(source_size(&window), point(x, y)));
+            handler.drag(|session| session.drag_source(source_size(&window), point(x, y)));
         }
     });
     let handler = Rc::clone(controller);
-    window.on_source_released(move || handler.change(Session::release_source));
+    window.on_source_released(move || handler.act(Action::Drag, Session::release_source));
     let handler = Rc::clone(controller);
     window.on_placement_entered(move |field, text| {
         handler.panel.forget_placement();
-        handler.change(|session| session.enter_placement(field, &text));
+        handler.act(Action::Single, |session| {
+            session.enter_placement(field, &text);
+        });
     });
     let handler = Rc::clone(controller);
     window.on_reset_placement(move || {
-        handler.change(|session| session.place_selected(Some(PicturePlacement::default())));
+        handler.act(Action::Single, |session| {
+            session.place_selected(Some(PicturePlacement::default()));
+        });
     });
+}
+
+fn connect_steps(window: &MainWindow, controller: &Rc<Controller>) {
+    let state = window.global::<StepState<'_>>();
+    let handler = Rc::clone(controller);
+    state.on_undo(move || handler.go_to_step(Session::undo));
+    let handler = Rc::clone(controller);
+    state.on_redo(move || handler.go_to_step(Session::redo));
+    let handler = Rc::clone(controller);
+    state.on_slider_released(move || handler.act(Action::Single, |_| {}));
+}
+
+fn action_of(command: Command) -> Action {
+    match command {
+        Command::GoLeft | Command::GoRight | Command::GoUp | Command::GoDown => Action::ArrowKeys,
+        Command::Cancel => Action::Drag,
+        Command::Home
+        | Command::ZoomIn
+        | Command::ZoomOut
+        | Command::TurnLeft
+        | Command::TurnRight => Action::Single,
+    }
+}
+
+fn choice(slides: bool) -> Action {
+    if slides {
+        Action::Slide
+    } else {
+        Action::Single
+    }
 }
 
 fn point(x: f32, y: f32) -> DVec2 {
@@ -327,6 +379,32 @@ fn point(x: f32, y: f32) -> DVec2 {
 }
 
 impl Controller {
+    fn act(&self, action: Action, change: impl FnOnce(&mut Session)) {
+        self.change(|session| session.act(action, change));
+    }
+
+    fn drag(&self, change: impl FnOnce(&mut Session)) {
+        if self.session.borrow().is_dragging() {
+            self.act(Action::Drag, change);
+        }
+    }
+
+    fn go_to_step(&self, go: fn(&mut Session) -> bool) {
+        if !go(&mut self.session.borrow_mut()) {
+            return;
+        }
+        self.panel.forget();
+        self.look_panel.forget();
+        if let Some(window) = self.window.upgrade() {
+            if !self.session.borrow().awaits_symmetry() {
+                window.set_signature(shown_text(self.present_signature()));
+            }
+            window.set_signature_error(SharedString::new());
+            window.set_picture_note(SharedString::new());
+        }
+        self.change(|_| {});
+    }
+
     fn change(&self, change: impl FnOnce(&mut Session)) {
         let mut session = self.session.borrow_mut();
         change(&mut session);
@@ -342,7 +420,30 @@ impl Controller {
             self.export_panel.show(&session, &window);
             self.look_panel.show(&session, &window);
             self.symmetry_panel.show(&session, &window);
+            let typed = self.typed_opening.get();
+            if typed.is_some_and(|opening| !session.waits_for(opening)) {
+                self.typed_opening.set(None);
+                window.set_picture_path(FieldText {
+                    applied: SharedString::new(),
+                    ..window.get_picture_path()
+                });
+            }
         }
+    }
+
+    fn present_signature(&self) -> SharedString {
+        let session = self.session.borrow();
+        let symmetry = session.symmetry();
+        symmetry.map_or_else(SharedString::new, |symmetry| {
+            symmetry.signature.to_string().into()
+        })
+    }
+
+    fn keep_typed_signature(&self, window: &MainWindow) {
+        window.set_signature(FieldText {
+            applied: self.present_signature(),
+            ..window.get_signature()
+        });
     }
 
     fn selected_place(&self) -> Option<usize> {
@@ -366,19 +467,26 @@ impl Controller {
 
     fn open_path(&self, text: &str) {
         if let Some((path, slot)) = typed_path(text).zip(self.selected_place()) {
-            self.open(slot, path);
+            let opening = self.open(slot, path);
+            self.typed_opening.set(opening);
+            if let Some(window) = self.window.upgrade() {
+                window.set_picture_path(shown_text(text));
+            }
         }
     }
 
-    fn open(&self, slot: usize, path: PathBuf) {
+    fn open(&self, slot: usize, path: PathBuf) -> Option<u64> {
         if let Some(window) = self.window.upgrade() {
             window.set_picture_note(SharedString::new());
         }
-        self.change(|session| {
-            if let Some(opening) = session.open_picture(slot) {
-                self.files.open(slot, opening, path);
-            }
+        let mut opening = None;
+        self.act(Action::Single, |session| {
+            opening = session.open_picture(slot);
         });
+        if let Some(opening) = opening {
+            self.files.open(slot, opening, path);
+        }
+        opening
     }
 
     fn measure(&self) {
@@ -406,14 +514,25 @@ impl Controller {
         let Some(window) = self.window.upgrade() else {
             return;
         };
-        let number = self.session.borrow_mut().next_number(NextTiles::Same);
         match text.trim().parse::<Signature>() {
             Ok(signature) => {
-                self.painter
-                    .give(|work| work.signature = Some((number, signature)));
+                window.set_signature(shown_text(text));
+                self.ask(NextTiles::Same, signature);
             }
-            Err(error) => refuse(&window, text, &error),
+            Err(error) => {
+                self.act(Action::Single, Session::forget_symmetry);
+                self.keep_typed_signature(&window);
+                refuse(&window, text, &error);
+            }
         }
+    }
+
+    fn ask(&self, tiles: NextTiles, signature: Signature) {
+        self.act(Action::Single, |session| {
+            let number = session.ask_symmetry(tiles);
+            self.painter
+                .give(|work| work.signature = Some((number, signature)));
+        });
     }
 
     fn read_news(&self) {
@@ -468,6 +587,10 @@ impl Controller {
                     preview: Image::from_rgba8(preview),
                 },
             );
+            if picture.is_ok() && self.session.borrow().waits_for(number) {
+                self.typed_opening
+                    .set(self.typed_opening.get().filter(|&typed| typed != number));
+            }
             self.change(|session| session.receive_picture(slot, number, picture));
         }
         for thumbnail in thumbnails {
@@ -476,7 +599,9 @@ impl Controller {
         if let Some(chosen) = chosen {
             window.set_dialog_open(false);
             match chosen {
-                Chosen::Picture(slot, Some(path)) => self.open(slot, path),
+                Chosen::Picture(slot, Some(path)) => {
+                    self.open(slot, path);
+                }
                 Chosen::Picture(_, None) => window.set_picture_note(NOTHING_CHOSEN.into()),
                 Chosen::Target(target) => self.export_panel.receive_target(&window, target),
             }
@@ -490,15 +615,23 @@ impl Controller {
         number: u64,
         built: core::result::Result<Symmetry, String>,
     ) {
-        if !self.session.borrow().awaits(number) {
+        if !self.session.borrow_mut().accept_answer(number) {
             return;
         }
         match built {
             Ok(symmetry) => {
                 window.set_signature_error(SharedString::new());
-                self.change(|session| session.apply(symmetry));
+                self.change(|session| session.receive_symmetry(symmetry));
+                let field = window.get_signature();
+                if field.text == field.applied {
+                    window.set_signature(shown_text(self.present_signature()));
+                }
             }
-            Err(problem) => window.set_signature_error(problem.into()),
+            Err(problem) => {
+                window.set_signature_error(problem.into());
+                self.keep_typed_signature(window);
+                self.change(|_| {});
+            }
         }
     }
 }
@@ -523,6 +656,9 @@ fn refuse(window: &MainWindow, text: &str, error: &escher_signature::Error) {
 }
 
 fn describe(session: &Session, window: &MainWindow) {
+    let state = window.global::<StepState<'_>>();
+    state.set_can_undo(session.can_undo());
+    state.set_can_redo(session.can_redo());
     let geometry = session
         .symmetry()
         .map(|symmetry| symmetry.domain.geometry());
@@ -569,6 +705,7 @@ mod tests {
     use slint::{ComponentHandle as _, Model as _, SharedString};
 
     use super::assemble;
+    use crate::panel::shown_text;
     use crate::save::Destination;
     use crate::session::NextTiles;
     use crate::slots::Picture;
@@ -581,7 +718,10 @@ mod tests {
     fn result_of_an_older_signature_changes_nothing() {
         init_no_event_loop();
         let (window, controller) = assemble().expect("the window opens");
-        let number = controller.session.borrow_mut().next_number(NextTiles::Same);
+        let number = controller
+            .session
+            .borrow_mut()
+            .ask_symmetry(NextTiles::Same);
         controller.enter("*6x2");
         let refused = window.get_signature_error();
         assert!(!refused.is_empty());
@@ -589,7 +729,10 @@ mod tests {
         controller.receive(&window, number, built());
         assert_eq!(window.get_signature_error(), refused);
         assert!(controller.session.borrow().symmetry().is_none());
-        let number = controller.session.borrow_mut().next_number(NextTiles::Same);
+        let number = controller
+            .session
+            .borrow_mut()
+            .ask_symmetry(NextTiles::Same);
         controller.receive(&window, number, built());
         assert_eq!(window.get_signature_error(), "");
         assert_eq!(window.get_summary(), "*442, plane, 2 colours");
@@ -600,9 +743,15 @@ mod tests {
         init_no_event_loop();
         let (window, controller) = assemble().expect("the window opens");
         let built = |text: &str| Symmetry::build(text.parse().expect("the signature is valid"));
-        let number = controller.session.borrow_mut().next_number(NextTiles::Same);
+        let number = controller
+            .session
+            .borrow_mut()
+            .ask_symmetry(NextTiles::Same);
         controller.receive(&window, number, built("*442"));
-        let pending = controller.session.borrow_mut().next_number(NextTiles::Same);
+        let pending = controller
+            .session
+            .borrow_mut()
+            .ask_symmetry(NextTiles::Same);
         let state = window.global::<SymmetryState<'_>>();
         let plane = state.get_groups().row_data(0).expect("the plane has a tab");
         let mut items = plane.signatures.iter();
@@ -656,14 +805,14 @@ mod tests {
         panel.receive_target(&window, None);
         assert_ne!(state.get_note(), "");
         wait(&|| controller.session.borrow().symmetry().is_some());
-        state.set_longer_side("20".into());
+        state.set_longer_side(shown_text("20"));
         state.invoke_size_edited();
         choose(&first);
-        assert_eq!(state.get_path(), first.to_string_lossy().as_ref());
+        assert_eq!(state.get_path().text, first.to_string_lossy().as_ref());
         assert_eq!(export(), ExportStage::Saved);
         assert_eq!(export(), ExportStage::Asking);
         choose(&first);
-        state.set_path(second.to_string_lossy().as_ref().into());
+        state.set_path(shown_text(second.to_string_lossy().as_ref()));
         state.invoke_path_edited();
         assert_eq!(export(), ExportStage::Asking);
         assert_eq!(std::fs::read(&second).expect("the file is read"), b"old");
@@ -675,7 +824,10 @@ mod tests {
     fn missing_arrangement_is_explained_until_the_basic_tiles_return() {
         init_no_event_loop();
         let (window, controller) = assemble().expect("the window opens");
-        let number = controller.session.borrow_mut().next_number(NextTiles::Same);
+        let number = controller
+            .session
+            .borrow_mut()
+            .ask_symmetry(NextTiles::Same);
         let built = Symmetry::build("*732".parse().expect("the signature is valid"));
         controller.receive(&window, number, built);
         let file = encode_png(1, 1, &[90; 3]).expect("the picture is encoded");
@@ -730,7 +882,10 @@ mod tests {
             }
         };
         wait(&|| controller.session.borrow().symmetry().is_some());
-        let number = controller.session.borrow_mut().next_number(NextTiles::Same);
+        let number = controller
+            .session
+            .borrow_mut()
+            .ask_symmetry(NextTiles::Same);
         let built = Symmetry::build("*442".parse().expect("the signature is valid"));
         controller.receive(&window, number, built);
         let file = format!("escher-waiting-{}.png", std::process::id());
@@ -738,9 +893,9 @@ mod tests {
         std::fs::write(&file, "old").expect("the file is written");
         let state = window.global::<ExportState<'_>>();
         state.set_open(true);
-        state.set_longer_side("20".into());
+        state.set_longer_side(shown_text("20"));
         state.invoke_size_edited();
-        state.set_path(file.to_string_lossy().as_ref().into());
+        state.set_path(shown_text(file.to_string_lossy().as_ref()));
         state.invoke_path_edited();
         let find = |label: &str| ElementHandle::find_by_accessible_label(&window, label).next();
         let enabled = |label: &str| find(label).and_then(|button| button.accessible_enabled());
@@ -779,7 +934,8 @@ mod tests {
         assert!(find(&saved).is_some());
         window.invoke_choose_tiles(0);
         let other = Symmetry::build("*732".parse().expect("the signature is valid"));
-        controller.change(|session| session.apply(other.expect("the signature is supported")));
+        controller
+            .change(|session| session.receive_symmetry(other.expect("the signature is supported")));
         window.invoke_choose_tiles(1);
         assert!(state.get_waiting());
         assert!(find(&saved).is_none());
