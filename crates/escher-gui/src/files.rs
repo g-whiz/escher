@@ -1,7 +1,7 @@
 use core::error::Error as _;
 use std::ffi::OsStr;
 use std::fs::File;
-use std::io::{ErrorKind, Read};
+use std::io::{ErrorKind, Read, Seek};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -17,7 +17,10 @@ use crate::threads::spawn;
 
 const FIRST_NAME: &str = "escher.png";
 const LONGEST_PREVIEW_SIDE: u32 = 512;
-const PNG_START: [u8; 8] = *b"\x89PNG\r\n\x1a\n";
+const PNG_START: &[u8] = b"\x89PNG\r\n\x1a\n";
+const JPEG_START: &[u8] = b"\xff\xd8\xff";
+const PNG_EXTENSIONS: [&str; 2] = ["png", "PNG"];
+const PICTURE_EXTENSIONS: [&str; 6] = ["png", "PNG", "jpg", "JPG", "jpeg", "JPEG"];
 const DECODING_ERROR_PREFIX: &str = "cannot decode image: ";
 
 #[derive(Debug)]
@@ -104,15 +107,19 @@ impl Files {
 
 impl Question {
     fn ask(self) -> Chosen {
-        let dialog = FileDialog::new().add_filter("PNG files", &["png", "PNG"]);
         match self {
-            Self::Picture(slot) => {
-                Chosen::Picture(slot, dialog.set_title("Open a picture").pick_file())
-            }
+            Self::Picture(slot) => Chosen::Picture(
+                slot,
+                FileDialog::new()
+                    .add_filter("PNG and JPEG files", &PICTURE_EXTENSIONS)
+                    .set_title("Open a picture")
+                    .pick_file(),
+            ),
             Self::Target(last) => {
                 let last = last.unwrap_or_else(|| PathBuf::from(FIRST_NAME));
                 let name = last.file_name().unwrap_or(OsStr::new(FIRST_NAME));
-                let mut dialog = dialog
+                let mut dialog = FileDialog::new()
+                    .add_filter("PNG files", &PNG_EXTENSIONS)
                     .set_title("Export the image")
                     .set_file_name(name.to_string_lossy());
                 if let Some(folder) = last.parent() {
@@ -199,14 +206,21 @@ fn unreadable(error: &std::io::Error) -> String {
     }
 }
 
-fn decode(mut file: impl Read) -> core::result::Result<Image, String> {
-    let mut start = [0; PNG_START.len()];
-    match file.read_exact(&mut start) {
-        Ok(()) if start == PNG_START => {}
-        Err(error) if error.kind() != ErrorKind::UnexpectedEof => return Err(unreadable(&error)),
-        _ => return Err("it is not a PNG picture".to_owned()),
-    }
-    Image::decode_png(start.as_slice().chain(file)).map_err(|error| {
+fn decode(mut file: impl Read + Seek) -> core::result::Result<Image, String> {
+    let mut start = Vec::new();
+    file.by_ref()
+        .take(8)
+        .read_to_end(&mut start)
+        .and_then(|_| file.rewind())
+        .map_err(|error| unreadable(&error))?;
+    let decoded = if start == PNG_START {
+        Image::decode_png(file)
+    } else if start.starts_with(JPEG_START) {
+        Image::decode_jpeg(file)
+    } else {
+        return Err("it is not a PNG or JPEG picture".to_owned());
+    };
+    decoded.map_err(|error| {
         let cause = error.source();
         if let Some(cause) = cause.and_then(|cause| cause.downcast_ref()) {
             unreadable(cause)
@@ -276,12 +290,15 @@ fn scaled(value: u32, by: u32, over: u32) -> u32 {
 
 #[cfg(test)]
 mod tests {
+    use std::io::{Cursor, Read, Seek, SeekFrom};
     use std::path::PathBuf;
 
     use escher_render::{Image, encode_png};
     use slint::Rgba8Pixel;
 
     use super::{decode, mean_colour, preview, read, shown_name, typed_path};
+
+    const TURNED: &[u8] = include_bytes!("../tests/pictures/turned.jpg");
 
     #[test]
     fn preview_keeps_a_small_picture_and_averages_a_large_one() {
@@ -315,13 +332,31 @@ mod tests {
         let mut flipped = good.clone();
         let middle = flipped.len() / 2;
         flipped[middle] ^= 0xff;
+        let frame = TURNED.windows(2).position(|pair| pair == [0xff, 0xc0]);
+        let frame = frame.expect("the photo has a frame");
+        let mut huge_photo = TURNED.to_vec();
+        huge_photo[frame + 5..frame + 9].fill(0xff);
+        let mut arithmetic = TURNED.to_vec();
+        arithmetic[frame + 1] = 0xc9;
+        let mut bad_table = TURNED.to_vec();
+        bad_table[frame + 11] = 0;
         let damaged = "the file is damaged or incomplete";
+        let foreign = "it is not a PNG or JPEG picture";
         let texts = [
-            ("empty.png", Vec::new(), "it is not a PNG picture"),
+            ("empty.png", Vec::new(), foreign),
+            ("photo.jpg", b"GIF89a and more".to_vec(), foreign),
+            ("start.jpg", TURNED[..3].to_vec(), damaged),
+            ("cut.jpg", TURNED[..TURNED.len() - 20].to_vec(), damaged),
+            ("flipped.jpg", bad_table, damaged),
             (
-                "photo.png",
-                b"\xff\xd8\xff\xe0 JFIF".to_vec(),
-                "it is not a PNG picture",
+                "huge.jpg",
+                huge_photo,
+                "the image size 65535x65535 is larger than 16384 pixels on a side",
+            ),
+            (
+                "arithmetic.jpg",
+                arithmetic,
+                "a compression method, a bit depth, or colour channels that are not supported",
             ),
             ("start.png", good[..8].to_vec(), damaged),
             ("cut.png", good[..good.len() - 20].to_vec(), damaged),
@@ -355,24 +390,60 @@ mod tests {
         );
     }
 
-    struct Failing;
+    struct Failing(Cursor<Vec<u8>>);
 
-    impl std::io::Read for Failing {
-        fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
-            Err(std::io::Error::other("the disk is gone"))
+    impl Read for Failing {
+        fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+            match self.0.read(buffer) {
+                Ok(0) => Err(std::io::Error::other("the disk is gone")),
+                read => read,
+            }
+        }
+    }
+
+    impl Seek for Failing {
+        fn seek(&mut self, position: SeekFrom) -> std::io::Result<u64> {
+            self.0.seek(position)
         }
     }
 
     #[test]
     fn decode_tells_why_a_file_stops_in_the_middle() {
         let good = encode_png(30, 20, &[90; 1800]).expect("the picture is encoded");
-        for length in [0, 4, 8, 40] {
-            let reason = decode(std::io::Read::chain(&good[..length], Failing)).err();
-            assert_eq!(
-                reason.as_deref(),
-                Some("the file cannot be read: the disk is gone")
-            );
+        for file in [good.as_slice(), TURNED] {
+            for length in [0, 4, 8, 40] {
+                let reason = decode(Failing(Cursor::new(file[..length].to_vec()))).err();
+                assert_eq!(
+                    reason.as_deref(),
+                    Some("the file cannot be read: the disk is gone")
+                );
+            }
         }
+    }
+
+    #[test]
+    fn decode_goes_by_the_content_and_turns_a_photo_upright() {
+        let folder = std::env::temp_dir().join(format!("escher-formats-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).expect("the folder is made");
+        let png = encode_png(2, 1, &[90; 6]).expect("the picture is encoded");
+        let sizes = [
+            ("photo.jpg", TURNED),
+            ("photo.png", TURNED),
+            ("photo", TURNED),
+            ("drawing.jpg", &png),
+        ]
+        .map(|(name, content)| {
+            let path = folder.join(name);
+            std::fs::write(&path, content).expect("the file is written");
+            read(&path).map(|picture| {
+                let corner = picture.preview.as_slice().first().copied();
+                (picture.image.width(), picture.image.height(), corner)
+            })
+        });
+        std::fs::remove_dir_all(&folder).expect("the folder is removed");
+        let photo = Ok((32, 48, Some(Rgba8Pixel::new(240, 200, 40, 255))));
+        let drawing = Ok((2, 1, Some(Rgba8Pixel::new(90, 90, 90, 255))));
+        assert_eq!(sizes, [photo.clone(), photo.clone(), photo, drawing]);
     }
 
     #[test]

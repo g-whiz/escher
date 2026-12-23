@@ -53,7 +53,7 @@ The terms view, home view, screen map, pan limit, picture placement, mask polygo
 | --- | --- |
 | Linux, Slint, and the CPU renderer first | Owner |
 | The contents of the core, with whole pictures on polygons, and the order of the later steps from the choice of a colouring to mask export | Owner |
-| The core takes PNG pictures only, and JPEG is a small later step | Owner |
+| Pictures are PNG or JPEG files | Owner |
 | Each colour has its own picture, with no switch that puts one picture on every tile | Owner |
 | A gap or a transparent part of a picture shows the plain colour of its slot in the GUI | Owner |
 | Panning stops at a limit in the core, and panning without a limit is the last step | Owner |
@@ -138,8 +138,8 @@ At the start, the canvas shows the default symmetry in its default colours, and 
 | Symmetry thumbnails | One tab each for the plane, the sphere, and the hyperbolic plane. A new symmetry opens its tab. A click applies the symmetry with the polygons or the basic tiles of the thumbnail. Within the present symmetry, it changes only the tiles |
 | Pictures on | A list with "Basic tiles" and the polygons by name, such as "Heptagons {7,3}" and "Triangles {3,7}". Shown where polygons are available (Section 6.3) |
 | Slot list | One row for each slot, with its letter, swatch, and thumbnail, and the file name of its picture, the reason why the picture has no place, or "New picture not opened" after a refused file. The reason can be that a search still runs. A click selects the slot |
-| Open picture | Opens a PNG file for the selected slot through the file dialog. Disabled while a dialog is open, and when the slot has no place for a picture. During a search, slot A counts as a place, because every arrangement has it |
-| Path field | Opens the PNG file at a typed path for the selected slot. It ignores spaces around the path and expands a leading `~/` to the home directory. Disabled when the slot has no place for a picture, as for "Open picture" |
+| Open picture | Opens a PNG or JPEG file for the selected slot through the file dialog. Disabled while a dialog is open, and when the slot has no place for a picture. During a search, slot A counts as a place, because every arrangement has it |
+| Path field | Opens the PNG or JPEG file at a typed path for the selected slot. It ignores spaces around the path and expands a leading `~/` to the home directory. Disabled when the slot has no place for a picture, as for "Open picture" |
 | Remove | Returns the slot to its plain colour and its placement to the default, clears the message of a refused picture, and discards an opening that still runs. Enabled when the slot has a picture or such a message. A replaced picture instead leaves its placement to the new one |
 | Source panel | Sets the placement exactly, by drags and typed values, with a link that resets it (Section 7.3) |
 | Colour editor | The twelve default colours, and behind the link "More", sliders for hue, saturation, and brightness and a field that takes the colours of SCN-1 of `docs/design/scene.md` and ignores spaces around them |
@@ -206,7 +206,7 @@ The panel applies the inverse of these movements to the picture placement. The n
 | The search for the default colouring stops at its limit | The tiles in one colour, and the reason in the status line while the basic tiles of this symmetry are chosen |
 | The view reaches a pan limit | "The view cannot move further." in the status line, with a link to the home view, until the view next changes or the artist chooses Home |
 | A frame cannot be drawn | A message in the status line with the reason, until a frame succeeds |
-| The picture cannot be read, is not a PNG file, or is over a limit | A message below the path field with the file name and the reason, shown while the slot of the picture is selected, until the artist opens or removes a picture there. A slot without a picture also loses the message when a change of symmetry removes the slot |
+| The picture cannot be read, is not a PNG or JPEG file, is of a kind that Escher does not support, or is over a limit | A message below the path field with the file name and the reason, shown while the slot of the picture is selected, until the artist opens or removes a picture there. A slot without a picture also loses the message when a change of symmetry removes the slot |
 | A file dialog returns nothing | A note that nothing was chosen, and that a path can be typed if no dialog appeared. It appears below the path field of the right panel, or below "Choose file" in the export panel |
 | The symmetry or the polygons take no pictures | A note below the slot list |
 | The chosen tiles wait for a search | The canvas of Section 8.2, and "Finding the arrangement", or from G10 "Finding the colouring", in the status line. The controls stay active, but no export can start (GUI-14), as a note in the export panel explains |
@@ -358,7 +358,6 @@ Each milestone merges on its own.
 
 | Milestone | Result | Needs |
 | --- | --- | --- |
-| G9 | JPEG pictures | None |
 | G10 | Choice of a colouring and an arrangement, and tilings with several kinds of polygon | None |
 | G11 | Shape sliders | None |
 | G12 | Undo and redo | None |
@@ -377,7 +376,7 @@ The owner's order decides which of G10, G11, and G12 starts first.
 
 ## 14. Security Considerations
 
-A picture is an untrusted file. `Image::decode_png` bounds its size before it allocates memory (RND-62), and the GUI decodes a picture through that function only. Before that, it refuses a path that is not a regular file, and a file that does not start with the PNG signature. A path on a stalled network mount, or a file that is swapped between the check and the opening, can still block all later openings. The window shows each control character and each character that changes the text direction in a file name as `?`, because such a name could mislead the artist. A picture at the limit takes 256 MiB of memory, and the GUI sets no bound on the total over all slots.
+A picture is an untrusted file. The GUI decodes it only through `Image::decode_png` and `Image::decode_jpeg`, which bound its size before they allocate memory for the pixels (RND-62 and RND-95 of `docs/design/render.md`). Before that, it refuses a path that is not a regular file, and a file whose first bytes belong to neither format. The first bytes also choose the function, because an extension can be wrong or missing. A path on a stalled network mount, or a file that is swapped between the check and the opening, can still block all later openings. The window shows each control character and each character that changes the text direction in a file name as `?`, because such a name could mislead the artist. A picture at the limit takes 256 MiB of memory, and up to about 1.3 GiB while a JPEG file is decoded (Section 13 of `docs/design/render.md`). The GUI sets no bound on the total over all slots.
 
 An export always creates its temporary file (`OpenOptions` with `create_new`), so it never writes to a file or through a link that is already there. These limits remain:
 

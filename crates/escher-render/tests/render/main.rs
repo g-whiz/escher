@@ -22,6 +22,8 @@ mod image_fills;
 #[cfg(test)]
 mod images;
 #[cfg(test)]
+mod jpeg_images;
+#[cfg(test)]
 mod locations;
 #[cfg(test)]
 mod masks;

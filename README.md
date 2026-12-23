@@ -81,7 +81,7 @@ To put a picture on the tiles:
 
 1. In the panel on the right, choose under `Pictures on` what each picture fills. For `*642`, `Basic tiles` stands for the triangles that you see first, and `Hexagons {6,4}` and `Squares {4,6}` for whole polygons made of them, which then count as the tiles. The window shows `Finding the arrangement` until the polygons can take pictures. Other signatures offer other polygons, or have no such list.
 2. Click a tile. An outline marks it, and the panel selects its letter. All tiles with the same letter show the same picture.
-3. Click `Open picture for A` in that panel, where `A` stands for the letter of the tile, and choose a PNG file. You can also type the path of the file in the field below the button and press Enter.
+3. Click `Open picture for A` in that panel, where `A` stands for the letter of the tile, and choose a PNG or JPEG file. You can also type the path of the file in the field below the button and press Enter.
 4. Drag the outlined tile to move the picture on it. Hold Ctrl and turn the mouse wheel to resize the picture, or hold Shift and turn the wheel to turn it.
 
 The panel also shows the whole picture with the outline of the tile over it. You can drag the outline there, or type exact values below it. `Remove` takes the picture off the tiles.

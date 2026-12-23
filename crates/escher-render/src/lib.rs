@@ -67,7 +67,8 @@
 //! one colour, two colours by parity, or the paint of its coset in a
 //! [`Colouring`](escher_group::Colouring), through a [`CosetFill`]. A
 //! [`Paint`] is a solid colour or an [`Image`] that [`Image::decode_png`]
-//! reads from a PNG stream, and [`Masks`] draws, for each colour, the flat
+//! reads from a PNG stream or [`Image::decode_jpeg`] from a JPEG stream, and
+//! [`Masks`] draws, for each colour, the flat
 //! polygon of the domain over which the image of that colour is painted. On a
 //! reflection triangle, a [`WythoffFill`] instead draws the faces of a
 //! [`Wythoff`] construction, a tiling by regular polygons, with a colour for

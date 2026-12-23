@@ -115,6 +115,22 @@ fn typed_path_puts_a_picture_on_the_chosen_tile_and_remove_takes_it_off() {
 }
 
 #[test]
+fn jpeg_photo_fills_the_tiles_and_lies_upright_in_the_panel() {
+    let fixture = open("before.png");
+    let window = fixture.window();
+    fixture.wait("the first picture", |window| shows(window, [200, 30, 40]));
+    let photo = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/pictures/turned.jpg");
+    fixture.type_into(PATH, photo);
+    fixture.wait("the photo", |_| texts(&fixture)[0] == "turned.jpg");
+    fixture.wait("the photo on the tiles", |window| {
+        shows(window, [40, 190, 200])
+    });
+    let shown = window.get_source_picture().size();
+    assert_eq!((shown.width, shown.height), (32, 48));
+    assert_eq!(window.get_picture_error(), "");
+}
+
+#[test]
 fn pointer_and_wheel_change_the_picture_of_the_outlined_tile_and_not_the_view() {
     let fixture = open("dragged.png");
     let window = fixture.window();

@@ -9,6 +9,9 @@ use crate::error::{DECODE, Error, Result};
 use crate::options::check_size;
 use crate::screen::MARGIN;
 
+mod jpeg;
+mod segments;
+
 const TEXEL_BYTES: usize = 4;
 
 /// The most bytes that the PNG decoder may allocate besides the texels, 16
@@ -30,7 +33,7 @@ const DECODER_BYTES: usize = 1 << 24;
 /// [`Paint::Image`](crate::Paint::Image) or a
 /// [`Paint::Placed`](crate::Paint::Placed) shows.
 ///
-/// Build it with [`Image::decode_png`]. It has at least 1 by 1 and at most
+/// Build it with [`Image::decode_png`] or [`Image::decode_jpeg`]. It has at least 1 by 1 and at most
 /// 16384 by 16384 texels. Its [`Debug`](fmt::Debug) output shows only its
 /// size. A clone shares the texels with the original, so cloning an image, or
 /// a [`Fill`](crate::Fill) that holds one, does not copy them.
@@ -102,6 +105,67 @@ impl Image {
         decode(&mut reader)
     }
 
+    /// Decodes one JPEG image from a reader and turns it upright.
+    ///
+    /// It accepts baseline and progressive images with 8 bits per channel, in
+    /// greyscale, colour, and CMYK. It reads the samples as sRGB and ignores a
+    /// colour profile. The four inks of CMYK count as Adobe writes them, where
+    /// 255 is no ink, and become red, green, and blue without a profile, so
+    /// the colours are approximate. Every texel is opaque.
+    ///
+    /// A camera stores a photo as its sensor lies and notes in the Exif data
+    /// how to turn it. The image comes out turned or mirrored by that
+    /// orientation, so its width and height are those of the upright photo.
+    /// Only the first Exif segment counts. Exif data that is damaged or gives
+    /// no orientation leaves the image as it is stored.
+    ///
+    /// The image has the size limits of [`Image::decode_png`], and the decoder
+    /// checks them from the header before it allocates the texels. It reads
+    /// the stream from its present position up to the end of the image and
+    /// ignores what follows. It skips metadata of any length, apart from the
+    /// Exif data, which takes at most 65535 bytes. An image in several scans,
+    /// such as a progressive one, also takes a few bytes for each sample of
+    /// each channel while it is decoded, and one with more than 100 scans is
+    /// refused.
+    ///
+    /// The decoder refuses a stream with less than one byte for each 1024
+    /// pixels that the header names as incomplete, before it allocates the
+    /// texels.
+    ///
+    /// JPEG has no checksum, so damage does not always give an error. An image
+    /// in several scans that lacks part of its data but still has its end
+    /// marker can open with those parts missing.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::io::Cursor;
+    ///
+    /// use escher_render::{ErrorKind, Image};
+    ///
+    /// let kind = Image::decode_jpeg(Cursor::new(b"no image")).map_err(|error| error.kind());
+    /// assert_eq!(kind.err(), Some(ErrorKind::Decoding));
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns an error of kind
+    /// [`ErrorKind::LimitExceeded`](crate::ErrorKind::LimitExceeded) when the
+    /// width or the height is above 16384 and when the image has more than
+    /// 2^26 pixels. Returns an error of kind
+    /// [`ErrorKind::Decoding`](crate::ErrorKind::Decoding) for a valid image
+    /// that is not supported, a reader that returns an error, and a stream
+    /// that is not a valid JPEG image, such as one that ends early. Not
+    /// supported are lossless, hierarchical, and arithmetic-coded images, more
+    /// than 8 bits per channel, two or more than four channels, some rare
+    /// subsamplings, such as every one with a horizontal factor of 3, more
+    /// than 100 scans, and a header that leaves the height to a later part of
+    /// the file. The [`source`](core::error::Error::source) of the error is
+    /// the [`std::io::Error`] of a reader that failed.
+    pub fn decode_jpeg(mut reader: impl Read + Seek) -> Result<Self> {
+        jpeg::decode(&mut reader)
+    }
+
     /// Returns the width of the image in pixels.
     #[must_use]
     pub fn width(&self) -> u32 {
@@ -154,16 +218,14 @@ impl Image {
 fn decode(reader: &mut dyn Read) -> Result<Image> {
     let mut stream = Stream {
         reader: BufReader::new(reader),
-        failed: false,
+        failure: None,
     };
-    let result = decode_stream(&mut stream);
-    let failed = stream.failed;
-    result.map_err(|failure| match failure {
+    let result = decode_stream(&mut stream).map_err(|failure| match failure {
         Failure::Png(source @ png::DecodingError::LimitsExceeded) => Error::decoder_limit(source),
-        Failure::Png(png::DecodingError::IoError(source)) if failed => Error::unreadable(source),
         Failure::Png(source) => Error::not_png(source),
         Failure::Crate(error) => error,
-    })
+    });
+    stream.explain(result)
 }
 
 enum Failure {
@@ -232,26 +294,37 @@ fn expand(texels: &mut [u8], pixels: usize, channels: usize) {
 
 struct Stream<'reader> {
     reader: BufReader<&'reader mut dyn Read>,
-    failed: bool,
+    failure: Option<io::Error>,
+}
+
+impl Stream<'_> {
+    fn explain<T>(self, result: Result<T>) -> Result<T> {
+        result.map_err(|error| self.failure.map_or(error, Error::unreadable))
+    }
+
+    fn keep(&mut self, error: io::Error) -> io::Error {
+        let kind = error.kind();
+        self.failure.get_or_insert(error);
+        kind.into()
+    }
 }
 
 impl Read for Stream<'_> {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
-        let result = self.reader.read(buffer);
-        self.failed |= result.is_err();
-        result
+        let count = self.fill_buf()?.read(buffer)?;
+        self.consume(count);
+        Ok(count)
     }
 }
 
 impl BufRead for Stream<'_> {
     fn fill_buf(&mut self) -> io::Result<&[u8]> {
-        match self.reader.fill_buf() {
-            Ok(buffer) => Ok(buffer),
-            Err(error) => {
-                self.failed = true;
-                Err(error)
+        while let Err(error) = self.reader.fill_buf() {
+            if error.kind() != io::ErrorKind::Interrupted {
+                return Err(self.keep(error));
             }
         }
+        Ok(self.reader.buffer())
     }
 
     fn consume(&mut self, amount: usize) {
@@ -261,11 +334,10 @@ impl BufRead for Stream<'_> {
 
 impl Seek for Stream<'_> {
     fn seek(&mut self, _: SeekFrom) -> io::Result<u64> {
-        self.failed = true;
-        Err(io::Error::new(
+        Err(self.keep(io::Error::new(
             io::ErrorKind::Unsupported,
             "the stream of an image cannot seek",
-        ))
+        )))
     }
 }
 

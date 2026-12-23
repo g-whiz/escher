@@ -1,5 +1,7 @@
 use core::fmt;
 
+use zune_jpeg::errors::DecodeErrors;
+
 use crate::options::{
     LARGEST_BORDER_WIDTH, LARGEST_FOLD_CAP, LARGEST_GRID, LARGEST_PIXELS, LARGEST_SIDE,
 };
@@ -265,6 +267,22 @@ impl Error {
         Self::decode(Detail::NotPng(source))
     }
 
+    pub(crate) fn not_jpeg(source: DecodeErrors) -> Self {
+        Self::decode(Detail::NotJpeg(source))
+    }
+
+    pub(crate) fn unsupported_jpeg() -> Self {
+        Self::decode(Detail::UnsupportedJpeg)
+    }
+
+    pub(crate) fn missing_height() -> Self {
+        Self::decode(Detail::MissingHeight)
+    }
+
+    pub(crate) fn many_scans(limit: usize) -> Self {
+        Self::decode(Detail::ManyScans(limit))
+    }
+
     pub(crate) fn not_triangle() -> Self {
         Self {
             operation: WYTHOFF,
@@ -414,7 +432,13 @@ impl Error {
                 ErrorKind::InvalidBuffer
             }
             Detail::Encoding(_) => ErrorKind::Encoding,
-            Detail::SixteenBits | Detail::Unreadable(_) | Detail::NotPng(_) => ErrorKind::Decoding,
+            Detail::SixteenBits
+            | Detail::Unreadable(_)
+            | Detail::NotPng(_)
+            | Detail::NotJpeg(_)
+            | Detail::UnsupportedJpeg
+            | Detail::MissingHeight
+            | Detail::ManyScans(_) => ErrorKind::Decoding,
             Detail::Degenerate(_) => ErrorKind::Numerical,
         }
     }
@@ -434,6 +458,7 @@ impl core::error::Error for Error {
             Detail::Degenerate(Some(source)) => Some(source),
             Detail::Unreadable(source) => Some(source),
             Detail::DecoderLimit(source) | Detail::NotPng(source) => Some(source),
+            Detail::NotJpeg(source) => Some(source),
             Detail::EmptySize { .. }
             | Detail::EmptyGrid
             | Detail::NegativeBorder(_)
@@ -464,6 +489,9 @@ impl core::error::Error for Error {
             | Detail::WrongImage { .. }
             | Detail::MaskColour { .. }
             | Detail::SixteenBits
+            | Detail::UnsupportedJpeg
+            | Detail::MissingHeight
+            | Detail::ManyScans(_)
             | Detail::NotTriangle
             | Detail::NoFace
             | Detail::Degenerate(None)
@@ -527,9 +555,11 @@ pub enum ErrorKind {
     /// returns its error.
     Encoding,
     /// An image cannot be decoded: the stream cannot be read, is not a valid
-    /// PNG image, or has 16 bits per channel. When the reader or the PNG
-    /// decoder reported the cause, [`source`](core::error::Error::source)
-    /// returns that error, which is a [`std::io::Error`] for the reader.
+    /// PNG or JPEG image, has more than 8 bits per channel, or is a valid JPEG
+    /// image of a form that is not supported. When the stream cannot be read
+    /// or is not valid, [`source`](core::error::Error::source) returns the
+    /// cause, which is a [`std::io::Error`] when the reader failed. It returns
+    /// nothing for an image that is only not supported.
     Decoding,
     /// A point or a wall of a Wythoff construction cannot be computed, because
     /// two walls do not meet or two points span no wall in floating-point
@@ -630,6 +660,16 @@ enum Detail {
     Unreadable(std::io::Error),
     #[error("the data is not a valid PNG image")]
     NotPng(png::DecodingError),
+    #[error("the data is not a valid JPEG image")]
+    NotJpeg(DecodeErrors),
+    #[error(
+        "the JPEG image has a compression method, a bit depth, or colour channels that are not supported"
+    )]
+    UnsupportedJpeg,
+    #[error("the JPEG image does not give its height in the header, which is not supported")]
+    MissingHeight,
+    #[error("the JPEG image has more than {0} scans, which is not supported")]
+    ManyScans(usize),
     #[error("the domain is not a reflection triangle")]
     NotTriangle,
     #[error("the marks give no face")]
@@ -677,6 +717,8 @@ fn counted(count: usize, one: &str, many: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use zune_jpeg::errors::DecodeErrors;
+
     use super::{
         DECODE, EDGE_PAIRING, Error, ErrorKind, FACE_MASK, MASKS, RENDER_MASK, TILE_ROWS,
         WHOLE_FACE_FILL,
@@ -893,6 +935,26 @@ mod tests {
                 ErrorKind::Decoding,
                 "cannot decode image: the data is not a valid PNG image",
             ),
+            (
+                Error::not_jpeg(DecodeErrors::ExhaustedData),
+                ErrorKind::Decoding,
+                "cannot decode image: the data is not a valid JPEG image",
+            ),
+            (
+                Error::unsupported_jpeg(),
+                ErrorKind::Decoding,
+                "cannot decode image: the JPEG image has a compression method, a bit depth, or colour channels that are not supported",
+            ),
+            (
+                Error::missing_height(),
+                ErrorKind::Decoding,
+                "cannot decode image: the JPEG image does not give its height in the header, which is not supported",
+            ),
+            (
+                Error::many_scans(100),
+                ErrorKind::Decoding,
+                "cannot decode image: the JPEG image has more than 100 scans, which is not supported",
+            ),
         ]
     }
 
@@ -1104,11 +1166,13 @@ mod tests {
     }
 
     #[test]
-    fn display_of_each_cause_is_lower_case_apart_from_png_and_wythoff_without_trailing_punctuation()
-    {
+    fn display_of_each_cause_is_lower_case_apart_from_the_formats_and_wythoff_without_trailing_punctuation()
+     {
         for (error, _, _) in errors() {
             let text = error.to_string();
-            let rest = text.replace("PNG", "").replace("Wythoff", "");
+            let rest = ["PNG", "JPEG", "Wythoff"]
+                .iter()
+                .fold(text.clone(), |rest, name| rest.replace(name, ""));
             assert_eq!(rest, rest.to_lowercase(), "{text}");
             assert!(!text.ends_with('.'), "{text}");
         }
@@ -1122,13 +1186,16 @@ mod tests {
     }
 
     #[test]
-    fn source_is_the_error_of_the_reader_or_of_png_only_where_one_caused_it() {
+    fn source_is_the_error_of_the_reader_or_of_a_decoder_only_where_one_caused_it() {
         for (error, kind, text) in errors() {
             let source = core::error::Error::source(&error).map(ToString::to_string);
             if kind == ErrorKind::Encoding {
                 assert_eq!(source, Some(png_error().to_string()), "{text}");
             } else if text.contains("cannot be read") {
                 assert_eq!(source.as_deref(), Some("the disk is gone"), "{text}");
+            } else if text.contains("valid JPEG") {
+                let cause = DecodeErrors::ExhaustedData.to_string();
+                assert_eq!(source, Some(cause), "{text}");
             } else if text.contains("PNG") {
                 assert_eq!(source, Some(decoding_error().to_string()), "{text}");
             } else if kind != ErrorKind::Numerical {

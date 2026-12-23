@@ -18,6 +18,7 @@ escher-signature.workspace = true
 glam.workspace = true
 png.workspace = true
 thiserror.workspace = true
+zune-jpeg.workspace = true
 
 [dev-dependencies]
 astro-float-num.workspace = true

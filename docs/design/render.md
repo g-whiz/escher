@@ -8,7 +8,7 @@
 
 ## 1. Scope
 
-This document specifies the crate `escher-render`, which turns every `FundamentalDomain` that `escher-domain` builds into 8-bit sRGB pixels. It draws a hyperbolic domain in the Poincare disk, the half-plane, the band, or the Klein disk, a Euclidean domain in the plane, and a spherical domain as a lit ball. It also draws the polygon masks and face masks on which a user paints, decodes PNG images for fills, and encodes PNG files in memory. Section 4 of the domain design lists the domains with their limits.
+This document specifies the crate `escher-render`, which turns every `FundamentalDomain` that `escher-domain` builds into 8-bit sRGB pixels. It draws a hyperbolic domain in the Poincare disk, the half-plane, the band, or the Klein disk, a Euclidean domain in the plane, and a spherical domain as a lit ball. It also draws the polygon masks and face masks on which a user paints, decodes PNG and JPEG images for fills, and encodes PNG files in memory. Section 4 of the domain design lists the domains with their limits.
 
 A caller that renders, such as a user interface, needs Section 3.1 for the public interface, Section 3.2 for the bands of rows, Section 4.1 for the options, Sections 5.1, 5.8, 5.9, and 5.16 for the projections, Sections 5.34 and 5.38 for the view and its movements, Section 5.20 for the placement of an image, and Section 5.39 for what lies at a position.
 
@@ -207,6 +207,7 @@ impl WholeFaceFill {
 pub struct Image;
 impl Image {
     pub fn decode_png(reader: impl std::io::Read) -> Result<Self>;
+    pub fn decode_jpeg(reader: impl std::io::Read + std::io::Seek) -> Result<Self>;
     pub fn width(&self) -> u32;
     pub fn height(&self) -> u32;
     pub fn texels(&self) -> &[u8];
@@ -376,7 +377,9 @@ The crate has these private modules, each a file under `src/`:
 - `lib.rs`: The crate documentation and the re-exports. Under `#[cfg(test)]` it loads `tests/render/reference.rs` and `tests/render/golden_images.rs` through `#[path]`, so that the unit tests share them with the integration tests.
 - `error.rs`: `Error`, `ErrorKind`, `Result`, and the private detail enum.
 - `colour.rs`: `Colour`, `Fill`, `Paint`, `CosetFill` with its checks, and the sRGB transfer function with its table.
-- `image.rs`: `Image`, its decoding and limits, the mask and arrangement placements, the centre and unit of a picture, and the bilinear sampling.
+- `image.rs`: `Image`, its limits, the decoding of PNG, the mask and arrangement placements, the centre and unit of a picture, and the bilinear sampling.
+- `image/jpeg.rs`: The decoding of JPEG, and the turning of a photo by its orientation.
+- `image/segments.rs`: The reader that passes only the needed segments of a JPEG stream to the decoder.
 - `texture.rs`: `PicturePlacement` with its limits, the resolved paint, and the value of an image fill at a flat point.
 - `location.rs`: `Location`, `Tile` with its comparison, and the carrying of a marked point to its place in the tiling.
 - `mask.rs`: `Masks`, the mask polygon, the mask map, the seam classes, and the private function that draws every mask.
@@ -423,7 +426,7 @@ RND-4. `RenderOptionsBuilder::build` MUST return `InvalidOption` or `LimitExceed
 | `view` | `View` | None, the canonical view | Any `View`, without the option `centre` and with a `rotation` of 0, because the options would name two views | `InvalidOption`. `Renderer::new` checks the centre of the view (RND-88) |
 | `fill` | `Fill` | None, given to `builder` | Any | None |
 
-`build` checks the options in the order of the rows and reports the first that fails. `Masks::render`, `WholeFace::render_mask`, and `Image::decode_png` check their sizes against the row `size`.
+`build` checks the options in the order of the rows and reports the first that fails. `Masks::render`, `WholeFace::render_mask`, `Image::decode_png`, and `Image::decode_jpeg` check their sizes against the row `size`.
 
 A border width of 0 draws no border, and an unconverged sample still takes the border colour. `rotation`, `light`, and `shading` are checked for every domain and have an effect only on a spherical one. `model` has an effect only on a hyperbolic domain (`DEC-77`).
 
@@ -848,6 +851,25 @@ Folding the point and sampling an image there follows SymmHub, and the mirrored 
 RND-62. `Image::decode_png` MUST make the checks of step 2 before it allocates a buffer whose size depends on the width or the height, MUST return `LimitExceeded` for an image over a limit and `Decoding` for one with 16 bits per channel and for a stream that cannot be read or is not a valid PNG image, and MUST NOT panic, because the file is untrusted, and a header that names a large image would otherwise make the crate allocate that memory before any check.
 
 The crate bounds the working memory of the decoder besides the texels at $2^{24}$ bytes through `png::Limits`. The bound limits no image size. Text and colour profile chunks of any length are skipped, because the crate tells `png` to ignore them. An Exif chunk larger than the bound gives `LimitExceeded` with the text of the memory limit, one of at most half the bound decodes, and one between them does either, depending on `png` (Section 12.1).
+
+`Image::decode_jpeg` reads one JPEG image with 8 bits per channel, baseline or progressive, in greyscale, colour, or CMYK. It reads the samples as sRGB, ignores a colour profile as `decode_png` does, and gives every texel the alpha 255. It turns or mirrors the image by the orientation in the first Exif segment, because a camera stores a photo as its sensor lies. The size of the `Image` is that of the upright photo. Damaged Exif data counts as no orientation, because the picture itself is still good.
+
+RND-95. `Image::decode_jpeg` MUST check the size and the bit depth from the header, by the limits of step 2, and then the length of the stream, before it allocates a buffer for the pixels, MUST return `LimitExceeded` for an image over a limit and `Decoding` for every other failure, and MUST NOT panic, for the reason of RND-62.
+
+A stream with fewer bytes than the number of pixels divided by 1024, rounded down, counts as damaged, so a short file that names a large image costs no memory. That every valid file has at least that many is `UNV-59`.
+
+These images are refused as not supported, with texts of their own, because such a file is not damaged:
+
+- Lossless, hierarchical, and arithmetic-coded images.
+- Images with two or more than four channels.
+- Images with a subsampling that the decoder cannot combine: a channel has the horizontal factor 3, or a vertical factor above 1 that is smaller than the largest vertical factor of the image.
+- Images whose header lacks the height, and images of more than 100 scans.
+
+Comments and application data that neither the colours nor the orientation need, such as colour profiles, do not reach the decoder, also between scans, so their length costs no memory.
+
+A stream that ends before the end marker, and a scan that the decoder finds damaged, are refused. `decode_jpeg` decodes the scans in the strict mode of `zune-jpeg`, because the decoder otherwise accepts some files that end early and returns a partial image.
+
+Two limits remain. The colours of a CMYK image are approximate, because no profile converts them. JPEG has no checksum, so damage that still decodes gives a wrong picture and no error. For example, an image in several scans that lacks part of its data but still has its end marker can open with those parts missing.
 
 ### 5.22. Mask Polygon
 
@@ -1426,7 +1448,7 @@ RND-83. With a centre corner or a `View`, the renderer MUST meet the bounds of S
 
 RND-17. The crate MUST implement `Error` as ERR-1 of the coding standard requires, as an opaque struct that carries the operation that failed, with `kind()` returning a `Copy`, `#[non_exhaustive]` `ErrorKind`, because callers match on the kind, never on the text.
 
-`Error` holds the operation as a `&'static str` and a private detail enum with one variant for each cause. `kind()` computes the kind from the detail with a `match` that has no wildcard arm (TYPE-7 of the coding standard). `source()` returns the error of `png`, `escher-domain`, or `escher-geometry` that caused the failure, where one did, and the `std::io::Error` of the reader when `Image::decode_png` cannot read its input. No type of a dependency appears in the public surface of the error (ERR-2). `Error` derives only `Debug`, because the errors of `png` are neither `Clone` nor `PartialEq`.
+`Error` holds the operation as a `&'static str` and a private detail enum with one variant for each cause. `kind()` computes the kind from the detail with a `match` that has no wildcard arm (TYPE-7 of the coding standard). `source()` returns the error of `png`, `zune-jpeg`, `escher-domain`, or `escher-geometry` that caused the failure, where one did, and the `std::io::Error` of the reader when the decoding of an image cannot read its input. A JPEG image that is valid but not supported has no source. No type of a dependency appears in the public surface of the error (ERR-2). `Error` derives only `Debug`, because the errors of `png` are neither `Clone` nor `PartialEq`.
 
 ### 7.2. Kinds and Text
 
@@ -1445,7 +1467,7 @@ RND-18. `Display` for `Error` MUST be `cannot `, the operation, `: `, and the te
 | `InvalidOption` | `build masks` | A condition 1 to 3 of Section 5.12 fails, and then a domain without a mask polygon (RND-63) |
 | `InvalidOption`, `LimitExceeded` | `render mask` | A colour at or above `count()`, and then a size outside Section 4.1 |
 | `LimitExceeded` | `decode image` | A size of the header above a limit of Section 4.1, or the memory limit of the decoder (Section 5.21) |
-| `Decoding` | `decode image` | 16 bits per channel, an error of the reader, or a stream that is not a valid PNG image |
+| `Decoding` | `decode image` | More than 8 bits per channel, a kind of JPEG that is not supported (Section 5.21), an error of the reader, or a stream that is not a valid image of its format |
 | `InvalidOption` | `build Wythoff construction` | Step 1 or 4 of Section 5.24 refuses |
 | `Numerical` | `build Wythoff construction` | Step 8 of Section 5.24 |
 | `InvalidOption` | `build Wythoff fill` | The number of colours differs from the number of face types |
@@ -1477,7 +1499,7 @@ The tests form these layers:
 | Masks and image fills | The mask polygon, the mask map, and its inverse in the reference, and the masks laid edge to edge | A wrong polygon rule, a map that is not one to one, a wrong mark, and a seam that does not match the masks |
 | Placed images | The image of `Paint::Image` for the default placement, and that of an image whose texels were moved for quarter turns and shifts by whole texels, each up to one stored step. Discs at the positions that the formula of Section 5.20 gives, and the colours on both sides of an edge at the points where the masks join | A wrong direction, unit, or order of the placement, a backing outside the tiles, and a seam that differs from the masks |
 | Locations and tiles | The rendered pixel at the same position, the regions that the drawn borders enclose, the number of basic tiles in each polygon, the same point after a drag, the distance of two tiles in the reference, the outline at border points, and the masks on both sides of an edge | A second path from the screen to the tiling, a tile that is split, merged, or lost when the view moves, and an outline that differs from the tile or the mask |
-| Decoding | Images and malformed streams that the tests write | A wrong expansion, a check after the allocation, and a panic |
+| Decoding | Images and malformed streams that the tests write | A wrong expansion or orientation, a check after the allocation, and a panic |
 | Wythoff constructions | The face rule and the regions of the faces in the reference, on whole images | A wrong face rule or generator point, and a face or border on the wrong side |
 | Whole faces, with one and several face types | A walk over the faces and the projection of a whole face in the reference, orbits computed from the coset table without the code of the crate, and arrangements worked by hand | A wrong stabilizer, picture, meeting, or flag, a picture split, doubled, or turned, and a mask at a scale of its own |
 | Centred views | The position of the corner and of the centre in the reference | A placement on the fold side, by the inverse, or in the wrong order with the viewing rotation |
@@ -1553,7 +1575,8 @@ RND-22. The crate MUST declare only the dependencies of this section, each from 
 | `escher-group` | Normal, public | `Colouring`, `Presentation`, `Word`, and `colour_of` |
 | `escher-signature` | Normal | `Geometry`, by which `Renderer::new` chooses the projection |
 | `glam` | Normal, public | `DVec2` and `DVec3` (`DEC-4`) |
-| `png` | Normal | Encoding and decoding |
+| `png` | Normal | Encoding and decoding of PNG |
+| `zune-jpeg` | Normal | Decoding of JPEG (`DEC-146`) |
 | `thiserror` | Normal | The `Display` of the private detail of the error |
 | `proptest`, `astro-float-num`, `escher-reference` | Dev | The property tests and the reference arithmetic |
 
@@ -1604,6 +1627,7 @@ PLAN-3 of the plan requires this list. Each row names a statement that the code 
 | `UNV-54`, `UNV-55`, `UNV-56` | As `UNV-51`, `UNV-52`, and `UNV-53`, for several face types | 5.36, 5.37 |
 | `UNV-57` | The projection of a hyperbolic or spherical face from its centre is its flat face polygon, and takes the stabilizer to the flat matrices | 5.31, 5.35 |
 | `UNV-58` | Two hyperbolic or spherical faces that share an edge read it alike | 5.31, 5.32, 5.37 |
+| `UNV-59` | A valid JPEG file has at least one byte for each 1024 pixels, rounded down | 5.21 |
 | This design | The screen tangents of Sections 5.2, 5.9, and 5.16 are the partial derivatives of their maps, times $h$ | 5.2, 5.9, 5.16 |
 | This design | For a Euclidean domain, the side value at a point with last coordinate 1 is the distance to the wall | 5.8, 5.17, 8.1 |
 | This design | The wall of a side in the Klein model is the chord on which $c_i \cdot (s_1, s_2, 1) = 0$, and the mirrors of `*2222` are the lines of the grid of its rectangle, in the tests only | 8.1 |
@@ -1726,11 +1750,13 @@ Point 68. The constructions with several face types on `*n22` and `*222` are acc
 
 ## 13. Security Considerations
 
-The options, the views, the domain settings, and every PNG stream are untrusted. The library reads no environment variable and keeps no state between calls. The limits of Section 4.1 bound the memory of one image, about 201 MB for the largest render. These costs stay unbounded, so a caller with untrusted input or a deadline sets limits of its own:
+The options, the views, the domain settings, and every image stream are untrusted. The library reads no environment variable and keeps no state between calls. The limits of Section 4.1 bound the memory of one image, about 201 MB for the largest render. These costs stay unbounded, so a caller with untrusted input or a deadline sets limits of its own:
 
 - Time. With every option at its limit, an image whose samples do not converge takes about $1.7 \times 10^{15}$ steps.
 - The number of image fills. The texels of one image take up to $2^{28}$ bytes, and a fill holds one image for each colour or picture. They stay in memory until the last clone is dropped.
-- The length of a PNG stream. A long stream of skipped chunks, or a reader that blocks, holds the caller until it ends.
+- The length of an image stream. A long stream of skipped chunks, or a reader that blocks, holds the caller until it ends.
+
+The size limit also bounds the memory for decoding a JPEG image, but several scans need much more than one, because the decoder keeps values for every sample of every channel until the last scan. For an image of $2^{26}$ pixels with four channels, the measured peak of the process was 1284 MiB in several sequential scans, 772 MiB for a progressive image, and 260 MiB in one scan, each with the 256 MiB of the texels. A turn by 90 degrees takes a second copy of the texels, but only after the decoder is freed.
 
 ## 15. References
 

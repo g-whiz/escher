@@ -50,7 +50,7 @@ As of 2026-12-23, the proof of concept is complete: milestones `M1` to `M13` and
 
 They support the compact hyperbolic reflection triangles, the reflection polygons with four to eight corners, the rotation signatures of both, all 17 Euclidean groups, and every spherical signature, with corner orders up to 100. Section 4 of `docs/design/domain.md` gives the exact set and limits, and Section 5.22 of `docs/design/render.md` the domains without masks and image fills.
 
-The window application `escher-gui`, which `just gui` starts, shows the tiling of a signature, typed or chosen from thumbnails, in its default colouring, for the same signatures. It fills the tiles with plain colours and with PNG pictures that the user places by dragging, and puts whole pictures on the polygons of a regular tiling. It also pans, turns, and zooms the view, switches the hyperbolic model, changes the border, the background, and the shading, and exports the tiling to a PNG file. Section 12 of `docs/design/gui.md` lists the milestones that remain.
+The window application `escher-gui`, which `just gui` starts, shows the tiling of a signature, typed or chosen from thumbnails, in its default colouring, for the same signatures. It fills the tiles with plain colours and with PNG and JPEG pictures that the user places by dragging, and puts whole pictures on the polygons of a regular tiling. It also pans, turns, and zooms the view, switches the hyperbolic model, changes the border, the background, and the shading, and exports the tiling to a PNG file. Section 12 of `docs/design/gui.md` lists the milestones that remain.
 
 | Crate | Purpose | Design document in `docs/design/` |
 | --- | --- | --- |

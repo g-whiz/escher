@@ -65,6 +65,7 @@ slint = { version = "~1.19", default-features = false, features = [
 ] }
 slint-build = "~1.19"
 thiserror = "2.0.21"
+zune-jpeg = { version = "0.5.17", default-features = false, features = ["std"] }
 
 [workspace.lints.rust]
 unsafe_code = "deny"

@@ -606,7 +606,7 @@ export component MainWindow inherits Window {
 
                             LineEdit {
                                 accessible-label: "Path of a picture";
-                                placeholder-text: "Or type the path of a PNG file";
+                                placeholder-text: "Or type the path of the file";
                                 enabled: root.slot-can-open;
                                 accepted(text) => {
                                     root.path-entered(text);

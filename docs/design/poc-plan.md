@@ -8,7 +8,7 @@
 
 ## 1. Scope
 
-This document defines the milestone labels `M1` to `M27`, the rules for the work on a milestone, the set of signatures that the proof of concept renders, the research prerequisites that the roadmap still needs, and the unverified statements `UNV-1` to `UNV-58`. The design documents specify what the milestones built.
+This document defines the milestone labels `M1` to `M27`, the rules for the work on a milestone, the set of signatures that the proof of concept renders, the research prerequisites that the roadmap still needs, and the unverified statements `UNV-1` to `UNV-59`. The design documents specify what the milestones built.
 
 `docs/design/architecture.md` owns the decisions `DEC-n`, and `docs/design/roadmap.md` the work after the proof of concept. Project Status in `AGENTS.md` alone records progress.
 
@@ -168,6 +168,7 @@ Section 6 of `docs/design/roadmap.md` holds the work that closes these statement
 | UNV-56 | For an arrangement of a construction with several face types, a sample of the face type $k$ whose fold applies the sides of the word $g$ lies in the face $g P_k$, and when $Kg = K h_X w$ for the base word $h_X$ of a picture $X$ of type $k$ and $w \in G_k$, it shows the point $w x$ of $P_k$, carried by $h_X$ onto the reference face of $X$, for its folded point $x$. `UNV-53` states the case of one face type. It also rests on the fold product of `UNV-17`, on `UNV-39` for the face type of the sample, and on `UNV-48` | `colourings.md` 5.10.4 statement 5, and 14.1 item 55 | M26 | A source, or Lean. The tests "Several whole picture", "Known translation fill", "Several seams", and "Several upright pictures" of Section 8.1 of `docs/design/render.md` check it |
 | UNV-57 | A regular polygon of the hyperbolic plane, or of the sphere inside the open half-sphere about its centre, with any number of corners, is a regular flat polygon with as many corners in the projection from the centre of the hyperboloid or the sphere onto the plane that touches it at the centre of the polygon, and the projection takes the rotations and reflections of the polygon to those of the flat polygon. A source states the first part for the hyperbolic plane, without a proof | `geometry-models.md` 10.4, 11.7, and 15.1 item 34 | M24, M25, M26 | A source that proves it, or Lean. The test "Face maps" of Section 8.1 of `docs/design/render.md` checks it in both geometries |
 | UNV-58 | Two polygons of `UNV-57` that share an edge agree along it: each point of the edge divides the two flat edges in the same ratio | `geometry-models.md` 15.1 item 35 | M24, M25, M26 | A source that states it, or Lean. The tests "Face maps", for two face types on one edge, and "Face seams" and "Several seams" of Section 8.1 of `docs/design/render.md` check it |
+| UNV-59 | A valid JPEG file has at least one byte for each 1024 pixels, rounded down | None | None. The window application uses it | The JPEG standard, ITU-T T.81, which nobody has checked for it. The test `decoding_a_jpeg_refuses_a_stream_too_short_for_its_size_before_it_reads_the_image_data` checks only that the code applies the limit |
 
 ## 10. References
 
