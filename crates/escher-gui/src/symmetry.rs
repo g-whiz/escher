@@ -83,6 +83,12 @@ pub(crate) fn reason(error: &dyn Error, start: &str) -> String {
         .map_or_else(|| text.clone(), str::to_owned)
 }
 
+pub(crate) fn sentence(reason: &str) -> String {
+    let mut letters = reason.chars();
+    let first = letters.next().map(|letter| letter.to_ascii_uppercase());
+    format!("{}{}.", first.unwrap_or_default(), letters.as_str())
+}
+
 #[cfg(test)]
 mod tests {
     use escher_group::SearchBudget;

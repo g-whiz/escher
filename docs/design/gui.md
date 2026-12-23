@@ -16,7 +16,7 @@ The core has these parts, and Section 12 lists the later steps:
 - View control: pan, zoom, rotation, turning the sphere, and the hyperbolic models.
 - Plain and picture fills on the basic tiles, and whole pictures on the polygons of a regular tiling (G6).
 - Placing pictures by dragging.
-- PNG export (G7).
+- PNG export.
 
 Painting in Escher, dragging tile edges, animation, and rendering on the graphics processing unit (GPU) belong to later phases of `docs/design/roadmap.md`.
 
@@ -71,7 +71,7 @@ When the window cannot open, a thread cannot start, or the event loop fails late
 
 ## 6. State
 
-The application state is one document, which holds everything that a picture depends on:
+The application state is one document, which holds everything that the image on the canvas or in an export depends on, apart from the size of the window:
 
 | Part | Contents | Default |
 | --- | --- | --- |
@@ -80,11 +80,11 @@ The application state is one document, which holds everything that a picture dep
 | Slots | For each: a plain colour, an optional picture, and its placement | The default colours, no picture |
 | Look | The border width and colour, the background, and the light and shading of the ball. They are fixed at the defaults until G8 | Border 2 thousandths of the shorter side of the picture area, in black, with the other defaults of `escher render` |
 | View | `View` and the hyperbolic model | The home view, in the Poincare disk |
-| Page (G7) | The shape of the picture area, and the size and samples of the export. Until G7, the picture area fills the canvas | The shape of the window (Section 9) |
+| Page | The shape of the picture area, and the size and samples of the export. | The shape of the canvas (Section 9) |
 
 The GUI passes each picture as a `Paint::Placed` with the plain colour of its slot as the `backing` (Section 5.20 of `docs/design/render.md`).
 
-Each frame works on its own copy of the parts that it needs, together with the pixel size of the picture area. The copy is cheap, because the domain and the pictures are shared. Each search (G6) and export (G7) also works on its own copy. The interface state, such as a running drag, the size of the window, the selected slot, and the edited tile, is not part of the document.
+Each frame works on its own copy of the parts that it needs, together with the pixel size of the picture area. The copy is cheap, because the domain and the pictures are shared. Each search (G6) and each export also works on its own copy. The interface state, such as a running drag, the size of the window, the selected slot, and the edited tile, is not part of the document.
 
 GUI-9. The GUI MUST give the border width relative to the shorter side of the picture area and convert it to pixels for each render, because a width fixed in pixels would look thinner in a large export than on the canvas.
 
@@ -92,7 +92,7 @@ GUI-9. The GUI MUST give the border width relative to the shorter side of the pi
 
 | Change | Rebuilt |
 | --- | --- |
-| View, model, window size, page (G7), plain colour, picture, placement | The fill and the renderer |
+| View, model, window size, shape of the page, plain colour, picture, placement | The fill and the renderer |
 | Border, background, light (G8) | The render options and the renderer |
 | Tiles (G6) | The colouring or the arrangement, by a search where it needs one, then the fill and the renderer |
 | Shape parameter (G11) | The domain, the coset fill on it with the same colouring id, and the renderer |
@@ -122,8 +122,8 @@ The window keeps the `DefaultArrangement`, so a change of a colour, a picture, o
 The window has the canvas in the middle and these parts around it:
 
 - Left panel: the signature field with example signatures, the symmetry thumbnails (G8), and a short list of pointer and key actions.
-- Right panel: the slot list, the controls that open and remove a picture, the source panel, and the colour editor, all for the selected slot. The panel scrolls when they do not fit.
-- Toolbar above: Home, Model, Look (G8), and Export (G7).
+- Right panel: the slot list, the controls that open and remove a picture, the source panel, and the colour editor, all for the selected slot. The panel scrolls when they do not fit. The export panel (Section 9) takes its place while it is open.
+- Toolbar above: Home, Model, Look (G8), and Export.
 - Status line below: the signature, the geometry, the number of colours, the zoom, and messages.
 
 The side panels have a fixed width.
@@ -146,7 +146,7 @@ At the start, the canvas shows the default symmetry in its default colours, and 
 | Source panel | The picture of the selected slot with the outline of its polygon over it, fields for the offset, angle, and scale, and a reset link (Section 7.3) |
 | Colour editor | The twelve default colours, and behind the link "More", sliders for hue, saturation, and brightness and a field that takes the colours of SCN-1 of `docs/design/scene.md` |
 | Look (G8) | Border width from 0 to 20 thousandths, border colour, background colour, and shading on or off for the ball |
-| Export (G7) | Opens the export panel (Section 9) |
+| Export | Opens the export panel (Section 9), and shows the side panels when they are hidden |
 
 Each group of thumbnails (G8) has a row of tilings, which fill the polygons, and below it the signatures, which fill the basic tiles:
 
@@ -162,7 +162,7 @@ The thumbnail of a signature shows the parity colouring where it needs no search
 
 A click on the canvas selects the slot of the tile under the pointer, which is `Location::colour`, and makes that tile the edited tile. The tile is outlined with or without a picture, so the artist sees which tile an opened picture will fill. On a domain without a mask polygon, which takes no pictures, a click only selects the slot.
 
-The editing ends with `Escape`, with a click outside the tiling, and with the choice of another slot in the slot list, because the tile does not belong to that slot. It also ends with a change of symmetry, tiles (G6), or shape (G11), because the tile then no longer exists.
+The editing ends with `Escape`, with a click in the picture area outside the tiling, and with the choice of another slot in the slot list, because the tile does not belong to that slot. It also ends with a change of symmetry, tiles (G6), or shape (G11), because the tile then no longer exists.
 
 | Action | Effect |
 | --- | --- |
@@ -180,19 +180,20 @@ The editing ends with `Escape`, with a click outside the tiling, and with the ch
 | Ctrl and wheel | Scales the picture of the edited tile, by 1.05 for each step |
 | Shift and wheel | Turns the picture of the edited tile, by 5 degrees for each step |
 | Arrow keys, when the slot of the edited tile has a picture | Move the picture by a hundredth of its shorter side |
-| `Ctrl+O`, `Ctrl+E` (G7) | Open a picture, and export |
+| `Ctrl+O` | Closes the export panel, which would hide the messages about the picture, and opens a picture |
+| `Ctrl+E` | Opens the export panel |
 
 The wheel scales and turns a picture about the middle of the part that the tile takes from it, which is the mean of the corners of its polygon. The visible part then stays in place, while about the centre of the picture, which can lie far outside the tile, it would move away.
 
-The keys act while the canvas has the focus, which a press on it gives. `Ctrl+O` belongs to the whole window. A press becomes a drag after 4 logical pixels of movement. Until then it is a click. A second button pressed during a drag starts no other drag. The release of any button ends the drag, because Slint may not report the release of the others after it.
+The keys act while the canvas has the focus, which a press on it gives. `Ctrl+O` and `Ctrl+E` belong to the whole window. A press becomes a drag after 4 logical pixels of movement. Until then it is a click. A second button pressed during a drag starts no other drag. The release of any button ends the drag, because Slint may not report the release of the others after it.
 
 The GUI moves the view through `dragged`, `zoomed`, and `turned` of `Renderer` (Section 5.38 of `docs/design/render.md`), and keeps the last view when one of them returns `None`. A pan starts from the view and the pointer position at the start of the gesture. A turn, the wheel, and the keys start from the view in the document, so that quick steps add up before the next frame appears. The home action also undoes the turn that a drag along a loop can leave.
 
 The frame on screen keeps its renderer, which serves these methods, `shows`, `locate`, and `picture_outline`. The window converts each pointer position to the pixels of that frame, which can have half the size of the picture area (Section 8.1), so the result matches what the artist sees. After a change of symmetry, neither the pointer nor the keys move the view until the first frame of the new tiling is on screen.
 
-When the view, the model, or the window size changes during a drag, such as by the wheel, the gesture starts again at the present pointer position and from the new view. A picture drag starts again from the present placement in the same way, and takes a new derivative when the frame of the new view arrives. So does a picture drag that starts while the canvas still shows an older view.
+When the view, the model, or the size of the picture area changes during a drag, such as by the wheel, the gesture starts again at the present pointer position and from the new view. A picture drag starts again from the present placement in the same way, and takes a new derivative when the frame of the new view arrives. So does a picture drag that starts while the canvas still shows an older view.
 
-A change of the model or the window size can leave the view beyond the pan limit. The render thread then draws the view that `Renderer::within_pan_limit` returns, and the document takes that view when the frame arrives, unless its own view has changed since the request.
+A change of the model or the size of the picture area can leave the view beyond the pan limit. The render thread then draws the view that `Renderer::within_pan_limit` returns, and the document takes that view when the frame arrives, unless its own view has changed since the request.
 
 During a picture drag, the GUI converts the pointer movement to a change of the `offset` with the derivative of `Location::picture` (Section 5.39 of `docs/design/render.md`) at the start of the drag. It takes that derivative by differences over at most half a pixel inside the tile. The drag can then leave the tile and continue without a jump. The picture follows the pointer exactly in the plane, and to first order elsewhere. When the tile is too small for the differences, the drag pans.
 
@@ -218,15 +219,17 @@ The panel applies the inverse of these movements to the picture placement. The n
 | The view reaches a pan limit | "The view cannot move further." in the status line, with a link to the home view, until the view next changes or the artist chooses Home |
 | A frame cannot be drawn | A message in the status line with the reason, until a frame succeeds |
 | The picture cannot be read, is not a PNG file, or is over a limit | A message below the path field with the file name and the reason, shown while the slot of the picture is selected, until the artist opens or removes a picture there. A slot without a picture also loses the message when a change of symmetry removes the slot |
-| The file dialog returns nothing | A note below the path field that no picture was chosen, and that a path can be typed if no dialog appeared |
+| A file dialog returns nothing | A note that nothing was chosen, and that a path can be typed if no dialog appeared. It appears below the path field of the right panel, or below "Choose file" in the export panel |
 | The symmetry takes no pictures | A note below the slot list |
 | A search runs on the search thread (G6) | The canvas of Section 8.2, and "Finding the arrangement", or from G10 "Finding the colouring", in the status line. The controls stay active |
 | Such a search finds nothing or stops at its limit (G6). For the default arrangement, the error kinds are `NoArrangement` and `DefaultArrangementSearchStopped` | The tiles in the plain colour of slot A, with the pictures greyed. The status line says that no arrangement was found up to the largest number of pictures, or that the search stopped and one may exist |
-| An export fails (G7) | A message with the reason |
+| The size of an export is not accepted | A message in the export panel with the reason. The export cannot start, and a refused width or height does not change the picture area |
+| An export starts with a blank path | A message in the export panel that asks for the path |
+| An export fails | A message with the file name and the reason, where Section 9 puts the messages of an export |
 
 The pan limit message appears when `dragged` returns `None` and `shows` is `true` for both positions, so a pointer that leaves the disk or the ball during a drag causes no message. The status line shows one message at a time: the pan limit first, then a failed frame, then a stopped search. A new symmetry clears all three.
 
-GUI-11. The GUI MUST leave the document as it was after an error, because the artist would otherwise lose work to a typing mistake. A search without a result (G6) also keeps every picture and placement in the document, and the greying is display only. Messages appear beside the control or in the status line, and no error opens a dialog that blocks the window.
+GUI-11. The GUI MUST leave the document as it was after an error, because the artist would otherwise lose work to a typing mistake. A search without a result (G6) also keeps every picture and placement in the document, and the greying is display only. Messages appear beside the control, in the toolbar, or in the status line, and no error opens a dialog that blocks the window.
 
 ## 8. Threads
 
@@ -239,9 +242,9 @@ The application has these threads:
 | Search thread (G6) | The searches for arrangements and, from G10, for other colourings |
 | File thread | Reads and decodes the pictures, in the order in which they were opened, and shrinks a copy of each for the panels. A newer opening for the same slot replaces one that the thread has not taken yet |
 | Dialog thread | The file dialogs, one at a time |
-| Export thread (G7) | One export at a time, on a second pool with half the threads of the machine, and at least one |
+| Export thread | One export at a time, from the check of the path to the finished file. It renders on a second pool with half the threads of the machine, and at least one |
 
-The search for the default colouring is short, so it needs no thread of its own. Domains stay on the render thread when the search thread is added, because a new symmetry would otherwise wait behind a search. File dialogs and exports (G7) get threads of their own, so that neither an open dialog nor a long export blocks a typed path. The libraries start no threads, so the pools belong to `escher-gui` (RND-2).
+The search for the default colouring is short, so it needs no thread of its own. Domains stay on the render thread when the search thread is added, because a new symmetry would otherwise wait behind a search. File dialogs and exports have threads of their own, so that neither an open dialog nor a long export blocks a typed path. The libraries start no threads, so the pools belong to `escher-gui` (RND-2).
 
 GUI-12. The UI thread MUST NOT render, build a domain, search, or read or write a file, because each of these can take longer than a frame and would freeze the window.
 
@@ -256,7 +259,7 @@ When the last fast pass took longer than 33 milliseconds, the next one renders a
 
 The fast pass draws a nonzero border at least 1.1 pixels wide, because one sample for each pixel can miss a border of one pixel entirely (Section 5.4 of `docs/design/render.md`).
 
-The render thread also computes the coverage of the edited tile with `Renderer::tile_rows`. The outline of the tile runs where the coverage changes between neighbouring pixels. The time of this step depends on whether the last frame before the request already shows its view, model, and window size:
+The render thread also computes the coverage of the edited tile with `Renderer::tile_rows`. The outline of the tile runs where the coverage changes between neighbouring pixels. The time of this step depends on whether the last frame before the request already shows its view, model, and size of the picture area:
 
 - When it does, the step follows the fast pass. After a click that changes only the edited tile, the canvas needs no new frame, so the step comes at once and the outline answers the click.
 - Otherwise, it comes after the pause, before the full pass, because it would delay the frames of a moving view.
@@ -265,9 +268,9 @@ While the view moves, the outline is hidden. While a picture moves, the outline 
 
 GUI-13. The canvas MUST show complete frames only, because a frame with bands of two views looks torn.
 
-The render thread fills a `SharedPixelBuffer` and leaves it for the UI thread in a mailbox, which holds one frame and replaces it by a newer one. The UI thread makes the `Image`, which cannot cross threads [SLINT-API]. The file thread and the dialog thread leave their results in the same mailbox, which keeps every picture until the UI thread takes it. Slint does not merge posted closures, so a thread calls `Weak::upgrade_in_event_loop` only when the mailbox was empty.
+The render thread fills a `SharedPixelBuffer` and leaves it for the UI thread in a mailbox, which holds one frame and replaces it by a newer one. The UI thread makes the `Image`, which cannot cross threads [SLINT-API]. The file, dialog, and export threads leave their results in the same mailbox, and the export thread also leaves its progress there. The mailbox keeps every picture until the UI thread takes it. Slint does not merge posted closures, so a thread calls `Weak::upgrade_in_event_loop` only when the mailbox was empty.
 
-A frame has the physical pixel size of the picture area, or half of it. The UI thread makes no request for an area with a side of 0, because an empty buffer causes a panic. From G7, the page keeps the last shape of the window without a side of 0.
+A frame has the physical pixel size of the picture area, or half of it. The UI thread makes no request for an area with a side of 0, because an empty buffer causes a panic. An export in the shape of the canvas takes the last shape without a side of 0.
 
 Every typed signature carries a number. The UI thread drops a domain whose number is not the latest, and a frame of an earlier symmetry. Each opening of a picture also carries a number, and the UI thread drops a picture or a refusal whose number is not the latest of its slot.
 
@@ -279,23 +282,42 @@ The rest of this section is planned with the search thread (G6). The search for 
 
 Until such a search returns, the canvas shows the plain colour of slot A: on the basic tiles, or on the polygons through the Wythoff fill, which needs no search. The parity colouring appears at once where it needs none. The slot list fills in when the result is known. A result stays available for the session.
 
-## 9. PNG Export (G7)
+## 9. PNG Export
 
 The export panel has these settings:
 
 | Setting | Default | Accepted |
 | --- | --- | --- |
-| Shape | The shape of the window | The window, square, 4:3, 3:2, 16:9, each also upright, or the width and height typed separately |
+| Shape | "As the window", which is the shape of the canvas | The canvas, square, 4:3, 3:2, 16:9, the last three also upright, or the width and height typed separately |
 | Longer side in pixels | 4096 | 1 to 16384, and at most $2^{26}$ pixels in total |
 | Samples for each pixel | 4 by 4 | 1, 2, 4, 8, or 16 squared |
 
-The picture area is the largest rectangle of the chosen shape that fits on the canvas. Every screen map scales with the size of the image, so the same `View` shows the same part of the tiling on the canvas and in the export.
+The picture area is the largest rectangle of the chosen shape that fits on the canvas, with grey around it. It keeps this shape after the panel closes. A typed width and height change it on Enter, when the field loses the focus, or when the export starts. Every screen map scales with the size of the image, so the same `View` shows the same part of the tiling on the canvas and in the export.
 
-GUI-14. An export MUST use the document, view, and model that the canvas shows when the artist starts it, at the size and samples of the panel, and MUST leave out the outline of the edited tile, because the artist exports what the canvas shows and the outline is a tool.
+GUI-14. An export MUST use the document as it is when the artist starts it, at the size and samples of the panel, and MUST leave out the outline of the edited tile, because the artist exports the tiling on the canvas and the outline is a tool. A view beyond the pan limit moves back as on the canvas (Section 7.2).
 
-The panel takes the path from the save dialog or from a typed field, and asks before it replaces a file at a typed path. The dialog asks for its own. The export then runs in the background with a progress bar and a cancel button, and the artist can continue to work.
+"Choose file" opens the save dialog, whose answer fills the path field. The artist can also type a path there, which the panel reads as the path field of a picture does (Section 7.1). "Export image" starts the export. A name without an extension gets `.png`, and any other extension stays.
 
-GUI-15. An export MUST write a temporary file in the target directory and rename it to the chosen name only when the image is complete, because a failed or cancelled export would otherwise destroy the file that it replaces.
+GUI-18. An export MUST NOT replace a file without the agreement of the artist, because the old file cannot be recovered. The panel therefore asks "Replace" or "Keep" when the file exists, and names the real file when the path is a symbolic link. Each agreement holds for that one file and one export.
+
+The answer of the save dialog counts as agreement only for the file that the dialog named. It does not count when no file existed as the dialog closed, when the name got `.png` afterwards, or when the path is a link.
+
+The export runs in the background with a progress bar and a cancel button, and the artist can continue to edit the document. The question, the progress, and the result appear in the panel. While the panel is closed or hidden, they appear in the toolbar, with a link that cancels a running export. The artist answers the question in the panel, and closing the panel on it keeps the file.
+
+An export takes these steps:
+
+1. Check the path before the drawing starts, so that a wrong path costs no waiting. The check asks the question of GUI-18, and tests whether the folder takes a new file. It refuses a folder, any other target that is not a regular file, a link that cannot be followed, and a file that nobody may write, which step 4 would otherwise replace despite its protection.
+2. Render the rows.
+3. Encode the image in memory.
+4. Write the temporary file of GUI-15 and sync it, then check the path again and give the file its name. When the path now leads to an existing file that step 1 did not accept, the export asks the question of GUI-18, and "Replace" starts a new export from step 1. When it leads to a different place without a file, the export fails.
+
+GUI-15. An export MUST write a hidden temporary file, which ends in `.part`, in the target directory and give it the chosen name only when the image is complete, because a failed or cancelled export would otherwise destroy the file that it replaces.
+
+A rename puts the image in the place of an agreed file. A new file gets its name through a hard link instead, because a rename would replace a file that has taken the name in the meantime. Where hard links do not work, the export checks the name once more and renames.
+
+An export through a symbolic link replaces the file behind it and keeps the link. While an export replaces a file, only the artist can read the temporary file, because the old file may be private. Before the rename, the temporary file takes the read, write, and execute bits of the old file, but not its special bits, owner, or access control list.
+
+A cancel takes effect after the rows in progress, and during the encoding or the writing only when that step ends. Closing the window cancels a running export and waits for it, because the export could otherwise not remove its temporary file.
 
 ## 10. Dependencies
 
@@ -303,8 +325,8 @@ GUI-15. An export MUST write a temporary file in the target directory and rename
 | --- | --- | --- | --- |
 | `slint` | `~1.19` | Defaults off, with `std`, `compat-1-18`, `backend-winit`, `renderer-femtovg-wgpu`, and `renderer-software` | The user interface |
 | `slint-build` | `~1.19` | Default | Compiles the `.slint` files in the build script |
-| `rfd` | As in the workspace | Defaults off, with `xdg-portal`, which loads `libdbus-1` at run time | The open dialog, and the save dialog (G7) |
-| `rayon` | As in the workspace | Default | The render pool, and the export pool (G7) |
+| `rfd` | As in the workspace | Defaults off, with `xdg-portal`, which loads `libdbus-1` at run time | The open and save dialogs |
+| `rayon` | As in the workspace | Default | The render pool and the export pool |
 | `glam` | As in the workspace | As in the workspace | Positions and the view of `escher-render` |
 | `i-slint-backend-testing` | Exactly the version of `slint` | Default | Tests only |
 
@@ -333,7 +355,7 @@ The development container lacks `libXcursor`, so the application runs there on W
 | Preview schedule, with scripted requests and pass times in place of the renderer | The order and the kind of the passes of Section 8.1 | A starved preview, and a missing full pass |
 | Single passes of the render thread, without a window | The size, the edges, and the borders of the image, and the view that the frame carries | A pass with the wrong samples or border, a full pass that new input does not stop, and a view beyond the pan limit |
 | Window tests with `i-slint-backend-testing` | The canvas and the texts of the window after simulated input | A control that is connected wrongly, and a frame that never reaches the event loop |
-| Export (G7) | The bytes of the renderer for the same document, and the untouched target file after a cancel | A different view, and a damaged file |
+| Export | The pixels of the renderer and of the canvas for the same document, and the files in the folder after a cancel, a failure, and each answer about an existing file | A different view, a file that is damaged or replaced without agreement, and a temporary file that is left behind |
 
 The owner judges the look and the feel of dragging at the end of each milestone.
 
@@ -344,8 +366,7 @@ Each milestone merges on its own.
 | Milestone | Result | Needs |
 | --- | --- | --- |
 | G6 | Whole pictures on the polygons of a regular tiling, with the search thread | None |
-| G7 | PNG export with its panel and its thread | None |
-| G8 | Thumbnails of the signatures and tilings, and the look panel. The core is complete | G6, G7 |
+| G8 | Thumbnails of the signatures and tilings, and the look panel. The core is complete | G6 |
 | G9 | JPEG pictures | None |
 | G10 | Choice of a colouring and an arrangement, and tilings with several kinds of polygon | G8 |
 | G11 | Shape sliders | G8 |
@@ -354,7 +375,7 @@ Each milestone merges on its own.
 | G14 | Mask export | G10 |
 | G15 | Panning without a limit | G8, and a source or proof for its colour rule (Section 13) |
 
-G6 and G7 can run in parallel. The owner's order decides which of G10, G11, and G12 starts first.
+The owner's order decides which of G10, G11, and G12 starts first.
 
 ## 13. Unverified Statements
 
@@ -366,6 +387,13 @@ G6 and G7 can run in parallel. The owner's order decides which of G10, G11, and 
 ## 14. Security Considerations
 
 A picture is an untrusted file. `Image::decode_png` bounds its size before it allocates memory (RND-62), and the GUI decodes a picture through that function only. Before that, it refuses a path that is not a regular file, and a file that does not start with the PNG signature. A path on a stalled network mount, or a file that is swapped between the check and the opening, can still block all later openings. The window shows each control character and each character that changes the text direction in a file name as `?`, because such a name could mislead the artist. A picture at the limit takes 256 MiB of memory, and the GUI sets no bound on the total over all slots.
+
+An export always creates its temporary file (`OpenOptions` with `create_new`), so it never writes to a file or through a link that is already there. These limits remain:
+
+- Whether the save dialog of the desktop portal asks before it accepts an existing file depends on the desktop, and an export trusts that answer.
+- An export recognizes the agreed file by its path, so it also replaces a file that another program has put there since the agreement.
+- Where hard links do not work, an export replaces a file that another program creates at a new name between the last check and the rename.
+- A crash, a kill, or a failed deletion can leave the temporary file in the folder.
 
 ## 15. References
 

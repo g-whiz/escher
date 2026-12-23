@@ -1,5 +1,6 @@
 //! Opens the window of Escher, in which an artist chooses a symmetry, fills
-//! its tiles with pictures, and moves about its tiling.
+//! its tiles with pictures, moves about its tiling, and exports it as a PNG
+//! file.
 //!
 //! The crate sits on top of the others. `escher-domain` builds the
 //! fundamental domain of the typed signature, `escher-scene` picks its
@@ -29,13 +30,16 @@
 
 mod app;
 mod error;
+mod export;
 mod files;
 mod mailbox;
 mod news;
 mod outline;
+mod page;
 mod painter;
 mod panel;
 mod preview;
+mod save;
 mod session;
 mod slots;
 mod source;

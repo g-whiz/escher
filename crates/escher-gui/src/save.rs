@@ -1,0 +1,560 @@
+use std::fs::{self, File, Metadata, OpenOptions};
+use std::io::{self, ErrorKind};
+use std::path::{Path, PathBuf};
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Stop {
+    Cancelled,
+    Exists(PathBuf),
+    Failed(String),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Destination {
+    pub(crate) path: PathBuf,
+    pub(crate) agreed: Option<PathBuf>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Target {
+    New(PathBuf),
+    Existing(PathBuf),
+}
+
+impl Destination {
+    pub(crate) fn chosen_in_dialog(chosen: &Path) -> Self {
+        let path = with_extension(chosen.to_owned());
+        let agreed = if path == chosen && !path.is_symlink() {
+            path.canonicalize().ok()
+        } else {
+            None
+        };
+        Self { path, agreed }
+    }
+
+    pub(crate) fn check(&self) -> Result<Target, Stop> {
+        let target = self.resolve()?;
+        let (file, temporary) = create_beside(&target)?;
+        drop(file);
+        fs::remove_file(temporary).map_err(|error| failed(&error))?;
+        Ok(target)
+    }
+
+    pub(crate) fn save(
+        &self,
+        target: &Target,
+        write: impl FnOnce(&mut File) -> io::Result<()>,
+        is_cancelled: impl Fn() -> bool,
+    ) -> Result<(), Stop> {
+        let (mut file, temporary) = create_beside(target)?;
+        let saved = write(&mut file)
+            .and_then(|()| file.sync_all())
+            .map_err(|error| failed(&error))
+            .and_then(|()| {
+                if is_cancelled() {
+                    Err(Stop::Cancelled)
+                } else {
+                    self.publish(target, file, &temporary)
+                }
+            });
+        if saved.is_err() {
+            remove(&temporary);
+        }
+        saved
+    }
+
+    fn publish(&self, target: &Target, file: File, temporary: &Path) -> Result<(), Stop> {
+        match self.resolve()? {
+            Target::Existing(path) if *target == Target::Existing(path.clone()) => {
+                path.metadata()
+                    .and_then(|replaced| copy_permissions(&replaced, &file))
+                    .map_err(|error| failed(&error))?;
+                drop(file);
+                fs::rename(temporary, path).map_err(|error| failed(&error))
+            }
+            Target::Existing(path) => Err(Stop::Exists(path)),
+            Target::New(path) if path == target.path() => {
+                drop(file);
+                publish_new(temporary, &path, |from, to| fs::hard_link(from, to))
+            }
+            Target::New(_) => Err(Stop::Failed(
+                "its folder or link has changed during the export".to_owned(),
+            )),
+        }
+    }
+
+    fn resolve(&self) -> Result<Target, Stop> {
+        match self.path.symlink_metadata() {
+            Ok(entry) => {
+                let path = self.path.canonicalize().map_err(|error| {
+                    if entry.is_symlink() {
+                        Stop::Failed("it is a link that cannot be followed".to_owned())
+                    } else {
+                        failed(&error)
+                    }
+                })?;
+                let existing = path.metadata().map_err(|error| failed(&error))?;
+                let refused = if existing.is_dir() {
+                    "there is a folder with this name"
+                } else if !existing.is_file() {
+                    "it is not an ordinary file"
+                } else if existing.permissions().readonly() {
+                    "the file is protected against changes"
+                } else if self.agreed.as_ref() == Some(&path) {
+                    return Ok(Target::Existing(path));
+                } else {
+                    return Err(Stop::Exists(path));
+                };
+                Err(Stop::Failed(refused.to_owned()))
+            }
+            Err(error) if error.kind() == ErrorKind::NotFound => {
+                let name = self
+                    .path
+                    .file_name()
+                    .filter(|_| !names_a_folder(&self.path));
+                let name = name.ok_or_else(|| failed(&error))?;
+                let folder = match self.path.parent() {
+                    Some(folder) if !folder.as_os_str().is_empty() => folder,
+                    _ => Path::new("."),
+                };
+                let folder = folder.canonicalize().map_err(|error| failed(&error))?;
+                Ok(Target::New(folder.join(name)))
+            }
+            Err(error) => Err(failed(&error)),
+        }
+    }
+}
+
+impl Target {
+    fn path(&self) -> &Path {
+        let (Self::New(path) | Self::Existing(path)) = self;
+        path
+    }
+}
+
+pub(crate) fn with_extension(path: PathBuf) -> PathBuf {
+    let has_one = path
+        .extension()
+        .is_some_and(|extension| !extension.is_empty());
+    if has_one || names_a_folder(&path) {
+        path
+    } else {
+        path.with_extension("png")
+    }
+}
+
+fn names_a_folder(path: &Path) -> bool {
+    let last = path.as_os_str().as_encoded_bytes().last();
+    last.is_some_and(|&last| std::path::is_separator(char::from(last)))
+}
+
+fn publish_new(
+    temporary: &Path,
+    path: &Path,
+    link: impl Fn(&Path, &Path) -> io::Result<()>,
+) -> Result<(), Stop> {
+    match link(temporary, path) {
+        Ok(()) => {
+            remove(temporary);
+            Ok(())
+        }
+        Err(error) if error.kind() == ErrorKind::AlreadyExists => {
+            Err(Stop::Exists(path.to_owned()))
+        }
+        Err(_) if path.symlink_metadata().is_ok() => Err(Stop::Exists(path.to_owned())),
+        Err(_) => fs::rename(temporary, path).map_err(|error| failed(&error)),
+    }
+}
+
+fn remove(temporary: &Path) {
+    #[expect(
+        clippy::let_underscore_must_use,
+        let_underscore_drop,
+        reason = "the artist needs the result of the export and not one for a file left beside it"
+    )]
+    let _ = fs::remove_file(temporary);
+}
+
+fn create_beside(target: &Target) -> Result<(File, PathBuf), Stop> {
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    if matches!(target, Target::Existing(_)) {
+        use std::os::unix::fs::OpenOptionsExt as _;
+
+        options.mode(0o600);
+    }
+    let mut number = 0_u32;
+    loop {
+        let name = format!(".escher-{}-{number}.part", std::process::id());
+        let path = target.path().with_file_name(name);
+        match options.open(&path) {
+            Ok(file) => return Ok((file, path)),
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => number += 1,
+            Err(error) => return Err(failed(&error)),
+        }
+    }
+}
+
+#[cfg(unix)]
+fn copy_permissions(from: &Metadata, to: &File) -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let bits = |file: &Metadata| file.permissions().mode() & 0o777;
+    if bits(&to.metadata()?) == bits(from) {
+        return Ok(());
+    }
+    to.set_permissions(fs::Permissions::from_mode(bits(from)))
+}
+
+#[cfg(not(unix))]
+fn copy_permissions(_: &Metadata, _: &File) -> io::Result<()> {
+    Ok(())
+}
+
+fn failed(error: &io::Error) -> Stop {
+    let reason = match error.kind() {
+        ErrorKind::NotFound | ErrorKind::NotADirectory => "there is no such folder",
+        ErrorKind::PermissionDenied => "files may not be written there",
+        ErrorKind::ReadOnlyFilesystem => "the disk is read-only",
+        ErrorKind::StorageFull | ErrorKind::QuotaExceeded => "the disk is full",
+        ErrorKind::InvalidFilename => "the name is not allowed for a file",
+        _ => return Stop::Failed(format!("the file cannot be written: {error}")),
+    };
+    Stop::Failed(reason.to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::{self, ErrorKind, Write as _};
+    use std::path::{Path, PathBuf};
+
+    use super::{Destination, Stop, Target, failed, publish_new, with_extension};
+
+    struct Folder(PathBuf);
+
+    impl Folder {
+        fn new(name: &str) -> Self {
+            let folder = format!("escher-save-{name}-{}", std::process::id());
+            let folder = std::env::temp_dir().join(folder);
+            std::fs::create_dir_all(&folder).expect("the folder is made");
+            Self(folder.canonicalize().expect("the folder exists"))
+        }
+
+        fn file(&self, name: &str, text: &str) -> PathBuf {
+            let path = self.0.join(name);
+            std::fs::write(&path, text).expect("the file is written");
+            path
+        }
+
+        fn names(&self) -> Vec<String> {
+            let entries = std::fs::read_dir(&self.0).expect("the folder is read");
+            let mut names: Vec<_> = entries
+                .map(|entry| entry.expect("the entry is read").file_name())
+                .map(|name| name.to_string_lossy().into_owned())
+                .collect();
+            names.sort();
+            names
+        }
+    }
+
+    impl Drop for Folder {
+        fn drop(&mut self) {
+            std::fs::remove_dir_all(&self.0).expect("the folder is removed");
+        }
+    }
+
+    fn destination(path: &Path, agreed: Option<&Path>) -> Destination {
+        Destination {
+            path: path.to_owned(),
+            agreed: agreed.map(Path::to_owned),
+        }
+    }
+
+    fn save_while(
+        destination: &Destination,
+        text: &str,
+        meanwhile: impl FnOnce(),
+    ) -> Result<(), Stop> {
+        let target = destination.check()?;
+        destination.save(
+            &target,
+            |file| {
+                meanwhile();
+                file.write_all(text.as_bytes())
+            },
+            || false,
+        )
+    }
+
+    fn content(path: &Path) -> String {
+        std::fs::read_to_string(path).expect("the file is read")
+    }
+
+    #[test]
+    fn save_replaces_only_the_file_that_was_agreed_to() {
+        let folder = Folder::new("replace");
+        let path = folder.0.join("a.png");
+        let other = folder.file("b.png", "other");
+        let asking = destination(&path, None);
+        assert_eq!(asking.check(), Ok(Target::New(path.clone())));
+        assert_eq!(folder.names(), ["b.png"]);
+        assert_eq!(save_while(&asking, "first", || {}), Ok(()));
+        assert_eq!(asking.check(), Err(Stop::Exists(path.clone())));
+        let wrong = destination(&path, Some(&other));
+        assert_eq!(wrong.check(), Err(Stop::Exists(path.clone())));
+        assert_eq!(content(&path), "first");
+        let agreed = destination(&path, Some(&path));
+        assert_eq!(save_while(&agreed, "second", || {}), Ok(()));
+        assert_eq!(content(&path), "second");
+        assert_eq!(content(&other), "other");
+        assert_eq!(folder.names(), ["a.png", "b.png"]);
+    }
+
+    #[test]
+    fn save_asks_about_a_file_that_appears_while_it_writes() {
+        let folder = Folder::new("appears");
+        let path = folder.0.join("a.png");
+        let saved = save_while(&destination(&path, None), "new", || {
+            folder.file("a.png", "other");
+        });
+        assert_eq!(saved, Err(Stop::Exists(path.clone())));
+        assert_eq!(content(&path), "other");
+        assert_eq!(folder.names(), ["a.png"]);
+    }
+
+    #[test]
+    fn save_writes_an_agreed_file_again_that_was_removed_meanwhile() {
+        let folder = Folder::new("removed");
+        let path = folder.file("a.png", "old");
+        let saved = save_while(&destination(&path, Some(&path)), "new", || {
+            std::fs::remove_file(&path).expect("the file is removed");
+        });
+        assert_eq!(saved, Ok(()));
+        assert_eq!(content(&path), "new");
+        assert_eq!(folder.names(), ["a.png"]);
+    }
+
+    #[test]
+    fn publish_new_never_replaces_a_file_with_or_without_hard_links() {
+        let folder = Folder::new("publish");
+        let refuse = |_: &Path, _: &Path| Err(ErrorKind::Unsupported.into());
+        let link = |from: &Path, to: &Path| std::fs::hard_link(from, to);
+        let old = folder.file("old.png", "old");
+        let temporary = folder.file("new.part", "new");
+        let exists = Err(Stop::Exists(old.clone()));
+        assert_eq!(publish_new(&temporary, &old, link), exists);
+        assert_eq!(publish_new(&temporary, &old, refuse), exists);
+        assert_eq!(content(&old), "old");
+        let path = folder.0.join("a.png");
+        assert_eq!(publish_new(&temporary, &path, refuse), Ok(()));
+        assert_eq!(content(&path), "new");
+        assert_eq!(folder.names(), ["a.png", "old.png"]);
+    }
+
+    #[test]
+    fn save_leaves_the_old_file_after_a_failure_and_after_a_cancel() {
+        let folder = Folder::new("failure");
+        let path = folder.file("a.png", "old");
+        let agreed = destination(&path, Some(&path));
+        let target = agreed.check().expect("the file may be replaced");
+        let full = agreed.save(
+            &target,
+            |file| {
+                file.write_all(b"half")?;
+                Err(ErrorKind::StorageFull.into())
+            },
+            || false,
+        );
+        assert_eq!(full, Err(Stop::Failed("the disk is full".to_owned())));
+        let cancelled = agreed.save(&target, |file| file.write_all(b"new"), || true);
+        assert_eq!(cancelled, Err(Stop::Cancelled));
+        assert_eq!(content(&path), "old");
+        assert_eq!(folder.names(), ["a.png"]);
+    }
+
+    #[test]
+    fn check_explains_each_place_that_takes_no_file() {
+        let folder = Folder::new("places");
+        let file = folder.file("a.png", "old");
+        let missing = "there is no such folder";
+        for (path, reason) in [
+            (folder.0.clone(), "there is a folder with this name"),
+            (folder.0.join("none").join("a.png"), missing),
+            (folder.0.join("none/"), missing),
+        ] {
+            let expected = Err(Stop::Failed(reason.to_owned()));
+            let found = destination(&path, Some(&path)).check();
+            assert_eq!(found, expected, "{path:?}");
+        }
+        let mut permissions = file.metadata().expect("the file exists").permissions();
+        permissions.set_readonly(true);
+        std::fs::set_permissions(&file, permissions).expect("the file is protected");
+        let protected = Stop::Failed("the file is protected against changes".to_owned());
+        assert_eq!(destination(&file, Some(&file)).check(), Err(protected));
+        assert_eq!(folder.names(), ["a.png"]);
+    }
+
+    #[test]
+    fn with_extension_adds_one_only_to_a_name_without_one() {
+        for (path, expected) in [
+            ("/tmp/a", "/tmp/a.png"),
+            ("/tmp/a.", "/tmp/a.png"),
+            ("/tmp/b.c/.a", "/tmp/b.c/.a.png"),
+            ("/tmp/a.PNG", "/tmp/a.PNG"),
+            ("/tmp/a.jpg", "/tmp/a.jpg"),
+            ("/tmp/a/", "/tmp/a/"),
+            ("..", ".."),
+        ] {
+            assert_eq!(with_extension(path.into()), Path::new(expected), "{path}");
+        }
+    }
+
+    #[test]
+    fn dialog_agrees_only_to_the_file_that_it_named() {
+        let folder = Folder::new("dialog");
+        let named = folder.file("a.png", "old");
+        let bare = folder.file("b", "old");
+        let changed = folder.file("b.png", "old");
+        let new = folder.0.join("c.png");
+        for (chosen, path, agreed) in [
+            (&named, &named, Some(named.as_path())),
+            (&bare, &changed, None),
+            (&new, &new, None),
+        ] {
+            let found = Destination::chosen_in_dialog(chosen);
+            assert_eq!(found, destination(path, agreed));
+        }
+    }
+
+    #[test]
+    fn failed_names_the_common_causes_in_plain_words() {
+        for (kind, reason) in [
+            (ErrorKind::NotFound, "there is no such folder"),
+            (
+                ErrorKind::PermissionDenied,
+                "files may not be written there",
+            ),
+            (ErrorKind::ReadOnlyFilesystem, "the disk is read-only"),
+            (ErrorKind::QuotaExceeded, "the disk is full"),
+        ] {
+            assert_eq!(failed(&kind.into()), Stop::Failed(reason.to_owned()));
+        }
+        assert_eq!(
+            failed(&io::Error::other("the cable is loose")),
+            Stop::Failed("the file cannot be written: the cable is loose".to_owned())
+        );
+    }
+
+    #[cfg(unix)]
+    mod unix {
+        use std::os::unix::fs::{PermissionsExt as _, symlink};
+        use std::os::unix::net::UnixListener;
+
+        use super::*;
+
+        fn set_mode(path: &Path, mode: u32) {
+            let permissions = std::fs::Permissions::from_mode(mode);
+            std::fs::set_permissions(path, permissions).expect("the mode is set");
+        }
+
+        fn mode(path: &Path) -> u32 {
+            let file = path.metadata().expect("the file exists");
+            file.permissions().mode() & 0o7777
+        }
+
+        fn part(folder: &Folder) -> PathBuf {
+            let names = folder.names();
+            let name = names.iter().find(|name| name.starts_with(".escher-"));
+            folder.0.join(name.expect("a temporary file exists"))
+        }
+
+        #[test]
+        fn save_asks_for_the_file_behind_a_link_and_keeps_the_link() {
+            let folder = Folder::new("link");
+            let path = folder.file("a.png", "old");
+            let link = folder.0.join("b.png");
+            symlink(&path, &link).expect("the link is made");
+            let asked = destination(&link, None).check();
+            assert_eq!(asked, Err(Stop::Exists(path.clone())));
+            let dialog = Destination::chosen_in_dialog(&link);
+            assert_eq!(dialog, destination(&link, None));
+            let agreed = destination(&link, Some(&path));
+            assert_eq!(save_while(&agreed, "new", || {}), Ok(()));
+            assert_eq!(content(&path), "new");
+            assert!(link.is_symlink());
+        }
+
+        #[test]
+        fn save_asks_again_when_the_link_leads_to_another_file() {
+            let folder = Folder::new("relink");
+            let path = folder.file("a.png", "old");
+            let other = folder.file("other.png", "other");
+            let link = folder.0.join("b.png");
+            symlink(&path, &link).expect("the link is made");
+            let saved = save_while(&destination(&link, Some(&path)), "new", || {
+                std::fs::remove_file(&link).expect("the link is removed");
+                symlink(&other, &link).expect("the link is made");
+            });
+            assert_eq!(saved, Err(Stop::Exists(other.clone())));
+            let saved = save_while(&destination(&link, Some(&other)), "new", || {
+                std::fs::remove_file(&link).expect("the link is removed");
+            });
+            assert!(matches!(saved, Err(Stop::Failed(_))), "{saved:?}");
+            assert_eq!(content(&path), "old");
+            assert_eq!(content(&other), "other");
+            assert_eq!(folder.names(), ["a.png", "other.png"]);
+        }
+
+        #[test]
+        fn check_refuses_a_broken_link_and_a_socket() {
+            let folder = Folder::new("special");
+            let link = folder.0.join("link.png");
+            symlink(folder.0.join("none.png"), &link).expect("the link is made");
+            let socket = PathBuf::from("/tmp").join(format!("escher-{}.png", std::process::id()));
+            let listener = UnixListener::bind(&socket).expect("the socket is made");
+            let real = socket.canonicalize().expect("the socket exists");
+            let found = destination(&socket, Some(&real)).check();
+            drop(listener);
+            std::fs::remove_file(&socket).expect("the socket is removed");
+            let refused = |reason: &str| Err(Stop::Failed(reason.to_owned()));
+            assert_eq!(found, refused("it is not an ordinary file"));
+            let found = destination(&link, Some(&link)).check();
+            assert_eq!(found, refused("it is a link that cannot be followed"));
+            assert!(link.is_symlink());
+        }
+
+        #[test]
+        fn save_is_private_until_it_takes_the_permission_bits_of_the_old_file() {
+            let folder = Folder::new("mode");
+            let path = folder.file("a.png", "old");
+            set_mode(&path, 0o4664);
+            let saved = save_while(&destination(&path, Some(&path)), "new", || {
+                assert_eq!(mode(&part(&folder)), 0o600);
+            });
+            assert_eq!(saved, Ok(()));
+            assert_eq!(mode(&path), 0o664);
+            let plain = folder.file("plain.png", "");
+            let new = folder.0.join("b.png");
+            assert_eq!(save_while(&destination(&new, None), "new", || {}), Ok(()));
+            assert_eq!(mode(&new), mode(&plain));
+        }
+
+        #[test]
+        fn save_leaves_the_mode_of_a_file_behind_a_swapped_temporary_file() {
+            let folder = Folder::new("swap");
+            let path = folder.file("a.png", "old");
+            let private = folder.file("private", "secret");
+            set_mode(&path, 0o666);
+            set_mode(&private, 0o600);
+            let saved = save_while(&destination(&path, Some(&path)), "new", || {
+                let part = part(&folder);
+                std::fs::remove_file(&part).expect("the file is removed");
+                symlink(&private, &part).expect("the link is made");
+            });
+            assert_eq!(saved, Ok(()));
+            assert_eq!(mode(&private), 0o600);
+            assert_eq!(content(&private), "secret");
+        }
+    }
+}

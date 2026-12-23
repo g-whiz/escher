@@ -6,6 +6,7 @@ use escher_render::{HyperbolicModel, Paint, Renderer, View};
 use glam::DVec2;
 
 use crate::outline::Target;
+use crate::page::{Page, Shape, Size};
 use crate::slots::Slots;
 use crate::source;
 use crate::symmetry::Symmetry;
@@ -25,6 +26,8 @@ pub(crate) struct Session {
     symmetry: Option<Symmetry>,
     model: HyperbolicModel,
     view: View,
+    page: Page,
+    canvas: Size,
     area: Area,
     shown: Option<Shown>,
     gesture: Option<Gesture>,
@@ -105,6 +108,11 @@ impl Session {
             symmetry: None,
             model: HyperbolicModel::Disk,
             view: View::HOME,
+            page: Page::default(),
+            canvas: Size {
+                width: 1,
+                height: 1,
+            },
             area: Area::default(),
             shown: None,
             gesture: None,
@@ -196,13 +204,18 @@ impl Session {
         if !self.changed || width == 0 || height == 0 {
             return None;
         }
-        let symmetry = self.symmetry.clone()?;
+        let request = self.request()?;
         self.changed = false;
+        Some(request)
+    }
+
+    fn request(&self) -> Option<Request> {
+        let Area { width, height, .. } = self.area;
         Some(Request {
             number: self.applied,
             look: self.look,
             place: self.place,
-            symmetry,
+            symmetry: self.symmetry.clone()?,
             paints: self.slots.paints(),
             edited: self.edited.as_ref().map(Edited::target),
             model: self.model,
@@ -210,6 +223,42 @@ impl Session {
             width,
             height,
         })
+    }
+
+    pub(crate) fn page(&self) -> Page {
+        self.page
+    }
+
+    pub(crate) fn set_page(&mut self, page: Page) {
+        self.page = page;
+    }
+
+    pub(crate) fn choose_shape(&mut self, shape: Shape) {
+        if shape == Shape::Typed
+            && let Ok(size) = self.image_size(self.page)
+        {
+            self.page.typed = size;
+        }
+        self.page.shape = shape;
+    }
+
+    pub(crate) fn image_size(&self, page: Page) -> Result<Size, String> {
+        page.size(self.canvas)
+    }
+
+    pub(crate) fn image_request(&self) -> Option<Request> {
+        let Size { width, height } = self.image_size(self.page).ok()?;
+        Some(Request {
+            width,
+            height,
+            ..self.request()?
+        })
+    }
+
+    pub(crate) fn measure_canvas(&mut self, width: u32, height: u32) {
+        if width > 0 && height > 0 {
+            self.canvas = Size { width, height };
+        }
     }
 
     pub(crate) fn resize(&mut self, area: Area) {
@@ -420,6 +469,7 @@ mod tests {
     use glam::DVec2;
 
     use super::{Area, DragPath, Message, Session, Shown};
+    use crate::page::{Page, Shape, Size};
     use crate::symmetry::Symmetry;
     use crate::ui::{Command, Grip};
 
@@ -707,6 +757,40 @@ mod tests {
         let request = session.take_request().expect("the symmetry changed");
         assert_eq!(request.symmetry.domain.geometry(), Geometry::Euclidean);
         assert_eq!(request.model, HyperbolicModel::Band);
+    }
+
+    #[test]
+    fn image_request_takes_the_document_at_the_size_of_the_page() {
+        let mut session = session("*642");
+        session.measure_canvas(400, 300);
+        session.measure_canvas(0, 300);
+        session.choose_model(HyperbolicModel::Klein);
+        session.command(Command::ZoomIn);
+        let request = session.image_request().expect("the size is accepted");
+        assert_eq!((request.width, request.height), (4096, 3072));
+        assert_eq!(request.model, HyperbolicModel::Klein);
+        assert_eq!(request.view, session.view());
+        session.set_page(Page {
+            longer: 80,
+            ..session.page()
+        });
+        session.choose_shape(Shape::Typed);
+        assert_eq!(
+            session.page().typed,
+            Size {
+                width: 80,
+                height: 60
+            }
+        );
+        session.choose_shape(Shape::Ratio(1, 2));
+        apply(&mut session, "*442");
+        let request = session.image_request().expect("the size is accepted");
+        assert_eq!((request.width, request.height), (40, 80));
+        session.set_page(Page {
+            longer: 0,
+            ..session.page()
+        });
+        assert!(session.image_request().is_none());
     }
 
     #[test]

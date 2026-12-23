@@ -1,0 +1,325 @@
+use std::cell::RefCell;
+use std::io::Write as _;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::thread::JoinHandle;
+
+use escher_render::encode_png;
+use rayon::{ThreadPool, ThreadPoolBuilder};
+
+use crate::error::{Error, Result};
+use crate::files::spawn;
+use crate::mailbox::{Delivery, Mailbox};
+use crate::news::NewsSender;
+use crate::painter::{Quality, draw_rows, renderer};
+use crate::save::{Destination, Stop};
+use crate::session::Request;
+use crate::symmetry::explained;
+
+#[derive(Debug)]
+pub(crate) struct Export {
+    pub(crate) request: Request,
+    pub(crate) samples: u32,
+    pub(crate) destination: Destination,
+}
+
+#[derive(Debug)]
+pub(crate) struct Exported {
+    pub(crate) path: PathBuf,
+    pub(crate) result: core::result::Result<(), Stop>,
+}
+
+#[derive(Debug, Default)]
+struct Job {
+    waiting: Option<(Export, Arc<AtomicBool>)>,
+}
+
+#[derive(Debug)]
+pub(crate) struct Exporter {
+    jobs: Arc<Mailbox<Job>>,
+    cancelled: RefCell<Arc<AtomicBool>>,
+    thread: RefCell<Option<JoinHandle<()>>>,
+}
+
+impl Exporter {
+    pub(crate) fn start(sender: NewsSender) -> Result<Self> {
+        let threads = std::thread::available_parallelism().map_or(1, usize::from);
+        let pool = ThreadPoolBuilder::new()
+            .num_threads((threads / 2).max(1))
+            .thread_name(|index| format!("export-{index}"))
+            .build()
+            .map_err(Error::threads)?;
+        let exporter = Self {
+            jobs: Arc::default(),
+            cancelled: RefCell::default(),
+            thread: RefCell::default(),
+        };
+        let jobs = Arc::clone(&exporter.jobs);
+        let thread = spawn("export", move || {
+            while let Delivery::Content(job) = jobs.wait(None) {
+                let Some((export, cancelled)) = job.waiting else {
+                    continue;
+                };
+                let tell = |percent| {
+                    sender.tell(|news| news.progress = news.progress.max(Some(percent)));
+                };
+                let result = export.run(&pool, &cancelled, tell);
+                let path = export.destination.path;
+                sender.tell(|news| news.exported = Some(Exported { path, result }));
+            }
+        })?;
+        exporter.thread.replace(Some(thread));
+        Ok(exporter)
+    }
+
+    pub(crate) fn give(&self, export: Export) {
+        let cancelled = Arc::<AtomicBool>::default();
+        self.cancelled.replace(Arc::clone(&cancelled));
+        self.jobs.put(|job| job.waiting = Some((export, cancelled)));
+    }
+
+    pub(crate) fn cancel(&self) {
+        self.cancelled.borrow().store(true, Ordering::Relaxed);
+    }
+
+    pub(crate) fn close(&self) {
+        self.cancel();
+        self.jobs.close();
+        let thread = self.thread.take();
+        #[expect(
+            let_underscore_drop,
+            reason = "a thread that panicked has ended as well, and the window is closed"
+        )]
+        let _ = thread.map(JoinHandle::join);
+    }
+}
+
+impl Drop for Exporter {
+    fn drop(&mut self) {
+        self.cancel();
+        self.jobs.close();
+    }
+}
+
+impl Export {
+    fn run(
+        &self,
+        pool: &ThreadPool,
+        cancelled: &AtomicBool,
+        progress: impl Fn(u32) + Sync,
+    ) -> core::result::Result<(), Stop> {
+        let is_cancelled = || cancelled.load(Ordering::Relaxed);
+        let target = self.destination.check()?;
+        let pixels = self.draw(pool, is_cancelled, progress)?;
+        let Request { width, height, .. } = self.request;
+        let file =
+            encode_png(width, height, &pixels).map_err(|error| Stop::Failed(explained(&error)))?;
+        drop(pixels);
+        if is_cancelled() {
+            return Err(Stop::Cancelled);
+        }
+        let write = |part: &mut std::fs::File| part.write_all(&file);
+        self.destination.save(&target, write, is_cancelled)
+    }
+
+    fn draw(
+        &self,
+        pool: &ThreadPool,
+        is_cancelled: impl Fn() -> bool + Sync,
+        progress: impl Fn(u32) + Sync,
+    ) -> core::result::Result<Vec<u8>, Stop> {
+        let request = &self.request;
+        let fill = request
+            .symmetry
+            .fill(request.paints.clone())
+            .map_err(Stop::Failed)?;
+        let quality = Quality::exact(self.samples);
+        let failed = |error| Stop::Failed(explained(&error));
+        let (renderer, _) =
+            renderer(request, &fill, quality, request.width, request.height).map_err(failed)?;
+        let [columns, rows] =
+            [request.width, request.height].map(|side| usize::try_from(side).unwrap_or(usize::MAX));
+        let mut pixels = vec![0; 3 * columns * rows];
+        let percent = |rows: u32| u64::from(rows) * 100 / u64::from(request.height);
+        let drawn = AtomicU32::new(0);
+        let row_drawn = || {
+            let before = drawn.fetch_add(1, Ordering::Relaxed);
+            let now = percent(before + 1);
+            if now > percent(before) {
+                progress(u32::try_from(now).unwrap_or(100));
+            }
+        };
+        draw_rows(
+            pool,
+            &renderer,
+            request.height,
+            &mut pixels,
+            is_cancelled,
+            row_drawn,
+        )
+        .map_err(|error| error.map_or(Stop::Cancelled, failed))?;
+        Ok(pixels)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+    use std::path::{Path, PathBuf};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Arc, Mutex};
+
+    use escher_render::{
+        HyperbolicModel, Image, Paint, PicturePlacement, RenderOptions, Renderer, View, encode_png,
+    };
+    use glam::{DVec2, DVec3};
+    use rayon::{ThreadPool, ThreadPoolBuilder};
+
+    use super::{Export, Exporter};
+    use crate::news::NewsSender;
+    use crate::save::{Destination, Stop};
+    use crate::session::Request;
+    use crate::symmetry::Symmetry;
+
+    fn pool(threads: usize) -> ThreadPool {
+        ThreadPoolBuilder::new()
+            .num_threads(threads)
+            .build()
+            .expect("the threads start")
+    }
+
+    fn folder(name: &str) -> PathBuf {
+        let folder = format!("escher-export-{name}-{}", std::process::id());
+        let folder = std::env::temp_dir().join(folder);
+        std::fs::create_dir_all(&folder).expect("the folder is made");
+        folder
+    }
+
+    fn export(folder: &Path, width: u32, height: u32) -> Export {
+        let signature = "*642".parse().expect("the signature is valid");
+        let symmetry = Symmetry::build(signature).expect("the signature is supported");
+        let picture: Vec<u8> = (0..=199)
+            .flat_map(|shade| [shade, 90, 255 - shade])
+            .collect();
+        let picture = encode_png(20, 10, &picture).expect("the picture is encoded");
+        let placement = PicturePlacement::new(DVec2::new(0.1, -0.2), 0.4, 1.3);
+        let mut paints: Vec<Paint> = symmetry.colours.iter().copied().map(Paint::Solid).collect();
+        paints[0] = Paint::Placed {
+            image: Image::decode_png(picture.as_slice()).expect("the picture is decoded"),
+            placement: placement.expect("the placement is valid"),
+            backing: Some(symmetry.colours[0]),
+        };
+        let centre = DVec3::new(0.3, 0.4, 1.25_f64.sqrt());
+        Export {
+            request: Request {
+                number: 1,
+                look: 1,
+                place: 1,
+                symmetry,
+                paints,
+                edited: None,
+                model: HyperbolicModel::Klein,
+                view: View::new(centre, 0.5, 1.5).expect("the view is valid"),
+                width,
+                height,
+            },
+            samples: 2,
+            destination: Destination {
+                path: folder.join("a.png"),
+                agreed: None,
+            },
+        }
+    }
+
+    #[test]
+    fn run_writes_the_pixels_of_the_renderer() {
+        let folder = folder("pixels");
+        let export = export(&folder, 150, 100);
+        let percents = Mutex::new(Vec::new());
+        let result = export.run(&pool(2), &AtomicBool::new(false), |percent| {
+            percents.lock().expect("no test panicked").push(percent);
+        });
+        let again = export.run(&pool(2), &AtomicBool::new(false), |_| {});
+        let file = std::fs::File::open(&export.destination.path);
+        let written = Image::decode_png(file.expect("the file exists"));
+        let real = export.destination.path.canonicalize();
+        std::fs::remove_dir_all(&folder).expect("the folder is removed");
+        assert_eq!(result, Ok(()));
+        assert_eq!(again, Err(Stop::Exists(real.expect("the file existed"))));
+        let percents = percents.into_inner().expect("no test panicked");
+        assert_eq!(percents.len(), 100);
+        assert_eq!(percents.iter().max(), Some(&100));
+        let request = &export.request;
+        let options = RenderOptions::builder(
+            request
+                .symmetry
+                .fill(request.paints.clone())
+                .expect("the fill is valid"),
+        )
+        .size(150, 100)
+        .samples(2)
+        .border_width(0.2)
+        .model(HyperbolicModel::Klein)
+        .view(request.view)
+        .build()
+        .expect("the options are valid");
+        let (expected, _) = Renderer::new(&request.symmetry.domain, options)
+            .expect("the domain has a renderer")
+            .render();
+        let written = written.expect("the file is a picture");
+        assert_eq!((written.width(), written.height()), (150, 100));
+        let texels = written.texels().as_chunks::<4>().0;
+        let written: Vec<[u8; 3]> = texels.iter().map(|&[r, g, b, _]| [r, g, b]).collect();
+        assert!(written.iter().collect::<BTreeSet<_>>().len() > 100);
+        assert_eq!(written, expected.as_chunks::<3>().0);
+    }
+
+    #[test]
+    fn cancel_stops_the_drawing_and_leaves_the_old_file() {
+        let folder = folder("cancel");
+        let mut export = export(&folder, 60, 400);
+        let path = export.destination.path.clone();
+        std::fs::write(&path, "old").expect("the file is written");
+        export.destination.agreed = path.canonicalize().ok();
+        let cancelled = AtomicBool::new(false);
+        let whole = AtomicBool::new(false);
+        let cancel = |percent| {
+            cancelled.store(true, Ordering::Relaxed);
+            whole.fetch_or(percent == 100, Ordering::Relaxed);
+        };
+        let result = export.run(&pool(1), &cancelled, cancel);
+        let content = std::fs::read_to_string(&path);
+        let files = std::fs::read_dir(&folder).expect("the folder is read");
+        let files = files.count();
+        std::fs::remove_dir_all(&folder).expect("the folder is removed");
+        assert_eq!(result, Err(Stop::Cancelled));
+        assert_eq!(content.ok().as_deref(), Some("old"));
+        assert_eq!(files, 1);
+        assert!(!whole.into_inner());
+    }
+
+    #[test]
+    fn close_cancels_the_export_and_waits_for_its_end() {
+        let folder = folder("close");
+        let exporter = Exporter::start(NewsSender::new(|| {})).expect("the thread starts");
+        exporter.give(export(&folder, 6000, 6000));
+        exporter.close();
+        assert!(exporter.thread.borrow().is_none());
+        assert_eq!(Arc::strong_count(&exporter.jobs), 1);
+        let files = std::fs::read_dir(&folder).expect("the folder is read");
+        assert_eq!(files.count(), 0);
+        std::fs::remove_dir_all(&folder).expect("the folder is removed");
+    }
+
+    #[test]
+    fn run_draws_nothing_for_a_missing_folder() {
+        let folder = std::env::temp_dir().join("escher-no-such-folder");
+        let export = export(&folder, 60, 40);
+        let result = export.run(&pool(2), &AtomicBool::new(false), |percent| {
+            panic!("{percent} percent is drawn");
+        });
+        let expected = Stop::Failed("there is no such folder".to_owned());
+        assert_eq!(result, Err(expected));
+    }
+}

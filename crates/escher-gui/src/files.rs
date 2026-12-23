@@ -1,8 +1,10 @@
 use core::error::Error as _;
+use std::ffi::OsStr;
 use std::fs::File;
 use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::thread::JoinHandle;
 
 use escher_render::Image;
 use rfd::FileDialog;
@@ -11,7 +13,9 @@ use slint::{Rgba8Pixel, SharedPixelBuffer};
 use crate::error::{Error, Result};
 use crate::mailbox::{Delivery, Mailbox};
 use crate::news::NewsSender;
+use crate::save::Destination;
 
+const FIRST_NAME: &str = "escher.png";
 const LONGEST_PREVIEW_SIDE: u32 = 512;
 const PNG_START: [u8; 8] = *b"\x89PNG\r\n\x1a\n";
 const DECODING_ERROR_PREFIX: &str = "cannot decode image: ";
@@ -31,9 +35,15 @@ pub(crate) struct Loaded {
 }
 
 #[derive(Debug)]
-pub(crate) struct Chosen {
-    pub(crate) slot: usize,
-    pub(crate) path: Option<PathBuf>,
+pub(crate) enum Question {
+    Picture(usize),
+    Target(Option<PathBuf>),
+}
+
+#[derive(Debug)]
+pub(crate) enum Chosen {
+    Picture(usize, Option<PathBuf>),
+    Target(Option<Destination>),
 }
 
 #[derive(Debug)]
@@ -46,7 +56,7 @@ struct Job {
 #[derive(Debug)]
 pub(crate) struct Files {
     jobs: Arc<Mailbox<Vec<Job>>>,
-    dialogs: Arc<Mailbox<Option<usize>>>,
+    dialogs: Arc<Mailbox<Option<Question>>>,
 }
 
 impl Files {
@@ -71,13 +81,10 @@ impl Files {
         })?;
         let (work, sender) = (Arc::clone(&files.dialogs), sender.clone());
         spawn("dialog", move || {
-            while let Delivery::Content(slot) = work.wait(None) {
-                let Some(slot) = slot else { continue };
-                let path = FileDialog::new()
-                    .set_title("Open a picture")
-                    .add_filter("PNG pictures", &["png", "PNG"])
-                    .pick_file();
-                sender.tell(|news| news.chosen = Some(Chosen { slot, path }));
+            while let Delivery::Content(question) = work.wait(None) {
+                let Some(question) = question else { continue };
+                let chosen = question.ask();
+                sender.tell(|news| news.chosen = Some(chosen));
             }
         })?;
         Ok(files)
@@ -90,8 +97,34 @@ impl Files {
         });
     }
 
-    pub(crate) fn choose(&self, slot: usize) {
-        self.dialogs.put(|waiting| *waiting = Some(slot));
+    pub(crate) fn ask(&self, question: Question) {
+        self.dialogs.put(|waiting| *waiting = Some(question));
+    }
+}
+
+impl Question {
+    fn ask(self) -> Chosen {
+        let dialog = FileDialog::new().add_filter("PNG files", &["png", "PNG"]);
+        match self {
+            Self::Picture(slot) => {
+                Chosen::Picture(slot, dialog.set_title("Open a picture").pick_file())
+            }
+            Self::Target(last) => {
+                let last = last.unwrap_or_else(|| PathBuf::from(FIRST_NAME));
+                let name = last.file_name().unwrap_or(OsStr::new(FIRST_NAME));
+                let mut dialog = dialog
+                    .set_title("Export the image")
+                    .set_file_name(name.to_string_lossy());
+                if let Some(folder) = last.parent() {
+                    dialog = dialog.set_directory(folder);
+                }
+                Chosen::Target(
+                    dialog
+                        .save_file()
+                        .map(|path| Destination::chosen_in_dialog(&path)),
+                )
+            }
+        }
     }
 }
 
@@ -102,11 +135,10 @@ impl Drop for Files {
     }
 }
 
-fn spawn(name: &str, work: impl FnOnce() + Send + 'static) -> Result<()> {
+pub(crate) fn spawn(name: &str, work: impl FnOnce() + Send + 'static) -> Result<JoinHandle<()>> {
     std::thread::Builder::new()
         .name(name.to_owned())
         .spawn(work)
-        .map(drop)
         .map_err(Error::threads)
 }
 
@@ -133,8 +165,11 @@ fn read(path: &Path) -> core::result::Result<Loaded, String> {
     }
 }
 
-fn shown_name(path: &Path) -> String {
-    let name = path.file_name().unwrap_or(path.as_os_str());
+pub(crate) fn shown_name(path: &Path) -> String {
+    readable(path.file_name().unwrap_or(path.as_os_str()))
+}
+
+pub(crate) fn readable(name: &OsStr) -> String {
     name.to_string_lossy()
         .chars()
         .map(|letter| {

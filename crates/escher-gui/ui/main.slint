@@ -1,4 +1,8 @@
 import { Button, ComboBox, LineEdit, Palette, ScrollView, Slider } from "std-widgets.slint";
+import { ExportBrief, ExportPanel, ExportState } from "export.slint";
+import { Entry, Heading, Link, Note, Problem } from "parts.slint";
+
+export { ExportStage, ExportState } from "export.slint";
 
 export enum Command { home, cancel, zoom-in, zoom-out, turn-left, turn-right, go-left, go-right, go-up, go-down }
 
@@ -16,26 +20,6 @@ export struct SlotRow {
     greyed: bool,
     picture: image,
     text: string,
-}
-
-component Note inherits Text {
-    in property <bool> quiet: true;
-    color: self.quiet ? Palette.foreground.transparentize(35%) : Palette.foreground;
-    wrap: word-wrap;
-}
-
-component Heading inherits Text {
-    font-size: 16px;
-    font-weight: 600;
-}
-
-component Problem inherits Text {
-    max-height: 200px;
-    wrap: word-wrap;
-    overflow: elide;
-    color: Palette.color-scheme == ColorScheme.dark ? #ff9a8f : #b3261e;
-    accessible-role: text;
-    accessible-label: self.text;
 }
 
 component SlotButton inherits Rectangle {
@@ -144,28 +128,6 @@ component Channel inherits HorizontalLayout {
     }
 }
 
-component Entry inherits VerticalLayout {
-    width: 120px;
-    in property <string> name;
-    in-out property <string> text;
-    callback accepted(text: string);
-    spacing: 2px;
-    Note {
-        text: root.name;
-        accessible-role: none;
-    }
-
-    LineEdit {
-        min-width: 40px;
-        preferred-width: 40px;
-        accessible-label: root.name;
-        text <=> root.text;
-        accepted(text) => {
-            root.accepted(text);
-        }
-    }
-}
-
 component Hint inherits HorizontalLayout {
     in property <string> input;
     in property <string> effect;
@@ -179,23 +141,6 @@ component Hint inherits HorizontalLayout {
     Note {
         horizontal-stretch: 1;
         text: root.effect;
-    }
-}
-
-component Link inherits Text {
-    callback clicked;
-    color: Palette.accent-background;
-    vertical-alignment: center;
-    accessible-role: button;
-    accessible-label: self.text;
-    accessible-action-default => {
-        root.clicked();
-    }
-    TouchArea {
-        mouse-cursor: pointer;
-        clicked => {
-            root.clicked();
-        }
     }
 }
 
@@ -223,6 +168,8 @@ export component MainWindow inherits Window {
     out property <length> area-height: area.height;
     out property <int> pixel-width: round(area.width / 1phx);
     out property <int> pixel-height: round(area.height / 1phx);
+    out property <int> canvas-pixel-width: round(keys.width / 1phx);
+    out property <int> canvas-pixel-height: round(keys.height / 1phx);
 
     in property <image> outline;
     in property <bool> outline-shown;
@@ -282,6 +229,12 @@ export component MainWindow inherits Window {
     callback placement-entered(field: PlacementField, text: string);
     callback reset-placement();
 
+    function show-export() {
+        root.panels-shown = true;
+        ExportState.open = true;
+        keys.focus();
+    }
+
     public function mark-signature(start: int, end: int) {
         field.focus();
         field.set-selection-offsets(start, end);
@@ -308,13 +261,25 @@ export component MainWindow inherits Window {
     changed pixel-height => {
         root.area-changed();
     }
+    changed canvas-pixel-width => {
+        root.area-changed();
+    }
+    changed canvas-pixel-height => {
+        root.area-changed();
+    }
 
     FocusScope {
         focus-on-click: false;
         focus-on-tab-navigation: false;
         key-pressed(event) => {
             if event.modifiers.control && event.text.to-lowercase() == "o" {
+                ExportState.open = false;
+                ExportState.forget-result();
                 root.open-picture();
+                return accept;
+            }
+            if event.modifiers.control && event.text.to-lowercase() == "e" {
+                root.show-export();
                 return accept;
             }
             return reject;
@@ -350,6 +315,16 @@ export component MainWindow inherits Window {
 
                 Rectangle {
                     horizontal-stretch: 1;
+                }
+
+                if !root.panels-shown || !ExportState.open: ExportBrief { }
+
+                Button {
+                    text: "Export";
+                    enabled: !root.panels-shown || !ExportState.open;
+                    clicked => {
+                        root.show-export();
+                    }
                 }
             }
 
@@ -511,7 +486,16 @@ export component MainWindow inherits Window {
                         return accept;
                     }
 
+                    Rectangle {
+                        visible: ExportState.ratio > 0;
+                        background: Palette.border;
+                    }
+
                     area := Rectangle {
+                        width: ExportState.ratio > 0 ? min(parent.width, max(1phx, round(parent.height * ExportState.ratio / 1phx) * 1phx)) : parent.width;
+                        height: ExportState.ratio > 0 ? min(parent.height, max(1phx, round(parent.width / ExportState.ratio / 1phx) * 1phx)) : parent.height;
+                        x: round((parent.width - self.width) / 2phx) * 1phx;
+                        y: round((parent.height - self.height) / 2phx) * 1phx;
                         background: white;
                         clip: true;
                         Image {
@@ -571,7 +555,14 @@ export component MainWindow inherits Window {
                     width: root.panels-shown ? 280px : 0px;
                     visible: root.panels-shown;
                     clip: true;
+                    if ExportState.open: ExportPanel {
+                        width: 280px;
+                        drawable: root.summary != "";
+                        dialog-open: root.dialog-open;
+                    }
+
                     ScrollView {
+                        visible: !ExportState.open;
                         width: 280px;
                         content-width: 280px;
                         content-height: tools.preferred-height;

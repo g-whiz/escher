@@ -5,6 +5,8 @@ mod common;
 #[cfg(test)]
 mod event_loop;
 #[cfg(test)]
+mod export;
+#[cfg(test)]
 mod pictures;
 #[cfg(test)]
 mod window;

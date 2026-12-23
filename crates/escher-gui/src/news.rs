@@ -1,6 +1,7 @@
 use core::fmt;
 use std::sync::Arc;
 
+use crate::export::Exported;
 use crate::files::{Chosen, Opened};
 use crate::mailbox::Mailbox;
 use crate::outline::Trace;
@@ -14,6 +15,8 @@ pub(crate) struct News {
     pub(crate) trace: Option<Trace>,
     pub(crate) pictures: Vec<Opened>,
     pub(crate) chosen: Option<Chosen>,
+    pub(crate) progress: Option<u32>,
+    pub(crate) exported: Option<Exported>,
 }
 
 #[derive(Clone)]

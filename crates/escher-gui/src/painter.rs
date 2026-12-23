@@ -97,8 +97,13 @@ impl RenderWorker {
         let Ok(fill) = request.symmetry.fill(request.paints.clone()) else {
             return true;
         };
-        let Ok((renderer, _)) = renderer(request, &fill, Pass::Fast, request.width, request.height)
-        else {
+        let Ok((renderer, _)) = renderer(
+            request,
+            &fill,
+            Pass::Fast.into(),
+            request.width,
+            request.height,
+        ) else {
             return true;
         };
         let [width, height] =
@@ -149,24 +154,12 @@ impl RenderWorker {
             .symmetry
             .fill(request.paints.clone())
             .map_err(failed)?;
-        let (renderer, view) = renderer(request, &fill, pass, width, height)
+        let (renderer, view) = renderer(request, &fill, pass.into(), width, height)
             .map_err(|error| failed(explained(&error)))?;
         let mut pixels = SharedPixelBuffer::new(width, height);
         let bytes = pixels.make_mut_bytes();
-        let row_bytes = bytes.len() / usize::try_from(height).unwrap_or(usize::MAX);
-        let work = &self.work;
-        let finished = self.pool.install(|| {
-            (0..height)
-                .into_par_iter()
-                .zip(bytes.par_chunks_mut(row_bytes))
-                .try_for_each(|(row, band)| {
-                    if pass == Pass::Full && work.has_news() {
-                        return Err(None);
-                    }
-                    renderer.render_rows(row, band).map(drop).map_err(Some)
-                })
-        });
-        match finished {
+        let stops = || pass == Pass::Full && self.work.has_news();
+        match draw_rows(&self.pool, &renderer, height, bytes, stops, || {}) {
             Ok(()) => Ok(Some(Frame {
                 pixels,
                 shown: Shown {
@@ -241,23 +234,70 @@ impl Stage for RenderWorker {
     }
 }
 
-fn renderer(
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Quality {
+    samples: u32,
+    thinnest_border: f64,
+}
+
+impl Quality {
+    pub(crate) fn exact(samples: u32) -> Self {
+        Self {
+            samples,
+            thinnest_border: 0.0,
+        }
+    }
+}
+
+impl From<Pass> for Quality {
+    fn from(pass: Pass) -> Self {
+        match pass {
+            Pass::Fast | Pass::FastHalfSize => Self {
+                samples: 1,
+                thinnest_border: THINNEST_FAST_BORDER,
+            },
+            Pass::Full => Self::exact(FULL_SAMPLES),
+        }
+    }
+}
+
+pub(crate) fn draw_rows(
+    pool: &ThreadPool,
+    renderer: &Renderer,
+    height: u32,
+    pixels: &mut [u8],
+    stops: impl Fn() -> bool + Sync,
+    row_drawn: impl Fn() + Sync,
+) -> core::result::Result<(), Option<escher_render::Error>> {
+    let row_bytes = pixels.len() / usize::try_from(height).unwrap_or(usize::MAX);
+    pool.install(|| {
+        (0..height)
+            .into_par_iter()
+            .zip(pixels.par_chunks_mut(row_bytes))
+            .try_for_each(|(row, band)| {
+                if stops() {
+                    return Err(None);
+                }
+                renderer.render_rows(row, band).map_err(Some)?;
+                row_drawn();
+                Ok(())
+            })
+    })
+}
+
+pub(crate) fn renderer(
     request: &Request,
     fill: &Fill,
-    pass: Pass,
+    quality: Quality,
     width: u32,
     height: u32,
 ) -> escher_render::Result<(Renderer, View)> {
     let border = BORDER * f64::from(width.min(height));
-    let (samples, border) = match pass {
-        Pass::Fast | Pass::FastHalfSize => (1, border.max(THINNEST_FAST_BORDER)),
-        Pass::Full => (FULL_SAMPLES, border),
-    };
     let build = |view| {
         let options = RenderOptions::builder(fill.clone())
             .size(width, height)
-            .samples(samples)
-            .border_width(border)
+            .samples(quality.samples)
+            .border_width(border.max(quality.thinnest_border))
             .model(request.model)
             .view(view)
             .build()?;

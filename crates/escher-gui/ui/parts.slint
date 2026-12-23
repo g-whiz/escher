@@ -1,0 +1,70 @@
+import { LineEdit, Palette } from "std-widgets.slint";
+
+export component Note inherits Text {
+    in property <bool> quiet: true;
+    color: self.quiet ? Palette.foreground.transparentize(35%) : Palette.foreground;
+    wrap: word-wrap;
+}
+
+export component Heading inherits Text {
+    font-size: 16px;
+    font-weight: 600;
+}
+
+export component Problem inherits Text {
+    max-height: 200px;
+    wrap: word-wrap;
+    overflow: elide;
+    color: Palette.color-scheme == ColorScheme.dark ? #ff9a8f : #b3261e;
+    accessible-role: text;
+    accessible-label: self.text;
+}
+
+export component Entry inherits VerticalLayout {
+    width: 120px;
+    in property <string> name;
+    in-out property <string> text;
+    callback edited();
+    callback accepted(text: string);
+    callback left();
+    spacing: 2px;
+    Note {
+        text: root.name;
+        accessible-role: none;
+    }
+
+    LineEdit {
+        min-width: 40px;
+        preferred-width: 40px;
+        accessible-label: root.name;
+        text <=> root.text;
+        edited => {
+            root.edited();
+        }
+        accepted(text) => {
+            root.accepted(text);
+        }
+        changed has-focus => {
+            if !self.has-focus {
+                root.left();
+            }
+        }
+    }
+}
+
+export component Link inherits Text {
+    callback clicked;
+    color: Palette.accent-background;
+    vertical-alignment: center;
+    accessible-role: button;
+    accessible-label: self.text;
+    accessible-action-default => {
+        root.clicked();
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}

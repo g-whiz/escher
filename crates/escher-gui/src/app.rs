@@ -1,3 +1,5 @@
+mod export;
+
 use core::cell::RefCell;
 use core::fmt;
 use std::path::PathBuf;
@@ -11,14 +13,15 @@ use glam::DVec2;
 use slint::{BackendSelector, ComponentHandle as _, Image, ModelRc, SharedString, VecModel, Weak};
 
 use crate::error::{Error, Result};
-use crate::files::{Chosen, Files, Loaded, Opened, typed_path};
+use crate::files::{Chosen, Files, Loaded, Opened, Question, typed_path};
 use crate::news::{News, NewsSender};
 use crate::painter::Painter;
 use crate::panel::{Panel, source_size};
 use crate::session::{Area, DragPath, Message, Session};
 use crate::slots::Picture;
-use crate::symmetry::{Symmetry, explained, reason};
+use crate::symmetry::{Symmetry, explained, reason, sentence};
 use crate::ui::{MainWindow, Wheel};
+use export::ExportPanel;
 
 const FIRST_SIGNATURE: &str = "*642";
 const NOTHING_CHOSEN: &str = "No picture was chosen. If no dialog appeared, type the path of the picture above and press Enter.";
@@ -36,8 +39,10 @@ const MODELS: [(HyperbolicModel, &str); 4] = [
 /// The window shows the tiling of the signature `*642` first. A thread draws
 /// it and hands each picture to the event loop, so the canvas stays empty
 /// until the event loop runs. Another thread reads the pictures that the artist
-/// opens, and one more shows the file dialogs. Each thread ends after the value
-/// is dropped and its present work is done.
+/// opens, one more shows the file dialogs, and another writes the tiling to a
+/// file when the artist exports it. Each thread ends after the value is dropped
+/// and its present work is done, and a running export is cancelled.
+/// [`close`](Self::close) also waits until that export has ended.
 ///
 /// The type is neither `Send` nor `Sync`, because a window belongs to the
 /// thread that made it.
@@ -53,6 +58,7 @@ const MODELS: [(HyperbolicModel, &str); 4] = [
 /// ```
 pub struct App {
     window: MainWindow,
+    controller: Rc<Controller>,
 }
 
 impl fmt::Debug for App {
@@ -63,7 +69,7 @@ impl fmt::Debug for App {
 
 impl App {
     /// Creates the window, without showing it, and starts the threads that
-    /// draw the tiling and open the pictures.
+    /// draw the tiling, open the pictures, and export the tiling.
     ///
     /// Uses the Slint platform of the process, and the default one of Slint
     /// when none is set.
@@ -77,8 +83,28 @@ impl App {
     /// - [`ErrorKind::Threads`](crate::ErrorKind::Threads) when a thread
     ///   cannot be started.
     pub fn new() -> Result<Self> {
-        let (window, _) = assemble()?;
-        Ok(Self { window })
+        let (window, controller) = assemble()?;
+        Ok(Self { window, controller })
+    }
+
+    /// Cancels a running export and waits until it has ended, so that no
+    /// temporary file stays beside the file that it was to write.
+    ///
+    /// Call it after the event loop ends. The threads end without it as well,
+    /// but a process that ends first can leave the temporary file.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use slint::ComponentHandle as _;
+    ///
+    /// let app = escher_gui::App::new()?;
+    /// app.window().run()?;
+    /// app.close();
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn close(self) {
+        self.controller.export_panel.close();
     }
 
     /// Returns the window, to show it or to run the event loop with it.
@@ -94,11 +120,13 @@ fn assemble() -> Result<(MainWindow, Rc<Controller>)> {
     let sender = NewsSender::new(move || announce(&weak));
     let painter = Painter::start(sender.clone())?;
     let files = Files::start(&sender)?;
+    let export_panel = ExportPanel::start(sender.clone())?;
     let controller = Rc::new(Controller {
         window: window.as_weak(),
         session: RefCell::new(Session::new()),
         painter,
         files,
+        export_panel,
         sender,
         panel: Panel::new(&window),
     });
@@ -144,7 +172,9 @@ fn open() -> Result<()> {
     }
     let app = App::new()?;
     app.window().show().map_err(Error::window)?;
-    slint::run_event_loop().map_err(Error::event_loop)
+    let ended = slint::run_event_loop().map_err(Error::event_loop);
+    app.close();
+    ended
 }
 
 struct Controller {
@@ -152,6 +182,7 @@ struct Controller {
     session: RefCell<Session>,
     painter: Painter,
     files: Files,
+    export_panel: ExportPanel,
     sender: NewsSender,
     panel: Panel,
 }
@@ -207,6 +238,7 @@ fn connect(window: &MainWindow, controller: &Rc<Controller>) {
     let handler = Rc::clone(controller);
     window.on_over_picture(move |x, y| handler.session.borrow().is_over_picture(point(x, y)));
     connect_panel(window, controller);
+    export::connect(window, controller);
 }
 
 fn connect_panel(window: &MainWindow, controller: &Rc<Controller>) {
@@ -281,6 +313,7 @@ impl Controller {
         if let Some(window) = self.window.upgrade() {
             describe(&session, &window);
             self.panel.show(&session, &window);
+            self.export_panel.show(&session, &window);
         }
     }
 
@@ -299,7 +332,7 @@ impl Controller {
         {
             window.set_dialog_open(true);
             window.set_picture_note(SharedString::new());
-            self.files.choose(slot);
+            self.files.ask(Question::Picture(slot));
         }
     }
 
@@ -329,7 +362,15 @@ impl Controller {
             width: u32::try_from(window.get_pixel_width()).unwrap_or(0),
             height: u32::try_from(window.get_pixel_height()).unwrap_or(0),
         };
-        self.change(|session| session.resize(area));
+        let canvas = [
+            window.get_canvas_pixel_width(),
+            window.get_canvas_pixel_height(),
+        ];
+        let [width, height] = canvas.map(|side| u32::try_from(side).unwrap_or(0));
+        self.change(|session| {
+            session.measure_canvas(width, height);
+            session.resize(area);
+        });
     }
 
     fn enter(&self, text: &str) {
@@ -356,6 +397,8 @@ impl Controller {
             trace,
             pictures,
             chosen,
+            progress,
+            exported,
         } = self.sender.take();
         if let Some((number, built)) = built {
             self.receive(&window, number, built);
@@ -393,13 +436,15 @@ impl Controller {
             );
             self.change(|session| session.receive_picture(slot, number, picture));
         }
-        if let Some(Chosen { slot, path }) = chosen {
+        if let Some(chosen) = chosen {
             window.set_dialog_open(false);
-            match path {
-                Some(path) => self.open(slot, path),
-                None => window.set_picture_note(NOTHING_CHOSEN.into()),
+            match chosen {
+                Chosen::Picture(slot, Some(path)) => self.open(slot, path),
+                Chosen::Picture(_, None) => window.set_picture_note(NOTHING_CHOSEN.into()),
+                Chosen::Target(target) => self.export_panel.receive_target(&window, target),
             }
         }
+        self.export_panel.receive(&window, progress, exported);
     }
 
     fn receive(
@@ -427,9 +472,7 @@ fn refuse(window: &MainWindow, text: &str, error: &escher_signature::Error) {
     let [start, end] = [error.span().start, error.span().end].map(|index| before + index);
     let reason = reason(error, "cannot parse orbifold signature: ");
     let message = if error.span() == (0..typed.len()) {
-        let mut letters = reason.chars();
-        let first = letters.next().map(|letter| letter.to_ascii_uppercase());
-        format!("{}{}.", first.unwrap_or_default(), letters.as_str())
+        sentence(&reason)
     } else {
         let position = text
             .char_indices()
@@ -474,6 +517,7 @@ fn describe(session: &Session, window: &MainWindow) {
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
     use std::time::{Duration, Instant};
 
     use glam::DVec2;
@@ -482,7 +526,9 @@ mod tests {
     use slint::{ComponentHandle as _, SharedString};
 
     use super::assemble;
+    use crate::save::Destination;
     use crate::symmetry::Symmetry;
+    use crate::ui::{ExportStage, ExportState};
 
     #[test]
     fn result_of_an_older_signature_changes_nothing() {
@@ -500,6 +546,54 @@ mod tests {
         controller.receive(&window, number, built());
         assert_eq!(window.get_signature_error(), "");
         assert_eq!(window.get_summary(), "*442, plane, 2 colours");
+    }
+
+    #[test]
+    fn answer_of_the_save_dialog_agrees_to_one_file_and_one_export() {
+        init_no_event_loop();
+        let (window, controller) = assemble().expect("the window opens");
+        let folder = format!("escher-dialog-{}", std::process::id());
+        let folder = std::env::temp_dir().join(folder);
+        std::fs::create_dir_all(&folder).expect("the folder is made");
+        let paths = ["a.png", "b.png"].map(|name| folder.join(name));
+        for path in &paths {
+            std::fs::write(path, "old").expect("the file is written");
+        }
+        let [first, second] = paths;
+        let state = window.global::<ExportState<'_>>();
+        let start = Instant::now();
+        let wait = |done: &dyn Fn() -> bool| {
+            while !done() {
+                assert!(start.elapsed() < Duration::from_secs(60), "no answer");
+                std::thread::sleep(Duration::from_millis(1));
+                window.invoke_news_arrived();
+            }
+        };
+        let export = || {
+            state.invoke_start();
+            wait(&|| !state.get_busy());
+            state.get_stage()
+        };
+        let panel = &controller.export_panel;
+        let choose = |path: &PathBuf| {
+            panel.receive_target(&window, Some(Destination::chosen_in_dialog(path)));
+        };
+        panel.receive_target(&window, None);
+        assert_ne!(state.get_note(), "");
+        wait(&|| controller.session.borrow().symmetry().is_some());
+        state.set_longer_side("20".into());
+        state.invoke_size_edited();
+        choose(&first);
+        assert_eq!(state.get_path(), first.to_string_lossy().as_ref());
+        assert_eq!(export(), ExportStage::Saved);
+        assert_eq!(export(), ExportStage::Asking);
+        choose(&first);
+        state.set_path(second.to_string_lossy().as_ref().into());
+        state.invoke_path_edited();
+        assert_eq!(export(), ExportStage::Asking);
+        assert_eq!(std::fs::read(&second).expect("the file is read"), b"old");
+        assert_ne!(std::fs::read(&first).expect("the file is read"), b"old");
+        std::fs::remove_dir_all(&folder).expect("the folder is removed");
     }
 
     #[test]

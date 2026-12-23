@@ -1,0 +1,247 @@
+import { Button, ComboBox, LineEdit, ProgressIndicator, ScrollView } from "std-widgets.slint";
+import { Entry, Heading, Link, Note, Problem } from "parts.slint";
+
+export enum ExportStage { idle, asking, running, cancelling, cancelled, saved, failed }
+
+export global ExportState {
+    in-out property <bool> open;
+    in property <[string]> shapes;
+    in-out property <int> shape;
+    in property <bool> typed;
+    in property <float> ratio;
+    in-out property <string> longer-side;
+    in-out property <string> width;
+    in-out property <string> height;
+    in property <[string]> sample-grids;
+    in-out property <int> samples;
+    in property <string> size;
+    in property <string> size-problem;
+    in-out property <string> path;
+    in-out property <string> note;
+    in-out property <ExportStage> stage;
+    in-out property <string> message;
+    in-out property <int> progress;
+    out property <bool> busy: self.stage == ExportStage.running || self.stage == ExportStage.cancelling;
+    out property <string> status: self.stage == ExportStage.cancelling ? "Cancelling the export" : self.stage != ExportStage.running ? self.message : self.progress < 100 ? "Drawing the image: " + self.progress + "%" : "Writing the file";
+
+    callback shape-chosen();
+    callback samples-chosen();
+    callback size-edited();
+    callback size-entered();
+    callback path-edited();
+    callback choose-file();
+    callback start();
+    callback replace();
+    callback cancel();
+
+    public function forget-result() {
+        if !self.busy {
+            self.stage = ExportStage.idle;
+            self.message = "";
+        }
+    }
+}
+
+export component ExportBrief inherits HorizontalLayout {
+    spacing: 8px;
+    Text {
+        max-width: 420px;
+        text: ExportState.status;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+
+    if ExportState.stage == ExportStage.running: Link {
+        text: "Cancel export";
+        clicked => {
+            ExportState.cancel();
+        }
+    }
+}
+
+component Field inherits HorizontalLayout {
+    in property <string> name;
+    spacing: 8px;
+    Text {
+        width: 72px;
+        text: root.name;
+        vertical-alignment: center;
+        accessible-role: none;
+    }
+
+    @children
+}
+
+export component ExportPanel inherits ScrollView {
+    in property <bool> drawable;
+    in property <bool> dialog-open;
+    content-width: 280px;
+    content-height: content.preferred-height;
+    content := VerticalLayout {
+        width: 280px;
+        height: self.preferred-height;
+        padding: 16px;
+        spacing: 8px;
+        alignment: start;
+        HorizontalLayout {
+            Heading {
+                horizontal-stretch: 1;
+                text: "Export as PNG";
+            }
+
+            Link {
+                text: "Close";
+                clicked => {
+                    ExportState.open = false;
+                    ExportState.forget-result();
+                }
+            }
+        }
+
+        Field {
+            name: "Shape";
+            ComboBox {
+                accessible-label: "Shape of the image";
+                model: ExportState.shapes;
+                current-index <=> ExportState.shape;
+                selected => {
+                    ExportState.shape-chosen();
+                }
+            }
+        }
+
+        if !ExportState.typed: Entry {
+            name: "Longer side";
+            text <=> ExportState.longer-side;
+            edited => {
+                ExportState.size-edited();
+            }
+        }
+
+        if ExportState.typed: HorizontalLayout {
+            spacing: 8px;
+            Entry {
+                name: "Width";
+                text <=> ExportState.width;
+                edited => {
+                    ExportState.size-edited();
+                }
+                accepted => {
+                    ExportState.size-entered();
+                }
+                left => {
+                    ExportState.size-entered();
+                }
+            }
+
+            Entry {
+                name: "Height";
+                text <=> ExportState.height;
+                edited => {
+                    ExportState.size-edited();
+                }
+                accepted => {
+                    ExportState.size-entered();
+                }
+                left => {
+                    ExportState.size-entered();
+                }
+            }
+        }
+
+        if ExportState.size != "": Note {
+            text: ExportState.size;
+        }
+
+        if ExportState.size-problem != "": Problem {
+            text: ExportState.size-problem;
+        }
+
+        Field {
+            name: "Samples";
+            ComboBox {
+                accessible-label: "Samples for each pixel";
+                model: ExportState.sample-grids;
+                current-index <=> ExportState.samples;
+                selected => {
+                    ExportState.samples-chosen();
+                }
+            }
+        }
+
+        Note {
+            text: "More samples for each pixel give smoother edges and take longer.";
+        }
+
+        LineEdit {
+            accessible-label: "Path of the exported file";
+            placeholder-text: "Type the path of a PNG file";
+            text <=> ExportState.path;
+            edited => {
+                ExportState.path-edited();
+            }
+        }
+
+        Button {
+            text: "Choose file";
+            enabled: !root.dialog-open;
+            clicked => {
+                ExportState.choose-file();
+            }
+        }
+
+        if ExportState.note != "": Note {
+            text: ExportState.note;
+        }
+
+        if ExportState.stage != ExportStage.asking && !ExportState.busy: Button {
+            text: "Export image";
+            primary: true;
+            enabled: root.drawable && ExportState.size != "";
+            clicked => {
+                ExportState.start();
+            }
+        }
+
+        if ExportState.busy: ProgressIndicator {
+            progress: ExportState.progress / 100;
+        }
+
+        if ExportState.stage == ExportStage.failed: Problem {
+            text: ExportState.message;
+        }
+
+        if ExportState.stage != ExportStage.failed && ExportState.status != "": Note {
+            quiet: false;
+            text: ExportState.status;
+        }
+
+        if ExportState.stage == ExportStage.asking: HorizontalLayout {
+            spacing: 8px;
+            Button {
+                horizontal-stretch: 1;
+                text: "Replace";
+                enabled: ExportState.size != "";
+                clicked => {
+                    ExportState.replace();
+                }
+            }
+
+            Button {
+                horizontal-stretch: 1;
+                text: "Keep";
+                clicked => {
+                    ExportState.forget-result();
+                }
+            }
+        }
+
+        if ExportState.busy: Button {
+            text: "Cancel";
+            enabled: ExportState.stage == ExportStage.running;
+            clicked => {
+                ExportState.cancel();
+            }
+        }
+    }
+}
