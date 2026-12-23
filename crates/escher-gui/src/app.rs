@@ -1,22 +1,27 @@
 use core::cell::RefCell;
 use core::fmt;
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::rc::Rc;
-use std::sync::Arc;
 
-use escher_render::{HyperbolicModel, View};
+use escher_render::{Colour, HyperbolicModel, PicturePlacement, View};
+use escher_scene::parse_colour;
 use escher_signature::{Geometry, Signature};
 use glam::DVec2;
 use slint::{BackendSelector, ComponentHandle as _, Image, ModelRc, SharedString, VecModel, Weak};
 
 use crate::error::{Error, Result};
-use crate::mailbox::Mailbox;
-use crate::painter::{News, Painter};
-use crate::session::{Area, Message, Session};
+use crate::files::{Chosen, Files, Loaded, Opened, typed_path};
+use crate::news::{News, NewsSender};
+use crate::painter::Painter;
+use crate::panel::{Panel, source_size};
+use crate::session::{Area, DragPath, Message, Session};
+use crate::slots::Picture;
 use crate::symmetry::{Symmetry, explained, reason};
-use crate::ui::MainWindow;
+use crate::ui::{MainWindow, Wheel};
 
 const FIRST_SIGNATURE: &str = "*642";
+const NOTHING_CHOSEN: &str = "No picture was chosen. If no dialog appeared, type the path of the picture above and press Enter.";
 const BACKEND_VARIABLE: &str = "SLINT_BACKEND";
 
 const MODELS: [(HyperbolicModel, &str); 4] = [
@@ -30,7 +35,9 @@ const MODELS: [(HyperbolicModel, &str); 4] = [
 ///
 /// The window shows the tiling of the signature `*642` first. A thread draws
 /// it and hands each picture to the event loop, so the canvas stays empty
-/// until the event loop runs. That thread ends after the value is dropped.
+/// until the event loop runs. Another thread reads the pictures that the artist
+/// opens, and one more shows the file dialogs. Each thread ends after the value
+/// is dropped and its present work is done.
 ///
 /// The type is neither `Send` nor `Sync`, because a window belongs to the
 /// thread that made it.
@@ -56,7 +63,7 @@ impl fmt::Debug for App {
 
 impl App {
     /// Creates the window, without showing it, and starts the threads that
-    /// draw the tiling.
+    /// draw the tiling and open the pictures.
     ///
     /// Uses the Slint platform of the process, and the default one of Slint
     /// when none is set.
@@ -83,14 +90,17 @@ impl App {
 
 fn assemble() -> Result<(MainWindow, Rc<Controller>)> {
     let window = MainWindow::new().map_err(Error::window)?;
-    let news = Arc::new(Mailbox::default());
     let weak = window.as_weak();
-    let painter = Painter::start(Arc::clone(&news), move || announce(&weak))?;
+    let sender = NewsSender::new(move || announce(&weak));
+    let painter = Painter::start(sender.clone())?;
+    let files = Files::start(&sender)?;
     let controller = Rc::new(Controller {
         window: window.as_weak(),
         session: RefCell::new(Session::new()),
         painter,
-        news,
+        files,
+        sender,
+        panel: Panel::new(&window),
     });
     let labels: Vec<SharedString> = MODELS.iter().map(|&(_, label)| label.into()).collect();
     window.set_models(ModelRc::new(VecModel::from(labels)));
@@ -141,7 +151,9 @@ struct Controller {
     window: Weak<MainWindow>,
     session: RefCell<Session>,
     painter: Painter,
-    news: Arc<Mailbox<News>>,
+    files: Files,
+    sender: NewsSender,
+    panel: Panel,
 }
 
 fn announce(window: &Weak<MainWindow>) {
@@ -173,12 +185,85 @@ fn connect(window: &MainWindow, controller: &Rc<Controller>) {
     let handler = Rc::clone(controller);
     window.on_grabbed(move |grip, x, y| handler.change(|session| session.grab(grip, point(x, y))));
     let handler = Rc::clone(controller);
-    window.on_dragged(move |x, y| handler.change(|session| session.drag(point(x, y))));
+    window.on_dragged(move |x, y, straight| {
+        let path = if straight {
+            DragPath::OneAxis
+        } else {
+            DragPath::Free
+        };
+        handler.change(|session| session.drag(point(x, y), path));
+    });
     let handler = Rc::clone(controller);
-    window.on_released(move || handler.change(Session::release));
+    window.on_released(move |grip| handler.change(|session| session.release(grip)));
     let handler = Rc::clone(controller);
-    window.on_scrolled(move |x, y, distance| {
-        handler.change(|session| session.scroll(point(x, y), f64::from(distance)));
+    window.on_scrolled(move |wheel, x, y, distance| {
+        let distance = f64::from(distance);
+        handler.change(|session| match wheel {
+            Wheel::Zoom => session.scroll(point(x, y), distance),
+            Wheel::ScalePicture => session.scale_picture(distance),
+            Wheel::TurnPicture => session.turn_picture(distance),
+        });
+    });
+    let handler = Rc::clone(controller);
+    window.on_over_picture(move |x, y| handler.session.borrow().is_over_picture(point(x, y)));
+    connect_panel(window, controller);
+}
+
+fn connect_panel(window: &MainWindow, controller: &Rc<Controller>) {
+    let handler = Rc::clone(controller);
+    window.on_slot_chosen(move |index| {
+        if let Ok(index) = usize::try_from(index) {
+            handler.change(|session| session.select(index));
+        }
+    });
+    let handler = Rc::clone(controller);
+    window.on_open_picture(move || handler.choose_picture());
+    let handler = Rc::clone(controller);
+    window.on_path_entered(move |text| handler.open_path(&text));
+    let handler = Rc::clone(controller);
+    window.on_remove_picture(move || handler.change(Session::remove_picture));
+    let handler = Rc::clone(controller);
+    window.on_colour_chosen(move |colour| {
+        handler.change(|session| {
+            session.paint(Colour::from_srgb8(
+                colour.red(),
+                colour.green(),
+                colour.blue(),
+            ));
+        });
+    });
+    let handler = Rc::clone(controller);
+    window.on_colour_entered(move |text| {
+        let colour = parse_colour(text.trim());
+        handler.panel.forget_colour();
+        handler.change(|session| {
+            if let Ok(colour) = colour {
+                session.paint(colour);
+            }
+        });
+    });
+    let handler = Rc::clone(controller);
+    window.on_source_grabbed(move |x, y| {
+        if let Some(window) = handler.window.upgrade() {
+            handler.change(|session| session.grab_source(source_size(&window), point(x, y)));
+        }
+    });
+    let handler = Rc::clone(controller);
+    window.on_source_dragged(move |x, y| {
+        if let Some(window) = handler.window.upgrade() {
+            handler.change(|session| session.drag_source(source_size(&window), point(x, y)));
+        }
+    });
+    let handler = Rc::clone(controller);
+    window.on_source_released(move || handler.change(Session::release_source));
+    let handler = Rc::clone(controller);
+    window.on_placement_entered(move |field, text| {
+        handler.panel.forget_placement();
+        handler.change(|session| session.enter_placement(field, &text));
+    });
+    let handler = Rc::clone(controller);
+    window.on_reset_placement(move || {
+        handler.change(|session| session.place_selected(Some(PicturePlacement::default())));
     });
 }
 
@@ -195,7 +280,44 @@ impl Controller {
         }
         if let Some(window) = self.window.upgrade() {
             describe(&session, &window);
+            self.panel.show(&session, &window);
         }
+    }
+
+    fn selected_place(&self) -> Option<usize> {
+        let session = self.session.borrow();
+        let selected = session.selected();
+        session.slots().has_place(selected).then_some(selected)
+    }
+
+    fn choose_picture(&self) {
+        let Some(window) = self.window.upgrade() else {
+            return;
+        };
+        if !window.get_dialog_open()
+            && let Some(slot) = self.selected_place()
+        {
+            window.set_dialog_open(true);
+            window.set_picture_note(SharedString::new());
+            self.files.choose(slot);
+        }
+    }
+
+    fn open_path(&self, text: &str) {
+        if let Some((path, slot)) = typed_path(text).zip(self.selected_place()) {
+            self.open(slot, path);
+        }
+    }
+
+    fn open(&self, slot: usize, path: PathBuf) {
+        if let Some(window) = self.window.upgrade() {
+            window.set_picture_note(SharedString::new());
+        }
+        self.change(|session| {
+            if let Some(opening) = session.open_picture(slot) {
+                self.files.open(slot, opening, path);
+            }
+        });
     }
 
     fn measure(&self) {
@@ -228,7 +350,13 @@ impl Controller {
         let Some(window) = self.window.upgrade() else {
             return;
         };
-        let News { built, frame } = self.news.take();
+        let News {
+            built,
+            frame,
+            trace,
+            pictures,
+            chosen,
+        } = self.sender.take();
         if let Some((number, built)) = built {
             self.receive(&window, number, built);
         }
@@ -242,6 +370,35 @@ impl Controller {
             }
             Some(Err(problem)) => self.change(|session| session.report(problem)),
             None => {}
+        }
+        if let Some(trace) = trace {
+            self.change(|session| session.receive_trace(trace));
+        }
+        for Opened {
+            slot,
+            number,
+            picture,
+        } in pictures
+        {
+            let picture = picture.map(
+                |Loaded {
+                     name,
+                     image,
+                     preview,
+                 }| Picture {
+                    name,
+                    image,
+                    preview: Image::from_rgba8(preview),
+                },
+            );
+            self.change(|session| session.receive_picture(slot, number, picture));
+        }
+        if let Some(Chosen { slot, path }) = chosen {
+            window.set_dialog_open(false);
+            match path {
+                Some(path) => self.open(slot, path),
+                None => window.set_picture_note(NOTHING_CHOSEN.into()),
+            }
         }
     }
 
@@ -296,7 +453,7 @@ fn describe(session: &Session, window: &MainWindow) {
             Geometry::Euclidean => "plane",
             Geometry::Spherical => "sphere",
         };
-        let colours = match symmetry.colours {
+        let colours = match symmetry.colours.len() {
             1 => "1 colour".to_owned(),
             colours => format!("{colours} colours"),
         };

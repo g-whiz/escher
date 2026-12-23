@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Status | Living document |
-| Date | 2026-12-22 |
+| Date | 2026-12-23 |
 | Applies to | The root `README.md`, and the `README.md` of each crate once a crate has its own |
 
 ## 1. Scope
@@ -93,7 +93,7 @@ Table 2. Sections of the root README.
 | 3 | `## Status` | Required | The status notice of Section 5.3 |
 | 4 | `## Crates` | Required | The table of Section 5.4 |
 | 5 | `## Requirements` | Required | The MSRV, what the first build downloads, the supported platforms, and what `escher-gui` needs beyond them |
-| 6 | `## Getting Started` | Required | The first step of Section 5.5, with the image of its first render (RDM-29), and the command that starts `escher-gui` |
+| 6 | `## Getting Started` | Required | The first step of Section 5.5, with the image of its first render (RDM-29), and the command that starts `escher-gui`, with a short explanation of how to use its window |
 | 7 | `## Examples` | Optional | Commands of `escher` in the form that RDM-23 gives, each with the output that RDM-19 allows or the image that RDM-29 requires |
 | 8 | `## Supported Signatures` | Required | The summary of the signatures and shape parameters that Table 1 allows |
 | 9 | `## Documentation` | Required | Links to the design document of the command-line tool, the design documents, the research documents, and, for contributors, `AGENTS.md`. From the first publication of a crate, also a link to its hosted API documentation |

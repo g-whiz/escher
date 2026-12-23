@@ -1,0 +1,48 @@
+use core::fmt;
+use std::sync::Arc;
+
+use crate::files::{Chosen, Opened};
+use crate::mailbox::Mailbox;
+use crate::outline::Trace;
+use crate::painter::Frame;
+use crate::symmetry::Symmetry;
+
+#[derive(Debug, Default)]
+pub(crate) struct News {
+    pub(crate) built: Option<(u64, Result<Symmetry, String>)>,
+    pub(crate) frame: Option<Result<Frame, String>>,
+    pub(crate) trace: Option<Trace>,
+    pub(crate) pictures: Vec<Opened>,
+    pub(crate) chosen: Option<Chosen>,
+}
+
+#[derive(Clone)]
+pub(crate) struct NewsSender {
+    news: Arc<Mailbox<News>>,
+    announce: Arc<dyn Fn() + Send + Sync>,
+}
+
+impl fmt::Debug for NewsSender {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.debug_struct("NewsSender").finish_non_exhaustive()
+    }
+}
+
+impl NewsSender {
+    pub(crate) fn new(announce: impl Fn() + Send + Sync + 'static) -> Self {
+        Self {
+            news: Arc::default(),
+            announce: Arc::new(announce),
+        }
+    }
+
+    pub(crate) fn tell(&self, change: impl FnOnce(&mut News)) {
+        if self.news.put(change) {
+            (self.announce)();
+        }
+    }
+
+    pub(crate) fn take(&self) -> News {
+        self.news.take()
+    }
+}

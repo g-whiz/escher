@@ -95,7 +95,9 @@ impl Image {
     /// than 8388608 bytes can do. Returns an error of kind
     /// [`ErrorKind::Decoding`](crate::ErrorKind::Decoding) for an image with 16
     /// bits per channel, a reader that returns an error, and a stream that
-    /// is not a valid PNG image, such as one that ends early.
+    /// is not a valid PNG image, such as one that ends early. The
+    /// [`source`](core::error::Error::source) of the error is the
+    /// [`std::io::Error`] of a reader that failed.
     pub fn decode_png(mut reader: impl Read) -> Result<Self> {
         decode(&mut reader)
     }
@@ -110,6 +112,28 @@ impl Image {
     #[must_use]
     pub fn height(&self) -> u32 {
         self.height
+    }
+
+    /// Returns the texels, row by row from the top, as red, green, blue, and
+    /// alpha in 8 bits each.
+    ///
+    /// Use it to show the image outside a tiling, such as in a small preview.
+    /// The colours are in sRGB and not multiplied by the alpha, and the slice
+    /// has 4 bytes for each pixel.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use escher_render::{Image, encode_png};
+    ///
+    /// let file = encode_png(2, 1, &[255, 0, 0, 0, 0, 255])?;
+    /// let image = Image::decode_png(file.as_slice())?;
+    /// assert_eq!(image.texels(), [255, 0, 0, 255, 0, 0, 255, 255]);
+    /// # Ok::<(), escher_render::Error>(())
+    /// ```
+    #[must_use]
+    pub fn texels(&self) -> &[u8] {
+        &self.texels
     }
 
     #[expect(
@@ -136,9 +160,7 @@ fn decode(reader: &mut dyn Read) -> Result<Image> {
     let failed = stream.failed;
     result.map_err(|failure| match failure {
         Failure::Png(source @ png::DecodingError::LimitsExceeded) => Error::decoder_limit(source),
-        Failure::Png(source @ png::DecodingError::IoError(_)) if failed => {
-            Error::unreadable(source)
-        }
+        Failure::Png(png::DecodingError::IoError(source)) if failed => Error::unreadable(source),
         Failure::Png(source) => Error::not_png(source),
         Failure::Crate(error) => error,
     })

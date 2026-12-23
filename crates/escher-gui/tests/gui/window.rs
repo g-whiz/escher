@@ -198,7 +198,7 @@ fn wheel_and_keys_move_the_view_without_waiting_for_a_picture() {
 fn model_control_changes_the_picture() {
     let fixture = Fixture::open();
     let window = fixture.window();
-    fixture.focus_signature();
+    fixture.click(fixture.middle_of("Signature"));
     fixture.press(Key::Backtab);
     for (label, bounded) in [("Half-plane", false), ("Band", false), ("Klein disk", true)] {
         let before = window.get_canvas();

@@ -22,6 +22,7 @@ pub(crate) enum Event<T> {
 pub(crate) enum Outcome {
     Finished(Duration),
     Interrupted,
+    Unneeded,
 }
 
 pub(crate) trait Stage {
@@ -147,6 +148,22 @@ mod tests {
                 (1, Pass::Full),
                 (2, Pass::Fast),
                 (2, Pass::Full)
+            ]
+        );
+    }
+
+    #[test]
+    fn run_keeps_the_size_of_the_fast_pass_when_a_request_needs_no_picture() {
+        let script = played(
+            (1..=3).map(Event::Request),
+            [milliseconds(34), Outcome::Unneeded, QUICK],
+        );
+        assert_eq!(
+            script.drawn,
+            [
+                (1, Pass::Fast),
+                (2, Pass::FastHalfSize),
+                (3, Pass::FastHalfSize)
             ]
         );
     }

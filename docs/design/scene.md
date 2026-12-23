@@ -68,11 +68,11 @@ A `ColouringChoice` is `One`, `Parity`, or a `ColouringId`. `One` and the id `1a
 
 SCN-3. The crate MUST look up every id other than `1a` in `COLOURING_SET`, which is `ColouringSet::ValidClasses`, and a front end MUST search the same set when it lists ids, because an id is a rank within one set, and another set can give the same id to another colouring (`DEC-37`, `DEC-71`).
 
-SCN-4. The crate MUST keep choosing a colouring and resolving it as two calls: the first makes a `ChosenColouring`, whose number of colours is known, and the second, `resolve` or `fill`, runs the search. With one call, a front end could report a wrong number of colours or an unreadable file only after the search, which can take seconds and can stop at a limit that says nothing about the input. The first call searches only for the default colouring of a domain that is not all-reversing, whose number of colours is not known otherwise.
+SCN-4. The crate MUST keep choosing a colouring and resolving it as two calls: the first makes a `ChosenColouring`, whose number of colours is known, and the second, `resolve`, `resolved`, or `fill`, runs the search. With one call, a front end could report a wrong number of colours or an unreadable file only after the search, which can take seconds and can stop at a limit that says nothing about the input. The first call searches only for the default colouring of a domain that is not all-reversing, whose number of colours is not known otherwise.
 
 SCN-5. `ChosenColouring::default_for` MUST choose `Parity` on an all-reversing domain with no search. On any other domain, it MUST search the colour count 2, MUST choose `Parity` when the list holds a colouring and `One` when the search is complete and the list is empty (`DEC-72`), and MUST return `ColouringSearchStopped` when the search is not complete, because one colour would then claim that the domain has no such colouring.
 
-The value keeps the colouring that this search found, and the second call returns it without a search. The caller passes the same domain to both calls. The crate does not check this, but `fill` returns `Library` when `CosetFill::new` refuses the colouring of another domain.
+The value keeps the colouring that this search found, and the second call uses it without a search. `ChosenColouring::resolved` runs the search of `resolve` and returns the choice with its colouring kept, for a front end that builds many fills. The caller passes the same domain to every call. The crate does not check this, but `fill` returns `Library` when `CosetFill::new` refuses the colouring of another domain.
 
 ### 5.2. Resolution
 

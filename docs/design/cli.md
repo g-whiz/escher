@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Status | Living document |
-| Date | 2026-12-22 |
+| Date | 2026-12-23 |
 | Applies to | `crates/escher-cli`: the library target, the binary `escher`, and its tests |
 
 ## 1. Scope
@@ -674,7 +674,7 @@ Every other failure gives a diagnostic of this table. Each starts with `error: c
 | The wrong number of items of `--colours` | 4 | `the colouring parity needs 2 colours, and 3 were given`, or `the Wythoff construction needs ...` or `the arrangement 18a needs ...` |
 | An item is neither a colour nor an image item with a path | 4 | `colour 2 of --colours is not of the form #rgb, #rrggbb, or image:FILE`, counted from 1. With `--wythoff` and no `--arrangement`, the text ends in `#rgb or #rrggbb` (CLI-63) |
 | The file of an image item cannot be opened (CLI-60) | 4 | `the image of colour 2 of --colours cannot be opened`, with the `std::io::Error` as its cause |
-| `Image::decode_png` returns an error (CLI-60) | 4 | `the image of colour 2 of --colours cannot be used`, with the error of `escher-render` as its cause, and as a further cause the error of `png`, if any, with the replacement of CLI-9 and no source of its own |
+| `Image::decode_png` returns an error (CLI-60) | 4 | `the image of colour 2 of --colours cannot be used`, with the error of `escher-render` as its cause, and as a further cause the error of `png` or of the reader, if any, with the replacement of CLI-9 and no source of its own |
 | `--wythoff` and `--colouring` are both given (CLI-62) | 4 | `--wythoff cannot be combined with --colouring` |
 | `--arrangement` without `--wythoff` (CLI-65) | 4 | `--arrangement needs --wythoff` |
 | The complete search finds no arrangement (CLI-66) | 6 | `the tiling has no arrangement that puts one picture on every polygon` for one picture, and `the tiling has no arrangement with 2 pictures` for more |

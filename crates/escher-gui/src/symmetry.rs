@@ -3,16 +3,19 @@ use std::sync::Arc;
 
 use escher_domain::{ErrorKind, FundamentalDomain};
 use escher_group::SearchBudget;
-use escher_render::{Fill, Paint};
+use escher_render::{Colour, Fill, Masks, Paint};
 use escher_scene::{ChosenColouring, ColouringChoice, default_colours};
 use escher_signature::Signature;
+
+use crate::slots::Pictures;
 
 #[derive(Clone, Debug)]
 pub(crate) struct Symmetry {
     pub(crate) signature: Signature,
     pub(crate) domain: Arc<FundamentalDomain>,
-    pub(crate) fill: Fill,
-    pub(crate) colours: u32,
+    pub(crate) colours: Vec<Colour>,
+    pub(crate) pictures: Pictures,
+    chosen: ChosenColouring,
     pub(crate) problem: Option<String>,
 }
 
@@ -33,20 +36,33 @@ impl Symmetry {
             Ok(chosen) => (chosen, None),
             Err(error) => (ColouringChoice::One.into(), Some(explained(&error))),
         };
-        let colours = chosen.choice().colours();
-        let fill = default_colours(colours)
-            .and_then(|paints| {
-                let paints = paints.into_iter().map(Paint::Solid).collect();
-                chosen.fill(&domain, paints, budget)
-            })
+        let colours = default_colours(chosen.choice().colours())
             .map_err(|error| format!("Escher cannot colour {signature}: {}.", explained(&error)))?;
+        let chosen = chosen.clone().resolved(&domain, budget).unwrap_or(chosen);
+        let has_masks = chosen
+            .clone()
+            .resolve(&domain, budget)
+            .is_ok_and(|colouring| Masks::new(&domain, &colouring).is_ok());
+        let pictures = if has_masks {
+            Pictures::Shown
+        } else {
+            Pictures::Refused
+        };
         Ok(Self {
             signature,
             domain: Arc::new(domain),
-            fill,
             colours,
+            pictures,
+            chosen,
             problem,
         })
+    }
+
+    pub(crate) fn fill(&self, paints: Vec<Paint>) -> Result<Fill, String> {
+        self.chosen
+            .clone()
+            .fill(&self.domain, paints, SearchBudget::DEFAULT)
+            .map_err(|error| explained(&error))
     }
 }
 
@@ -70,9 +86,10 @@ pub(crate) fn reason(error: &dyn Error, start: &str) -> String {
 #[cfg(test)]
 mod tests {
     use escher_group::SearchBudget;
-    use escher_render::Fill;
+    use escher_render::{Fill, Paint};
 
     use super::Symmetry;
+    use crate::slots::Pictures;
 
     fn build(text: &str, budget: SearchBudget) -> Result<Symmetry, String> {
         Symmetry::build_with(text.parse().expect("the signature is valid"), budget)
@@ -82,8 +99,25 @@ mod tests {
     fn build_takes_the_default_colouring() {
         for (text, colours) in [("*642", 2), ("642", 2), ("732", 1), ("1", 1)] {
             let symmetry = build(text, SearchBudget::DEFAULT).expect(text);
-            assert_eq!(symmetry.colours, colours, "{text}");
+            assert_eq!(symmetry.colours.len(), colours, "{text}");
             assert_eq!(symmetry.problem, None, "{text}");
+        }
+    }
+
+    #[test]
+    fn build_tells_which_symmetries_take_pictures() {
+        for (text, shown) in [
+            ("*642", true),
+            ("732", true),
+            ("*442", true),
+            ("22x", true),
+            ("532", true),
+            ("*222", false),
+            ("*55", false),
+            ("1", false),
+        ] {
+            let symmetry = build(text, SearchBudget::DEFAULT).expect(text);
+            assert_eq!(symmetry.pictures == Pictures::Shown, shown, "{text}");
         }
     }
 
@@ -91,8 +125,9 @@ mod tests {
     fn build_shows_one_colour_and_the_reason_when_the_search_stops() {
         let budget = SearchBudget::new(1).expect("one step is allowed");
         let symmetry = build("642", budget).expect("the domain exists");
-        assert_eq!(symmetry.colours, 1);
-        assert!(matches!(symmetry.fill, Fill::One(_)));
+        assert_eq!(symmetry.colours.len(), 1);
+        let paints = symmetry.colours.iter().copied().map(Paint::Solid).collect();
+        assert!(matches!(symmetry.fill(paints), Ok(Fill::One(_))));
         assert!(symmetry.problem.is_some());
     }
 

@@ -1,10 +1,18 @@
+mod pictures;
+
 use std::sync::Arc;
 
-use escher_render::{HyperbolicModel, Renderer, View};
+use escher_render::{HyperbolicModel, Paint, Renderer, View};
 use glam::DVec2;
 
+use crate::outline::Target;
+use crate::slots::Slots;
+use crate::source;
 use crate::symmetry::Symmetry;
 use crate::ui::{Command, Grip};
+
+pub(crate) use pictures::Marked;
+use pictures::{Edited, Hold};
 
 const CLICK_REACH: f64 = 4.0;
 const WHEEL_STEP: f64 = 60.0;
@@ -25,6 +33,15 @@ pub(crate) struct Session {
     asked: u64,
     applied: u64,
     changed: bool,
+    look: u64,
+    place: u64,
+    slots: Slots,
+    selected: usize,
+    edited: Option<Edited>,
+    edits: u64,
+    marked: Option<Marked>,
+    source_hold: Option<source::Hold>,
+    entry_refused: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -37,6 +54,7 @@ pub(crate) struct Area {
 #[derive(Clone, Debug)]
 pub(crate) struct Shown {
     pub(crate) number: u64,
+    pub(crate) place: u64,
     pub(crate) asked: View,
     pub(crate) view: View,
     pub(crate) renderer: Arc<Renderer>,
@@ -46,11 +64,21 @@ pub(crate) struct Shown {
 #[derive(Clone, Debug)]
 pub(crate) struct Request {
     pub(crate) number: u64,
+    pub(crate) look: u64,
+    pub(crate) place: u64,
     pub(crate) symmetry: Symmetry,
+    pub(crate) paints: Vec<Paint>,
+    pub(crate) edited: Option<Target>,
     pub(crate) model: HyperbolicModel,
     pub(crate) view: View,
     pub(crate) width: u32,
     pub(crate) height: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum DragPath {
+    Free,
+    OneAxis,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -68,6 +96,7 @@ struct Gesture {
     view: View,
     before: View,
     moving: bool,
+    hold: Option<Hold>,
 }
 
 impl Session {
@@ -84,6 +113,15 @@ impl Session {
             asked: 0,
             applied: 0,
             changed: false,
+            look: 0,
+            place: 0,
+            slots: Slots::default(),
+            selected: 0,
+            edited: None,
+            edits: 0,
+            marked: None,
+            source_hold: None,
+            entry_refused: false,
         }
     }
 
@@ -119,12 +157,19 @@ impl Session {
     pub(crate) fn apply(&mut self, number: u64, symmetry: Symmetry) {
         self.at_pan_limit = false;
         self.frame_problem = None;
+        self.slots.carry_over(&symmetry.colours, symmetry.pictures);
+        if self.selected >= self.slots.active() {
+            self.selected = 0;
+        }
         self.symmetry = Some(symmetry);
         self.view = View::HOME;
         self.shown = None;
         self.gesture = None;
+        self.source_hold = None;
+        self.entry_refused = false;
+        self.edited = None;
         self.applied = number;
-        self.changed = true;
+        self.change_place();
     }
 
     pub(crate) fn show(&mut self, shown: Shown) -> bool {
@@ -133,9 +178,11 @@ impl Session {
             self.frame_problem = None;
             if self.view == shown.asked && self.view != shown.view {
                 self.view = shown.view;
+                self.at_pan_limit = false;
                 self.restart_gesture();
             }
             self.shown = Some(shown);
+            self.renew_hold();
         }
         current
     }
@@ -153,7 +200,11 @@ impl Session {
         self.changed = false;
         Some(Request {
             number: self.applied,
+            look: self.look,
+            place: self.place,
             symmetry,
+            paints: self.slots.paints(),
+            edited: self.edited.as_ref().map(Edited::target),
             model: self.model,
             view: self.view,
             width,
@@ -164,7 +215,7 @@ impl Session {
     pub(crate) fn resize(&mut self, area: Area) {
         if self.area != area {
             self.area = area;
-            self.changed = true;
+            self.change_place();
             self.restart_gesture();
         }
     }
@@ -172,27 +223,35 @@ impl Session {
     pub(crate) fn choose_model(&mut self, model: HyperbolicModel) {
         if self.model != model {
             self.model = model;
-            self.changed = true;
+            self.change_place();
             self.restart_gesture();
         }
     }
 
     pub(crate) fn command(&mut self, command: Command) {
         match command {
-            Command::Home => self.replace_view(View::HOME),
+            Command::Home => {
+                self.at_pan_limit = false;
+                self.replace_view(View::HOME);
+            }
             Command::Cancel => {
                 if let Some(gesture) = self.gesture.take() {
+                    if let Some(hold) = gesture.hold {
+                        self.place_picture(hold.slot(), Some(hold.before()));
+                    }
                     self.replace_view(gesture.before);
+                } else {
+                    self.end_editing();
                 }
             }
             Command::ZoomIn => self.zoom(self.middle(), 1.0),
             Command::ZoomOut => self.zoom(self.middle(), -1.0),
             Command::TurnLeft => self.turn(TURN_STEP.to_radians()),
             Command::TurnRight => self.turn(-TURN_STEP.to_radians()),
-            Command::GoLeft => self.pan(DVec2::NEG_X),
-            Command::GoRight => self.pan(DVec2::X),
-            Command::GoUp => self.pan(DVec2::NEG_Y),
-            Command::GoDown => self.pan(DVec2::Y),
+            Command::GoLeft => self.go(DVec2::NEG_X),
+            Command::GoRight => self.go(DVec2::X),
+            Command::GoUp => self.go(DVec2::NEG_Y),
+            Command::GoDown => self.go(DVec2::Y),
         }
     }
 
@@ -205,6 +264,9 @@ impl Session {
 
     pub(crate) fn grab(&mut self, grip: Grip, at: DVec2) {
         if self.gesture.is_none() {
+            let hold = (grip == Grip::Slide)
+                .then(|| self.hold_picture(at))
+                .flatten();
             self.gesture = Some(Gesture {
                 grip,
                 from: at,
@@ -212,11 +274,12 @@ impl Session {
                 view: self.view,
                 before: self.view,
                 moving: false,
+                hold,
             });
         }
     }
 
-    pub(crate) fn drag(&mut self, at: DVec2) {
+    pub(crate) fn drag(&mut self, at: DVec2, path: DragPath) {
         let Some(gesture) = &mut self.gesture else {
             return;
         };
@@ -226,10 +289,18 @@ impl Session {
         gesture.moving = true;
         let last = core::mem::replace(&mut gesture.at, at);
         let Gesture {
-            grip, from, view, ..
+            grip,
+            from,
+            view,
+            hold,
+            ..
         } = *gesture;
+        if let Some(hold) = hold {
+            self.place_picture(hold.slot(), hold.dragged(at - from, path));
+            return;
+        }
         match grip {
-            Grip::Slide => self.slide(view, from, at),
+            Grip::Slide | Grip::Pan => self.slide(view, from, at),
             Grip::Turn => {
                 let middle = self.middle();
                 self.turn(-(last - middle).angle_to(at - middle));
@@ -237,8 +308,14 @@ impl Session {
         }
     }
 
-    pub(crate) fn release(&mut self) {
-        self.gesture = None;
+    pub(crate) fn release(&mut self, grip: Grip) {
+        if let Some(gesture) = self.gesture.take()
+            && !gesture.moving
+            && gesture.grip == grip
+            && grip == Grip::Slide
+        {
+            self.choose_tile(gesture.from);
+        }
     }
 
     fn slide(&mut self, view: View, from: DVec2, to: DVec2) {
@@ -254,6 +331,12 @@ impl Session {
         }
     }
 
+    fn go(&mut self, direction: DVec2) {
+        if !self.nudge(direction) {
+            self.pan(direction);
+        }
+    }
+
     fn pan(&mut self, direction: DVec2) {
         let middle = self.middle();
         let step = direction * PAN_STEP * self.area.size.min_element();
@@ -266,7 +349,9 @@ impl Session {
             let at = self.pixels(shown, at);
             shown.renderer.zoomed(self.view, at, ZOOM_STEP.powf(steps))
         });
-        if let Some(view) = zoomed {
+        if let Some(view) = zoomed
+            && view.zoom().total_cmp(&self.view.zoom()).is_ne()
+        {
             self.replace_view(view);
         }
     }
@@ -287,9 +372,22 @@ impl Session {
     }
 
     fn set_view(&mut self, view: View) {
-        self.at_pan_limit = false;
-        self.changed |= self.view != view;
-        self.view = view;
+        if self.view != view {
+            self.at_pan_limit = false;
+            self.view = view;
+            self.change_place();
+        }
+    }
+
+    fn change_place(&mut self) {
+        self.place += 1;
+        self.marked = None;
+        self.change_look();
+    }
+
+    fn change_look(&mut self) {
+        self.look += 1;
+        self.changed = true;
     }
 
     fn restart_gesture(&mut self) {
@@ -297,6 +395,7 @@ impl Session {
             gesture.from = gesture.at;
             gesture.view = self.view;
         }
+        self.restart_hold();
     }
 
     fn middle(&self) -> DVec2 {
@@ -304,8 +403,11 @@ impl Session {
     }
 
     fn pixels(&self, shown: &Shown, at: DVec2) -> DVec2 {
-        let scale = (self.area.size / shown.size).min_element();
-        (at - self.middle()) / scale + shown.size / 2.0
+        (at - self.middle()) / self.scale(shown) + shown.size / 2.0
+    }
+
+    fn scale(&self, shown: &Shown) -> f64 {
+        (self.area.size / shown.size).min_element()
     }
 }
 
@@ -317,27 +419,29 @@ mod tests {
     use escher_signature::Geometry;
     use glam::DVec2;
 
-    use super::{Area, Message, Session, Shown};
+    use super::{Area, DragPath, Message, Session, Shown};
     use crate::symmetry::Symmetry;
     use crate::ui::{Command, Grip};
 
-    const SIZE: DVec2 = DVec2::new(400.0, 300.0);
-    const MIDDLE: DVec2 = DVec2::new(200.0, 150.0);
+    pub(super) const SIZE: DVec2 = DVec2::new(400.0, 300.0);
+    pub(super) const MIDDLE: DVec2 = DVec2::new(200.0, 150.0);
 
-    fn symmetry(text: &str) -> Symmetry {
+    pub(super) fn symmetry(text: &str) -> Symmetry {
         Symmetry::build(text.parse().expect("the signature is valid"))
             .expect("the signature is supported")
     }
 
-    fn shown(session: &Session, number: u64, scale: f64) -> Shown {
+    pub(super) fn shown(session: &Session, number: u64, scale: f64) -> Shown {
         let domain = &session.symmetry().expect("a symmetry is applied").domain;
         let options = RenderOptions::builder(Fill::One(Colour::WHITE))
             .size(count(SIZE.x * scale), count(SIZE.y * scale))
             .model(session.model)
+            .view(session.view())
             .build()
             .expect("the options are valid");
         Shown {
             number,
+            place: session.place,
             asked: session.view(),
             view: session.view(),
             renderer: Arc::new(Renderer::new(domain, options).expect("the domain has a renderer")),
@@ -351,7 +455,7 @@ mod tests {
             .expect("the size is small")
     }
 
-    fn session(text: &str) -> Session {
+    pub(super) fn session(text: &str) -> Session {
         let mut session = Session::new();
         session.resize(Area {
             size: SIZE,
@@ -362,7 +466,7 @@ mod tests {
         session
     }
 
-    fn apply(session: &mut Session, text: &str) {
+    pub(super) fn apply(session: &mut Session, text: &str) {
         let number = session.next_number();
         session.apply(number, symmetry(text));
         let shown = shown(session, number, 1.0);
@@ -381,20 +485,20 @@ mod tests {
             let shown = shown(&session, 1, scale);
             assert!(session.show(shown));
             session.grab(Grip::Slide, MIDDLE);
-            session.drag(MIDDLE + DVec2::new(3.0, 0.0));
+            session.drag(MIDDLE + DVec2::new(3.0, 0.0), DragPath::Free);
             assert_eq!(session.view(), View::HOME);
             assert!(session.take_request().is_none());
-            session.drag(MIDDLE + DVec2::new(75.0, -37.5));
+            session.drag(MIDDLE + DVec2::new(75.0, -37.5), DragPath::Free);
             let moved = centre(&session);
             assert!(
                 moved.distance(DVec2::new(-2.0, -1.0)) < 1.0e-12,
                 "{scale}: {moved}"
             );
             assert!(session.take_request().is_some());
-            session.drag(MIDDLE);
+            session.drag(MIDDLE, DragPath::Free);
             assert_eq!(centre(&session), DVec2::ZERO);
-            session.release();
-            session.drag(MIDDLE + DVec2::new(75.0, 0.0));
+            session.release(Grip::Slide);
+            session.drag(MIDDLE + DVec2::new(75.0, 0.0), DragPath::Free);
             assert_eq!(centre(&session), DVec2::ZERO);
         }
     }
@@ -408,7 +512,7 @@ mod tests {
                 assert!(session.show(shown));
                 session.scroll(MIDDLE + DVec2::new(40.0, 30.0), 120.0);
                 session.grab(Grip::Slide, MIDDLE + DVec2::new(-20.0, 10.0));
-                session.drag(MIDDLE + DVec2::new(50.0, -30.0));
+                session.drag(MIDDLE + DVec2::new(50.0, -30.0), DragPath::Free);
                 session.view()
             });
             assert_ne!(full.centre(), View::HOME.centre(), "{text}");
@@ -427,11 +531,11 @@ mod tests {
         assert!((session.view().zoom() - 1.331).abs() < 1.0e-12);
         session.command(Command::Home);
         session.grab(Grip::Slide, MIDDLE);
-        session.drag(MIDDLE + DVec2::new(75.0, 0.0));
+        session.drag(MIDDLE + DVec2::new(75.0, 0.0), DragPath::Free);
         let pointer = MIDDLE + DVec2::new(75.0, 0.0);
         session.scroll(pointer, 60.0);
         let before = session.view();
-        session.drag(pointer);
+        session.drag(pointer, DragPath::Free);
         assert_eq!(session.view().zoom(), before.zoom());
         assert!(centre(&session).distance(before.centre().truncate()) < 1.0e-12);
         session.command(Command::Cancel);
@@ -442,11 +546,11 @@ mod tests {
     fn right_drag_turns_by_the_angle_about_the_middle() {
         let mut session = session("*532");
         session.grab(Grip::Turn, MIDDLE + DVec2::new(100.0, 0.0));
-        session.drag(MIDDLE + DVec2::new(70.0, -70.0));
-        session.drag(MIDDLE + DVec2::new(0.0, -50.0));
+        session.drag(MIDDLE + DVec2::new(70.0, -70.0), DragPath::Free);
+        session.drag(MIDDLE + DVec2::new(0.0, -50.0), DragPath::Free);
         let turn = session.view().turn();
         assert!((turn - 90.0_f64.to_radians()).abs() < 1.0e-12, "{turn}");
-        session.drag(MIDDLE);
+        session.drag(MIDDLE, DragPath::Free);
         assert!((session.view().turn() - turn).abs() < 1.0e-12);
         session.command(Command::TurnRight);
         assert!((session.view().turn() - 85.0_f64.to_radians()).abs() < 1.0e-12);
@@ -456,19 +560,51 @@ mod tests {
     fn pan_limit_is_reported_and_a_pointer_outside_the_disk_is_not() {
         let mut session = session("*642");
         session.grab(Grip::Slide, MIDDLE);
-        session.drag(MIDDLE + DVec2::new(100.0, 0.0));
+        session.drag(MIDDLE + DVec2::new(100.0, 0.0), DragPath::Free);
         let view = session.view();
-        session.drag(MIDDLE + DVec2::new(190.0, 0.0));
+        session.drag(MIDDLE + DVec2::new(190.0, 0.0), DragPath::Free);
         assert_eq!(session.view(), view);
         assert_eq!(session.message(), Message::None);
-        session.release();
+        session.release(Grip::Slide);
         for _ in 0..100 {
             session.command(Command::GoLeft);
         }
         assert_eq!(session.message(), Message::PanLimit);
         session.command(Command::GoRight);
         assert_eq!(session.message(), Message::None);
-        session.command(Command::ZoomOut);
+    }
+
+    #[test]
+    fn pan_limit_message_stays_until_the_view_changes() {
+        let at_limit = || {
+            let mut session = session("*642");
+            for _ in 0..40 {
+                session.command(Command::ZoomOut);
+            }
+            let least = session.view().zoom();
+            for _ in 0..100 {
+                session.command(Command::GoLeft);
+            }
+            assert_eq!(session.message(), Message::PanLimit);
+            session.command(Command::ZoomOut);
+            assert_eq!(session.view().zoom(), least);
+            assert_eq!(session.message(), Message::PanLimit);
+            session
+        };
+        let mut session = at_limit();
+        session.command(Command::ZoomIn);
+        assert_eq!(session.message(), Message::None);
+        let mut session = at_limit();
+        session.choose_model(HyperbolicModel::Band);
+        assert_eq!(session.message(), Message::PanLimit);
+        let mut moved = shown(&session, 1, 1.0);
+        assert!(session.show(moved.clone()));
+        assert_eq!(session.message(), Message::PanLimit);
+        moved.view = View::HOME;
+        assert!(session.show(moved));
+        assert_eq!(session.message(), Message::None);
+        let mut session = at_limit();
+        session.command(Command::Home);
         assert_eq!(session.message(), Message::None);
     }
 
@@ -476,14 +612,14 @@ mod tests {
     fn release_of_any_button_ends_the_drag() {
         let mut session = session("*442");
         session.grab(Grip::Slide, MIDDLE);
-        session.drag(MIDDLE + DVec2::new(20.0, 0.0));
+        session.drag(MIDDLE + DVec2::new(20.0, 0.0), DragPath::Free);
         session.grab(Grip::Turn, MIDDLE + DVec2::new(20.0, 0.0));
-        session.release();
+        session.release(Grip::Turn);
         let view = session.view();
-        session.drag(MIDDLE + DVec2::new(90.0, 40.0));
+        session.drag(MIDDLE + DVec2::new(90.0, 40.0), DragPath::Free);
         assert_eq!(session.view(), view);
         session.grab(Grip::Slide, MIDDLE);
-        session.drag(MIDDLE + DVec2::new(0.0, 50.0));
+        session.drag(MIDDLE + DVec2::new(0.0, 50.0), DragPath::Free);
         assert_ne!(session.view(), view);
     }
 
@@ -566,7 +702,7 @@ mod tests {
         assert_eq!(session.view(), View::HOME);
         assert!(!session.show(old));
         session.command(Command::ZoomIn);
-        session.drag(MIDDLE + DVec2::new(50.0, 0.0));
+        session.drag(MIDDLE + DVec2::new(50.0, 0.0), DragPath::Free);
         assert_eq!(session.view(), View::HOME);
         let request = session.take_request().expect("the symmetry changed");
         assert_eq!(request.symmetry.domain.geometry(), Geometry::Euclidean);

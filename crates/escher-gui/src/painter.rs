@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use escher_render::{RenderOptions, Renderer, View};
+use escher_render::{Fill, RenderOptions, Renderer, View};
 use glam::DVec2;
 use rayon::iter::{IndexedParallelIterator as _, IntoParallelIterator as _, ParallelIterator as _};
 use rayon::slice::ParallelSliceMut as _;
@@ -10,6 +10,8 @@ use slint::{Rgb8Pixel, SharedPixelBuffer};
 
 use crate::error::{Error, Result};
 use crate::mailbox::{Delivery, Mailbox};
+use crate::news::NewsSender;
+use crate::outline::{Outline, Seen, Spot, Target, Trace, middle_pixel};
 use crate::preview::{self, Event, Outcome, Pass, Stage};
 use crate::session::{Request, Shown};
 use crate::symmetry::{Symmetry, explained};
@@ -24,12 +26,6 @@ pub(crate) struct Work {
     pub(crate) request: Option<Request>,
 }
 
-#[derive(Debug, Default)]
-pub(crate) struct News {
-    pub(crate) built: Option<(u64, core::result::Result<Symmetry, String>)>,
-    pub(crate) frame: Option<core::result::Result<Frame, String>>,
-}
-
 #[derive(Debug)]
 pub(crate) struct Frame {
     pub(crate) pixels: SharedPixelBuffer<Rgb8Pixel>,
@@ -42,10 +38,7 @@ pub(crate) struct Painter {
 }
 
 impl Painter {
-    pub(crate) fn start(
-        news: Arc<Mailbox<News>>,
-        announce: impl Fn() + Send + 'static,
-    ) -> Result<Self> {
+    pub(crate) fn start(sender: NewsSender) -> Result<Self> {
         let threads = std::thread::available_parallelism().map_or(1, usize::from);
         let pool = ThreadPoolBuilder::new()
             .num_threads(threads.saturating_sub(1).max(1))
@@ -55,9 +48,10 @@ impl Painter {
         let work = Arc::new(Mailbox::default());
         let mut worker = RenderWorker {
             work: Arc::clone(&work),
-            news,
-            announce,
+            sender,
             pool,
+            drawn: None,
+            traced: None,
         };
         std::thread::Builder::new()
             .name("render".to_owned())
@@ -77,18 +71,72 @@ impl Drop for Painter {
     }
 }
 
-struct RenderWorker<F> {
+struct RenderWorker {
     work: Arc<Mailbox<Work>>,
-    news: Arc<Mailbox<News>>,
-    announce: F,
+    sender: NewsSender,
     pool: ThreadPool,
+    drawn: Option<Drawn>,
+    traced: Option<(u64, u64)>,
 }
 
-impl<F: Fn()> RenderWorker<F> {
-    fn tell(&self, change: impl FnOnce(&mut News)) {
-        if self.news.put(change) {
-            (self.announce)();
+#[derive(Clone, Copy, Debug)]
+struct Drawn {
+    look: u64,
+    place: u64,
+    pass: Pass,
+}
+
+impl RenderWorker {
+    fn trace(&mut self, request: &Request) -> bool {
+        let Some(Target { number, tile }) = request.edited else {
+            return true;
+        };
+        if self.traced == Some((request.place, number)) {
+            return true;
         }
+        let Ok(fill) = request.symmetry.fill(request.paints.clone()) else {
+            return true;
+        };
+        let Ok((renderer, _)) = renderer(request, &fill, Pass::Fast, request.width, request.height)
+        else {
+            return true;
+        };
+        let [width, height] =
+            [request.width, request.height].map(|side| usize::try_from(side).unwrap_or(usize::MAX));
+        let mut coverage = vec![0; width * height];
+        let work = &self.work;
+        let finished = self.pool.install(|| {
+            (0..request.height)
+                .into_par_iter()
+                .zip(coverage.par_chunks_mut(width))
+                .all(|(row, band)| !work.has_news() && renderer.tile_rows(tile, row, band).is_ok())
+        });
+        if !finished {
+            return false;
+        }
+        let at = middle_pixel(&coverage, width);
+        let seen = at
+            .zip(Outline::around(&coverage, width))
+            .map(|(at, outline)| {
+                let [x, y] =
+                    at.map(|side| f64::from(u32::try_from(side).unwrap_or(u32::MAX)) + 0.5);
+                Seen {
+                    spot: Spot {
+                        renderer: Arc::new(renderer),
+                        at: DVec2::new(x, y),
+                    },
+                    outline,
+                }
+            });
+        let place = request.place;
+        let trace = Trace {
+            place,
+            edit: number,
+            seen,
+        };
+        self.sender.tell(|news| news.trace = Some(trace));
+        self.traced = Some((place, number));
+        true
     }
 
     fn frame(&self, request: &Request, pass: Pass) -> core::result::Result<Option<Frame>, String> {
@@ -96,8 +144,13 @@ impl<F: Fn()> RenderWorker<F> {
             Pass::Fast | Pass::Full => (request.width, request.height),
             Pass::FastHalfSize => (request.width.div_ceil(2), request.height.div_ceil(2)),
         };
-        let failed = |error| format!("Escher cannot draw the tiling: {}.", explained(&error));
-        let (renderer, view) = renderer(request, pass, width, height).map_err(failed)?;
+        let failed = |reason| format!("Escher cannot draw the tiling: {reason}.");
+        let fill = request
+            .symmetry
+            .fill(request.paints.clone())
+            .map_err(failed)?;
+        let (renderer, view) = renderer(request, &fill, pass, width, height)
+            .map_err(|error| failed(explained(&error)))?;
         let mut pixels = SharedPixelBuffer::new(width, height);
         let bytes = pixels.make_mut_bytes();
         let row_bytes = bytes.len() / usize::try_from(height).unwrap_or(usize::MAX);
@@ -118,6 +171,7 @@ impl<F: Fn()> RenderWorker<F> {
                 pixels,
                 shown: Shown {
                     number: request.number,
+                    place: request.place,
                     asked: request.view,
                     view,
                     renderer: Arc::new(renderer),
@@ -125,12 +179,32 @@ impl<F: Fn()> RenderWorker<F> {
                 },
             })),
             Err(None) => Ok(None),
-            Err(Some(error)) => Err(failed(error)),
+            Err(Some(error)) => Err(failed(explained(&error))),
         }
+    }
+
+    fn show(&mut self, request: &Request, pass: Pass) -> Outcome {
+        let ready = self.drawn.is_some_and(|drawn| {
+            drawn.look == request.look && (drawn.pass == Pass::Full || drawn.pass == pass)
+        });
+        if ready {
+            return Outcome::Unneeded;
+        }
+        let start = Instant::now();
+        let Some(frame) = self.frame(request, pass).transpose() else {
+            return Outcome::Interrupted;
+        };
+        self.sender.tell(|news| news.frame = Some(frame));
+        self.drawn = Some(Drawn {
+            look: request.look,
+            place: request.place,
+            pass,
+        });
+        Outcome::Finished(start.elapsed())
     }
 }
 
-impl<F: Fn()> Stage for RenderWorker<F> {
+impl Stage for RenderWorker {
     type Request = Request;
 
     fn next(&mut self, limit: Option<Duration>) -> Event<Request> {
@@ -142,7 +216,7 @@ impl<F: Fn()> Stage for RenderWorker<F> {
             };
             if let Some((number, signature)) = work.signature {
                 let built = Symmetry::build(signature);
-                self.tell(|news| news.built = Some((number, built)));
+                self.sender.tell(|news| news.built = Some((number, built)));
             }
             if let Some(request) = work.request {
                 return Event::Request(request);
@@ -151,17 +225,25 @@ impl<F: Fn()> Stage for RenderWorker<F> {
     }
 
     fn draw(&mut self, request: &Request, pass: Pass) -> Outcome {
-        let start = Instant::now();
-        let Some(frame) = self.frame(request, pass).transpose() else {
-            return Outcome::Interrupted;
-        };
-        self.tell(|news| news.frame = Some(frame));
-        Outcome::Finished(start.elapsed())
+        if pass == Pass::Full {
+            return if self.trace(request) {
+                self.show(request, pass)
+            } else {
+                Outcome::Interrupted
+            };
+        }
+        let settled = self.drawn.is_some_and(|drawn| drawn.place == request.place);
+        let outcome = self.show(request, pass);
+        if settled {
+            self.trace(request);
+        }
+        outcome
     }
 }
 
 fn renderer(
     request: &Request,
+    fill: &Fill,
     pass: Pass,
     width: u32,
     height: u32,
@@ -172,7 +254,7 @@ fn renderer(
         Pass::Full => (FULL_SAMPLES, border),
     };
     let build = |view| {
-        let options = RenderOptions::builder(request.symmetry.fill.clone())
+        let options = RenderOptions::builder(fill.clone())
             .size(width, height)
             .samples(samples)
             .border_width(border)
@@ -193,33 +275,42 @@ mod tests {
     use std::collections::BTreeSet;
     use std::sync::Arc;
 
-    use escher_render::{HyperbolicModel, RenderOptions, Renderer, View};
-    use glam::DVec3;
+    use escher_render::{HyperbolicModel, Location, Paint, RenderOptions, Renderer, View};
+    use glam::{DVec2, DVec3};
     use rayon::ThreadPoolBuilder;
 
     use super::{BORDER, RenderWorker, Work};
     use crate::mailbox::Mailbox;
+    use crate::news::NewsSender;
+    use crate::outline::Target;
     use crate::preview::{Outcome, Pass, Stage as _};
     use crate::session::Request;
     use crate::symmetry::Symmetry;
 
-    fn worker() -> RenderWorker<impl Fn()> {
+    fn worker() -> RenderWorker {
         RenderWorker {
             work: Arc::new(Mailbox::default()),
-            news: Arc::new(Mailbox::default()),
-            announce: || {},
+            sender: NewsSender::new(|| {}),
             pool: ThreadPoolBuilder::new()
                 .num_threads(2)
                 .build()
                 .expect("the threads start"),
+            drawn: None,
+            traced: None,
         }
     }
 
     fn request(text: &str, width: u32, height: u32) -> Request {
         let signature = text.parse().expect("the signature is valid");
+        let symmetry = Symmetry::build(signature).expect("the signature is supported");
+        let paints = symmetry.colours.iter().copied().map(Paint::Solid).collect();
         Request {
             number: 1,
-            symmetry: Symmetry::build(signature).expect("the signature is supported"),
+            look: 1,
+            place: 1,
+            symmetry,
+            paints,
+            edited: None,
             model: HyperbolicModel::Disk,
             view: View::HOME,
             width,
@@ -230,7 +321,7 @@ mod tests {
     fn drawn(request: &Request, pass: Pass) -> Vec<[u8; 3]> {
         let mut worker = worker();
         assert!(matches!(worker.draw(request, pass), Outcome::Finished(_)));
-        let frame = worker.news.take().frame.expect("a frame is sent");
+        let frame = worker.sender.take().frame.expect("a frame is sent");
         let pixels = frame.expect("the frame is drawn").pixels;
         pixels
             .as_slice()
@@ -243,7 +334,7 @@ mod tests {
     fn draw_reports_a_picture_that_is_too_large() {
         let mut worker = worker();
         worker.draw(&request("*442", 16385, 1), Pass::Fast);
-        let problem = worker.news.take().frame.and_then(Result::err);
+        let problem = worker.sender.take().frame.and_then(Result::err);
         assert!(
             problem
                 .as_ref()
@@ -258,11 +349,48 @@ mod tests {
         let request = request("*442", 40, 30);
         worker.work.put(|_: &mut Work| {});
         assert_eq!(worker.draw(&request, Pass::Full), Outcome::Interrupted);
-        assert!(worker.news.take().frame.is_none());
+        assert!(worker.sender.take().frame.is_none());
         for pass in [Pass::Fast, Pass::FastHalfSize] {
             assert!(matches!(worker.draw(&request, pass), Outcome::Finished(_)));
-            assert!(worker.news.take().frame.is_some());
+            assert!(worker.sender.take().frame.is_some());
         }
+    }
+
+    #[test]
+    fn waiting_work_stops_the_outline_and_not_the_fast_pass_before_it() {
+        let mut worker = worker();
+        let mut request = request("*442", 40, 30);
+        assert!(matches!(
+            worker.draw(&request, Pass::Fast),
+            Outcome::Finished(_)
+        ));
+        let frame = worker.sender.take().frame.expect("a frame is sent");
+        let renderer = frame.expect("the frame is drawn").shown.renderer;
+        let tile = renderer
+            .locate(DVec2::new(22.0, 16.0), 1, 1)
+            .and_then(Location::tile)
+            .expect("the tiling fills the plane");
+        request.edited = Some(Target { number: 1, tile });
+        worker.work.put(|_: &mut Work| {});
+        for (look, pass) in [(2, Pass::Fast), (3, Pass::FastHalfSize)] {
+            request.look = look;
+            assert!(matches!(worker.draw(&request, pass), Outcome::Finished(_)));
+            let news = worker.sender.take();
+            assert!(news.frame.is_some() && news.trace.is_none());
+        }
+        worker.work.take();
+        assert_eq!(worker.draw(&request, Pass::FastHalfSize), Outcome::Unneeded);
+        let news = worker.sender.take();
+        assert!(news.frame.is_none());
+        let trace = news.trace.expect("the outline is sent");
+        assert_eq!((trace.place, trace.edit), (1, 1));
+        assert!(trace.seen.is_some());
+        request.look = 4;
+        assert!(matches!(
+            worker.draw(&request, Pass::Full),
+            Outcome::Finished(_)
+        ));
+        assert!(worker.sender.take().trace.is_none());
     }
 
     #[test]
@@ -287,7 +415,11 @@ mod tests {
             let count = pixels.iter().filter(|&&pixel| pixel == [0; 3]).count();
             f64::from(u32::try_from(count).unwrap_or(u32::MAX))
         };
-        let options = RenderOptions::builder(request.symmetry.fill.clone())
+        let fill = request
+            .symmetry
+            .fill(request.paints.clone())
+            .expect("the fill is valid");
+        let options = RenderOptions::builder(fill)
             .size(300, 300)
             .samples(1)
             .border_width(1.0)
@@ -309,7 +441,7 @@ mod tests {
         request.view = View::new(centre, 0.0, 0.25).expect("the view is valid");
         let mut worker = worker();
         worker.draw(&request, Pass::Fast);
-        let frame = worker.news.take().frame.expect("a frame is sent");
+        let frame = worker.sender.take().frame.expect("a frame is sent");
         let shown = frame.expect("the frame is drawn").shown;
         assert_eq!(shown.asked, request.view);
         assert!(shown.view.centre().z < 0.5 * centre.z);

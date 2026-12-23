@@ -1,5 +1,5 @@
 use escher_group::SearchBudget;
-use escher_render::{Colour, CosetFill, Fill, Paint};
+use escher_render::{Colour, CosetFill, Fill, Image, Paint, PicturePlacement, encode_png};
 use escher_scene::{ChosenColouring, ColouringChoice, ErrorKind, default_colours};
 
 use crate::common::{budget, domain, kind_of, rendered};
@@ -238,4 +238,39 @@ fn fill_refuses_the_colouring_that_default_for_found_on_another_domain() {
             .into_source()
             .is_some_and(|source| source.is::<escher_render::Error>())
     );
+}
+
+#[test]
+fn a_resolved_choice_draws_the_same_fills_without_another_search() {
+    for (text, choice) in [
+        ("*732", ColouringChoice::Parity),
+        ("442", ColouringChoice::Parity),
+        ("732", ColouringChoice::One),
+    ] {
+        let domain = domain(text);
+        let chosen = ChosenColouring::from(choice);
+        let resolved = chosen
+            .clone()
+            .resolved(&domain, SearchBudget::DEFAULT)
+            .expect("the colouring is found");
+        assert_eq!(resolved.choice(), choice, "{text}");
+        let file = encode_png(1, 1, &[200, 30, 40]).expect("the picture is encoded");
+        let placed = Paint::Placed {
+            image: Image::decode_png(file.as_slice()).expect("the picture is decoded"),
+            placement: PicturePlacement::default(),
+            backing: None,
+        };
+        let mut pictured = solid_paints(choice.colours());
+        pictured[0] = placed;
+        for paints in [solid_paints(choice.colours()), pictured] {
+            let expected = kind_of(chosen.clone().fill(
+                &domain,
+                paints.clone(),
+                SearchBudget::DEFAULT,
+            ));
+            let found = kind_of(resolved.clone().fill(&domain, paints, budget(1)));
+            assert!(expected.is_ok(), "{text}");
+            assert_eq!(found, expected, "{text}");
+        }
+    }
 }

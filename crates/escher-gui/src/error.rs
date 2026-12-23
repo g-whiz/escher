@@ -42,7 +42,7 @@ impl Error {
 
     pub(crate) fn threads(source: impl core::error::Error + Send + Sync + 'static) -> Self {
         Self {
-            operation: "start the threads that draw the tiling",
+            operation: "start the threads of the window",
             kind: ErrorKind::Threads,
             source: Box::new(source),
         }

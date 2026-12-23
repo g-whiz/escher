@@ -229,8 +229,10 @@ fn decoding_reports_a_reader_that_returns_an_error_and_keeps_it_as_the_source() 
                 error.to_string(),
                 "cannot decode image: the image cannot be read"
             );
-            let source = core::error::Error::source(&error).map(ToString::to_string);
-            assert!(source.is_some_and(|text| text.contains("the disk is gone")));
+            let source = core::error::Error::source(&error)
+                .and_then(|source| source.downcast_ref::<std::io::Error>())
+                .map(ToString::to_string);
+            assert_eq!(source.as_deref(), Some("the disk is gone"));
         }
     }
 }

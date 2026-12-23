@@ -231,6 +231,42 @@ impl ChosenColouring {
         })
     }
 
+    /// Finds the colouring of the tiles of `domain`, and returns the same
+    /// choice with that colouring in it.
+    ///
+    /// Use this before several calls of [`fill`](Self::fill) with different
+    /// paints. A clone of the returned value needs no further search in
+    /// [`fill`](Self::fill) and [`resolve`](Self::resolve). Call those with
+    /// the same domain. The search takes at most `budget`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use escher_domain::FundamentalDomain;
+    /// use escher_group::SearchBudget;
+    /// use escher_scene::{ChosenColouring, ColouringChoice};
+    ///
+    /// let domain = FundamentalDomain::build(&"*732".parse()?)?;
+    /// let chosen = ChosenColouring::from(ColouringChoice::Parity)
+    ///     .resolved(&domain, SearchBudget::DEFAULT)?;
+    /// assert_eq!(chosen.choice(), ColouringChoice::Parity);
+    /// let one_step = SearchBudget::new(1)?;
+    /// assert_eq!(chosen.resolve(&domain, one_step)?.id().to_string(), "2a");
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`] of the kinds that [`resolve`](Self::resolve)
+    /// returns.
+    pub fn resolved(self, domain: &FundamentalDomain, budget: SearchBudget) -> Result<Self> {
+        let choice = self.choice;
+        self.resolve(domain, budget).map(|colouring| Self {
+            choice,
+            found: Some(colouring),
+        })
+    }
+
     /// Returns the fill that draws the tiles of `domain` in this colouring,
     /// with one paint for each colour in the order of the colours.
     ///

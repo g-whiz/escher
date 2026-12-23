@@ -1,10 +1,10 @@
-//! Opens the window of Escher, in which an artist chooses a symmetry and
-//! moves about its tiling.
+//! Opens the window of Escher, in which an artist chooses a symmetry, fills
+//! its tiles with pictures, and moves about its tiling.
 //!
 //! The crate sits on top of the others. `escher-domain` builds the
 //! fundamental domain of the typed signature, `escher-scene` picks its
 //! colours, and `escher-render` draws it on threads of this crate, so that
-//! the window never waits for a picture. Use the program `escher` of
+//! the window never waits for a drawing or a file. Use the program `escher` of
 //! `escher-cli` instead for images without a window.
 //!
 //! [`run`] is the whole program. [`App`] is the window with its state, for a
@@ -29,10 +29,16 @@
 
 mod app;
 mod error;
+mod files;
 mod mailbox;
+mod news;
+mod outline;
 mod painter;
+mod panel;
 mod preview;
 mod session;
+mod slots;
+mod source;
 mod symmetry;
 #[expect(
     clippy::let_underscore_must_use,

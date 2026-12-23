@@ -18,6 +18,7 @@ escher-scene.workspace = true
 escher-signature.workspace = true
 glam.workspace = true
 rayon.workspace = true
+rfd.workspace = true
 slint.workspace = true
 
 [build-dependencies]

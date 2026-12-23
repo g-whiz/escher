@@ -257,7 +257,7 @@ impl Error {
         Self::decode(Detail::DecoderLimit(source))
     }
 
-    pub(crate) fn unreadable(source: png::DecodingError) -> Self {
+    pub(crate) fn unreadable(source: std::io::Error) -> Self {
         Self::decode(Detail::Unreadable(source))
     }
 
@@ -432,9 +432,8 @@ impl core::error::Error for Error {
             Detail::Encoding(source) => Some(source),
             Detail::NoPresentation(source) => Some(source),
             Detail::Degenerate(Some(source)) => Some(source),
-            Detail::DecoderLimit(source) | Detail::Unreadable(source) | Detail::NotPng(source) => {
-                Some(source)
-            }
+            Detail::Unreadable(source) => Some(source),
+            Detail::DecoderLimit(source) | Detail::NotPng(source) => Some(source),
             Detail::EmptySize { .. }
             | Detail::EmptyGrid
             | Detail::NegativeBorder(_)
@@ -528,8 +527,9 @@ pub enum ErrorKind {
     /// returns its error.
     Encoding,
     /// An image cannot be decoded: the stream cannot be read, is not a valid
-    /// PNG image, or has 16 bits per channel. When the PNG decoder reported
-    /// the cause, [`source`](core::error::Error::source) returns its error.
+    /// PNG image, or has 16 bits per channel. When the reader or the PNG
+    /// decoder reported the cause, [`source`](core::error::Error::source)
+    /// returns that error, which is a [`std::io::Error`] for the reader.
     Decoding,
     /// A point or a wall of a Wythoff construction cannot be computed, because
     /// two walls do not meet or two points span no wall in floating-point
@@ -627,7 +627,7 @@ enum Detail {
     #[error("the PNG decoder reached its memory limit")]
     DecoderLimit(png::DecodingError),
     #[error("the image cannot be read")]
-    Unreadable(png::DecodingError),
+    Unreadable(std::io::Error),
     #[error("the data is not a valid PNG image")]
     NotPng(png::DecodingError),
     #[error("the domain is not a reflection triangle")]
@@ -884,7 +884,7 @@ mod tests {
                 "cannot decode image: the PNG decoder reached its memory limit",
             ),
             (
-                Error::unreadable(decoding_error()),
+                Error::unreadable(std::io::Error::other("the disk is gone")),
                 ErrorKind::Decoding,
                 "cannot decode image: the image cannot be read",
             ),
@@ -1122,12 +1122,14 @@ mod tests {
     }
 
     #[test]
-    fn source_is_the_png_error_only_for_an_error_that_png_reported() {
+    fn source_is_the_error_of_the_reader_or_of_png_only_where_one_caused_it() {
         for (error, kind, text) in errors() {
             let source = core::error::Error::source(&error).map(ToString::to_string);
             if kind == ErrorKind::Encoding {
                 assert_eq!(source, Some(png_error().to_string()), "{text}");
-            } else if text.contains("PNG") || text.contains("cannot be read") {
+            } else if text.contains("cannot be read") {
+                assert_eq!(source.as_deref(), Some("the disk is gone"), "{text}");
+            } else if text.contains("PNG") {
                 assert_eq!(source, Some(decoding_error().to_string()), "{text}");
             } else if kind != ErrorKind::Numerical {
                 assert_eq!(source, None, "{text}");

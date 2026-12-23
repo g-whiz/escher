@@ -1,7 +1,7 @@
 use std::time::{Duration, Instant};
 
 use escher_gui::{App, MainWindow};
-use i_slint_backend_testing::{ElementHandle, init_no_event_loop};
+use i_slint_backend_testing::{AccessibleRole, ElementHandle, init_no_event_loop};
 use slint::platform::{Key, PointerEventButton, WindowEvent};
 use slint::{ComponentHandle as _, Image, LogicalPosition, LogicalSize, SharedString};
 
@@ -20,14 +20,18 @@ impl Fixture {
         };
         let window = fixture.window();
         window.show().expect("the window is shown");
-        window.window().dispatch_event(WindowEvent::Resized {
-            size: LogicalSize::new(700.0, 500.0),
-        });
-        window.invoke_area_changed();
+        fixture.resize(1000.0, 600.0);
         fixture.wait("the first tiling", |window| {
             window.get_summary() == "*642, hyperbolic plane, 2 colours" && fits(window)
         });
         fixture
+    }
+
+    pub(crate) fn resize(&self, width: f32, height: f32) {
+        self.send(WindowEvent::Resized {
+            size: LogicalSize::new(width, height),
+        });
+        self.window().invoke_area_changed();
     }
 
     pub(crate) fn window(&self) -> &MainWindow {
@@ -56,13 +60,16 @@ impl Fixture {
     }
 
     pub(crate) fn enter(&self, text: &str) {
-        self.focus_signature();
-        self.element("Signature").set_accessible_value(text);
+        self.type_into("Signature", text);
+    }
+
+    pub(crate) fn type_into(&self, field: &str, text: &str) {
+        self.click(self.middle_of(field));
+        self.element(field).set_accessible_value(text);
         self.press(Key::Return);
     }
 
-    pub(crate) fn focus_signature(&self) {
-        let position = self.middle_of("Signature");
+    pub(crate) fn click(&self, position: LogicalPosition) {
         let button = PointerEventButton::Left;
         self.send(WindowEvent::PointerPressed { position, button });
         self.send(WindowEvent::PointerReleased { position, button });
@@ -71,7 +78,7 @@ impl Fixture {
     pub(crate) fn element(&self, label: &str) -> ElementHandle {
         let mut found = ElementHandle::find_by_accessible_label(self.window(), label);
         found
-            .next()
+            .find(|element| element.accessible_role() != Some(AccessibleRole::None))
             .unwrap_or_else(|| panic!("the window has no element {label}"))
     }
 
@@ -90,7 +97,7 @@ impl Fixture {
     }
 }
 
-fn fits(window: &MainWindow) -> bool {
+pub(crate) fn fits(window: &MainWindow) -> bool {
     let size = window.get_canvas().size();
     i32::try_from(size.width) == Ok(window.get_pixel_width())
         && i32::try_from(size.height) == Ok(window.get_pixel_height())

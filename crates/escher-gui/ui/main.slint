@@ -1,13 +1,169 @@
-import { Button, ComboBox, LineEdit, Palette } from "std-widgets.slint";
+import { Button, ComboBox, LineEdit, Palette, ScrollView, Slider } from "std-widgets.slint";
 
 export enum Command { home, cancel, zoom-in, zoom-out, turn-left, turn-right, go-left, go-right, go-up, go-down }
 
-export enum Grip { slide, turn }
+export enum Grip { slide, pan, turn }
+
+export enum Wheel { zoom, scale-picture, turn-picture }
+
+export enum PlacementField { right, down, angle, scale }
+
+export struct SlotRow {
+    slot: int,
+    letter: string,
+    colour: color,
+    has-picture: bool,
+    greyed: bool,
+    picture: image,
+    text: string,
+}
 
 component Note inherits Text {
     in property <bool> quiet: true;
     color: self.quiet ? Palette.foreground.transparentize(35%) : Palette.foreground;
     wrap: word-wrap;
+}
+
+component Heading inherits Text {
+    font-size: 16px;
+    font-weight: 600;
+}
+
+component Problem inherits Text {
+    max-height: 200px;
+    wrap: word-wrap;
+    overflow: elide;
+    color: Palette.color-scheme == ColorScheme.dark ? #ff9a8f : #b3261e;
+    accessible-role: text;
+    accessible-label: self.text;
+}
+
+component SlotButton inherits Rectangle {
+    in property <SlotRow> content;
+    in property <bool> selected;
+    callback clicked;
+    height: 44px;
+    border-radius: 4px;
+    border-width: self.selected ? 2px : 1px;
+    border-color: self.selected ? Palette.accent-background : Palette.border;
+    background: area.has-hover ? Palette.alternate-background : transparent;
+    accessible-role: button;
+    accessible-label: "Tile " + root.content.letter;
+    accessible-description: root.content.text;
+    accessible-checked: root.selected;
+    accessible-action-default => {
+        root.clicked();
+    }
+    area := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    HorizontalLayout {
+        padding: 6px;
+        padding-left: 10px;
+        spacing: 10px;
+        opacity: root.content.greyed ? 45% : 100%;
+        Text {
+            width: 14px;
+            text: root.content.letter;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+
+        Rectangle {
+            width: 32px;
+            border-radius: 3px;
+            border-width: 1px;
+            border-color: Palette.border;
+            background: root.content.colour;
+            clip: true;
+            Image {
+                visible: root.content.has-picture;
+                x: 1px;
+                y: 1px;
+                width: 30px;
+                height: 30px;
+                image-fit: contain;
+                source: root.content.picture;
+            }
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            text: root.content.text;
+            overflow: elide;
+            vertical-alignment: center;
+            color: root.content.has-picture && !root.content.greyed ? Palette.foreground : Palette.foreground.transparentize(35%);
+        }
+    }
+}
+
+component Swatch inherits Rectangle {
+    in property <bool> chosen;
+    in property <string> name;
+    callback clicked;
+    height: 26px;
+    border-radius: 4px;
+    border-width: self.chosen ? 3px : 1px;
+    border-color: self.chosen ? Palette.accent-background : Palette.border;
+    accessible-role: button;
+    accessible-label: self.name;
+    accessible-action-default => {
+        root.clicked();
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+component Channel inherits HorizontalLayout {
+    in property <string> name;
+    in property <float> maximum;
+    in-out property <float> value;
+    callback moved;
+    spacing: 8px;
+    Text {
+        width: 72px;
+        text: root.name;
+        vertical-alignment: center;
+    }
+
+    Slider {
+        accessible-label: root.name;
+        minimum: 0;
+        maximum: root.maximum;
+        value <=> root.value;
+        changed => {
+            root.moved();
+        }
+    }
+}
+
+component Entry inherits VerticalLayout {
+    width: 120px;
+    in property <string> name;
+    in-out property <string> text;
+    callback accepted(text: string);
+    spacing: 2px;
+    Note {
+        text: root.name;
+        accessible-role: none;
+    }
+
+    LineEdit {
+        min-width: 40px;
+        preferred-width: 40px;
+        accessible-label: root.name;
+        text <=> root.text;
+        accepted(text) => {
+            root.accepted(text);
+        }
+    }
 }
 
 component Hint inherits HorizontalLayout {
@@ -43,6 +199,13 @@ component Link inherits Text {
     }
 }
 
+component SourceLine inherits Path {
+    width: 100%;
+    height: 100%;
+    fit: preserve;
+    stroke-line-join: round;
+}
+
 export component MainWindow inherits Window {
     in property <image> canvas;
     in property <string> signature-error;
@@ -61,26 +224,82 @@ export component MainWindow inherits Window {
     out property <int> pixel-width: round(area.width / 1phx);
     out property <int> pixel-height: round(area.height / 1phx);
 
+    in property <image> outline;
+    in property <bool> outline-shown;
+    in property <int> outline-x;
+    in property <int> outline-y;
+    in property <[SlotRow]> slots;
+    in property <int> selected-slot;
+    in property <string> selected-letter;
+    in property <bool> slot-active;
+    in property <bool> slot-has-place;
+    in property <bool> slot-removable;
+    in property <string> picture-error;
+    in property <string> picture-hint;
+    in-out property <string> picture-note;
+    in-out property <bool> dialog-open;
+    in property <[color]> swatches;
+    in-out property <string> colour-text;
+    in property <bool> source-shown;
+    in property <image> source-picture;
+    in property <string> source-outline;
+    out property <length> source-panel-width: 248px;
+    out property <length> source-panel-height: 176px;
+    in property <length> source-width;
+    in property <length> source-height;
+    in-out property <string> placement-right;
+    in-out property <string> placement-down;
+    in-out property <string> placement-angle;
+    in-out property <string> placement-scale;
+    in property <bool> entry-refused;
+    private property <bool> more-colours;
+    private property <float> hue;
+    private property <float> saturation;
+    private property <float> brightness;
+    private property <color> mixed: hsv(root.hue, root.saturation, root.brightness);
+    private property <bool> space-held;
+    private property <bool> over-tile;
+
     callback signature-entered(text: string);
     callback model-chosen(index: int);
     callback command(command: Command);
     callback grabbed(grip: Grip, x: length, y: length);
-    callback dragged(x: length, y: length);
-    callback released();
-    callback scrolled(x: length, y: length, distance: length);
+    callback dragged(x: length, y: length, straight: bool);
+    callback released(grip: Grip);
+    callback scrolled(wheel: Wheel, x: length, y: length, distance: length);
     callback area-changed();
     callback news-arrived();
+    callback over-picture(x: length, y: length) -> bool;
+    callback slot-chosen(slot: int);
+    callback open-picture();
+    callback path-entered(text: string);
+    callback remove-picture();
+    callback colour-chosen(colour: color);
+    callback colour-entered(text: string);
+    callback source-grabbed(x: length, y: length);
+    callback source-dragged(x: length, y: length);
+    callback source-released();
+    callback placement-entered(field: PlacementField, text: string);
+    callback reset-placement();
 
     public function mark-signature(start: int, end: int) {
         field.focus();
         field.set-selection-offsets(start, end);
     }
 
+    public function show-colour(colour: color) {
+        if root.mixed != colour {
+            root.hue = colour.to-hsv().hue;
+            root.saturation = colour.to-hsv().saturation;
+            root.brightness = colour.to-hsv().value;
+        }
+    }
+
     title: "Escher";
     preferred-width: 1240px;
     preferred-height: 820px;
-    min-width: 760px;
-    min-height: 480px;
+    min-width: 960px;
+    min-height: 560px;
     forward-focus: keys;
 
     changed pixel-width => {
@@ -90,229 +309,548 @@ export component MainWindow inherits Window {
         root.area-changed();
     }
 
-    VerticalLayout {
-        HorizontalLayout {
-            padding: 8px;
-            spacing: 8px;
-            Button {
-                text: "Home";
-                enabled: root.away-from-home;
-                clicked => {
-                    root.command(Command.home);
-                }
+    FocusScope {
+        focus-on-click: false;
+        focus-on-tab-navigation: false;
+        key-pressed(event) => {
+            if event.modifiers.control && event.text.to-lowercase() == "o" {
+                root.open-picture();
+                return accept;
             }
-
-            if root.hyperbolic: Text {
-                text: "Model";
-                accessible-role: none;
-                vertical-alignment: center;
-            }
-
-            if root.hyperbolic: ComboBox {
-                width: 180px;
-                horizontal-stretch: 0;
-                accessible-label: "Model";
-                model: root.models;
-                current-index <=> root.model;
-                selected => {
-                    root.model-chosen(self.current-index);
-                }
-            }
-
-            Rectangle {
-                horizontal-stretch: 1;
-            }
+            return reject;
         }
-
-        Rectangle {
-            height: 1px;
-            background: Palette.border;
-        }
-
-        HorizontalLayout {
-            vertical-stretch: 1;
-            Rectangle {
-                width: root.panels-shown ? 260px : 0px;
-                visible: root.panels-shown;
-                clip: true;
-                VerticalLayout {
-                    width: 260px;
-                    padding: 16px;
-                    spacing: 8px;
-                    Text {
-                        text: "Symmetry";
-                        font-size: 16px;
-                        font-weight: 600;
+        VerticalLayout {
+            HorizontalLayout {
+                padding: 8px;
+                spacing: 8px;
+                Button {
+                    text: "Home";
+                    enabled: root.away-from-home;
+                    clicked => {
+                        root.command(Command.home);
                     }
+                }
 
-                    field := LineEdit {
-                        accessible-label: "Signature";
-                        placeholder-text: "Signature";
-                        text <=> root.signature;
-                        accepted(text) => {
-                            root.signature-entered(text);
-                        }
-                    }
+                if root.hyperbolic: Text {
+                    text: "Model";
+                    accessible-role: none;
+                    vertical-alignment: center;
+                }
 
-                    if root.signature-error != "": Text {
-                        text: root.signature-error;
-                        max-height: 200px;
-                        wrap: word-wrap;
-                        overflow: elide;
-                        color: Palette.color-scheme == ColorScheme.dark ? #ff9a8f : #b3261e;
-                        accessible-role: text;
-                        accessible-label: self.text;
+                if root.hyperbolic: ComboBox {
+                    width: 180px;
+                    horizontal-stretch: 0;
+                    accessible-label: "Model";
+                    model: root.models;
+                    current-index <=> root.model;
+                    selected => {
+                        root.model-chosen(self.current-index);
                     }
+                }
 
-                    Note {
-                        text: "Type a signature in orbifold notation and press Enter.";
-                    }
-
-                    Hint {
-                        input: "Plane";
-                        effect: "*632, 442, 22x, o";
-                    }
-
-                    Hint {
-                        input: "Sphere";
-                        effect: "*532, 432, 3*2";
-                    }
-
-                    Hint {
-                        input: "Hyperbolic";
-                        effect: "*642, 732, *3333";
-                    }
-
-                    Rectangle {
-                        vertical-stretch: 1;
-                    }
-
-                    Hint {
-                        input: "Drag";
-                        effect: "Move";
-                    }
-
-                    Hint {
-                        input: "Right drag";
-                        effect: "Turn";
-                    }
-
-                    Hint {
-                        input: "Wheel";
-                        effect: "Zoom";
-                    }
-
-                    Hint {
-                        input: "Tab";
-                        effect: "Hide or show panel";
-                    }
+                Rectangle {
+                    horizontal-stretch: 1;
                 }
             }
 
             Rectangle {
-                width: root.panels-shown ? 1px : 0px;
+                height: 1px;
                 background: Palette.border;
             }
 
-            keys := FocusScope {
-                horizontal-stretch: 1;
-                key-pressed(event) => {
-                    if event.text == Key.Home {
-                        root.command(Command.home);
-                    } else if event.text == Key.Escape {
-                        root.command(Command.cancel);
-                    } else if event.text == "+" {
-                        root.command(Command.zoom-in);
-                    } else if event.text == "-" {
-                        root.command(Command.zoom-out);
-                    } else if event.text == "[" {
-                        root.command(Command.turn-left);
-                    } else if event.text == "]" {
-                        root.command(Command.turn-right);
-                    } else if event.text == Key.LeftArrow {
-                        root.command(Command.go-left);
-                    } else if event.text == Key.RightArrow {
-                        root.command(Command.go-right);
-                    } else if event.text == Key.UpArrow {
-                        root.command(Command.go-up);
-                    } else if event.text == Key.DownArrow {
-                        root.command(Command.go-down);
-                    } else if event.text == Key.Tab {
-                        root.panels-shown = !root.panels-shown;
-                    } else {
-                        return reject;
-                    }
-                    return accept;
-                }
-
-                area := Rectangle {
-                    background: white;
+            HorizontalLayout {
+                vertical-stretch: 1;
+                Rectangle {
+                    width: root.panels-shown ? 260px : 0px;
+                    visible: root.panels-shown;
                     clip: true;
-                    Image {
-                        width: 100%;
-                        height: 100%;
-                        image-fit: contain;
-                        source: root.canvas;
-                    }
+                    VerticalLayout {
+                        width: 260px;
+                        padding: 16px;
+                        spacing: 8px;
+                        Heading {
+                            text: "Symmetry";
+                        }
 
-                    TouchArea {
-                        accessible-role: image;
-                        accessible-label: "Tiling";
-                        mouse-cursor: self.pressed ? grabbing : grab;
-                        pointer-event(event) => {
-                            if event.kind == PointerEventKind.down {
-                                keys.focus();
-                                root.grabbed(event.button == PointerEventButton.right ? Grip.turn : Grip.slide, self.mouse-x, self.mouse-y);
-                            } else if event.kind == PointerEventKind.move {
-                                root.dragged(self.mouse-x, self.mouse-y);
-                            } else if event.kind == PointerEventKind.up {
-                                root.released();
-                            } else {
-                                root.command(Command.cancel);
+                        field := LineEdit {
+                            accessible-label: "Signature";
+                            placeholder-text: "Signature";
+                            text <=> root.signature;
+                            accepted(text) => {
+                                root.signature-entered(text);
                             }
                         }
-                        scroll-event(event) => {
-                            root.scrolled(self.mouse-x, self.mouse-y, event.delta-y);
-                            return accept;
+
+                        if root.signature-error != "": Problem {
+                            text: root.signature-error;
+                        }
+
+                        Note {
+                            text: "Type a signature in orbifold notation and press Enter.";
+                        }
+
+                        Hint {
+                            input: "Plane";
+                            effect: "*632, 442, 22x, o";
+                        }
+
+                        Hint {
+                            input: "Sphere";
+                            effect: "*532, 432, 3*2";
+                        }
+
+                        Hint {
+                            input: "Hyperbolic";
+                            effect: "*642, 732, *3333";
+                        }
+
+                        Rectangle {
+                            vertical-stretch: 1;
+                        }
+
+                        Text {
+                            text: "View";
+                            font-weight: 600;
+                        }
+
+                        Hint {
+                            input: "Drag";
+                            effect: "Move";
+                        }
+
+                        Hint {
+                            input: "Right drag";
+                            effect: "Turn";
+                        }
+
+                        Hint {
+                            input: "Wheel";
+                            effect: "Zoom";
+                        }
+
+                        Hint {
+                            input: "Tab";
+                            effect: "Hide or show panels";
+                        }
+
+                        Text {
+                            text: "Picture of the outlined tile";
+                            font-weight: 600;
+                        }
+
+                        Hint {
+                            input: "Drag";
+                            effect: "Move, with Shift along one axis";
+                        }
+
+                        Hint {
+                            input: "Space drag";
+                            effect: "Move the view instead";
+                        }
+
+                        Hint {
+                            input: "Ctrl wheel";
+                            effect: "Resize";
+                        }
+
+                        Hint {
+                            input: "Shift wheel";
+                            effect: "Turn";
                         }
                     }
                 }
-            }
-        }
 
-        Rectangle {
-            height: 1px;
-            background: Palette.border;
-        }
+                Rectangle {
+                    width: root.panels-shown ? 1px : 0px;
+                    background: Palette.border;
+                }
 
-        HorizontalLayout {
-            padding-left: 16px;
-            padding-right: 16px;
-            padding-top: 6px;
-            padding-bottom: 6px;
-            spacing: 24px;
-            Text {
-                text: root.summary;
-                overflow: elide;
-            }
+                keys := FocusScope {
+                    horizontal-stretch: 1;
+                    changed has-focus => {
+                        root.space-held = false;
+                    }
+                    key-released(event) => {
+                        if event.text == " " {
+                            root.space-held = false;
+                            return accept;
+                        }
+                        return reject;
+                    }
+                    key-pressed(event) => {
+                        if event.modifiers.control {
+                            return reject;
+                        }
+                        if event.text == " " {
+                            root.space-held = true;
+                        } else if event.text == Key.Home {
+                            root.command(Command.home);
+                        } else if event.text == Key.Escape {
+                            root.command(Command.cancel);
+                        } else if event.text == "+" {
+                            root.command(Command.zoom-in);
+                        } else if event.text == "-" {
+                            root.command(Command.zoom-out);
+                        } else if event.text == "[" {
+                            root.command(Command.turn-left);
+                        } else if event.text == "]" {
+                            root.command(Command.turn-right);
+                        } else if event.text == Key.LeftArrow {
+                            root.command(Command.go-left);
+                        } else if event.text == Key.RightArrow {
+                            root.command(Command.go-right);
+                        } else if event.text == Key.UpArrow {
+                            root.command(Command.go-up);
+                        } else if event.text == Key.DownArrow {
+                            root.command(Command.go-down);
+                        } else if event.text == Key.Tab {
+                            root.panels-shown = !root.panels-shown;
+                        } else {
+                            return reject;
+                        }
+                        return accept;
+                    }
 
-            Text {
-                text: root.zoom;
+                    area := Rectangle {
+                        background: white;
+                        clip: true;
+                        Image {
+                            width: 100%;
+                            height: 100%;
+                            image-fit: contain;
+                            source: root.canvas;
+                        }
+
+                        Image {
+                            visible: root.outline-shown;
+                            x: root.outline-x * 1phx;
+                            y: root.outline-y * 1phx;
+                            width: self.source.width * 1phx;
+                            height: self.source.height * 1phx;
+                            source: root.outline;
+                        }
+
+                        TouchArea {
+                            property <Grip> sliding;
+                            function grip(button: PointerEventButton) -> Grip {
+                                return button == PointerEventButton.right ? Grip.turn : button == PointerEventButton.middle ? Grip.pan : self.sliding;
+                            }
+                            accessible-role: image;
+                            accessible-label: "Tiling";
+                            mouse-cursor: self.pressed ? grabbing : root.over-tile && !root.space-held ? move : grab;
+                            pointer-event(event) => {
+                                if event.kind == PointerEventKind.down {
+                                    keys.focus();
+                                    self.sliding = root.space-held ? Grip.pan : Grip.slide;
+                                    root.grabbed(self.grip(event.button), self.mouse-x, self.mouse-y);
+                                } else if event.kind == PointerEventKind.move {
+                                    root.dragged(self.mouse-x, self.mouse-y, event.modifiers.shift);
+                                    if !self.pressed {
+                                        root.over-tile = root.over-picture(self.mouse-x, self.mouse-y);
+                                    }
+                                } else if event.kind == PointerEventKind.up {
+                                    root.released(self.grip(event.button));
+                                } else {
+                                    root.command(Command.cancel);
+                                }
+                            }
+                            scroll-event(event) => {
+                                root.scrolled(event.modifiers.control ? Wheel.scale-picture : event.modifiers.shift ? Wheel.turn-picture : Wheel.zoom, self.mouse-x, self.mouse-y, event.delta-y);
+                                return accept;
+                            }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    width: root.panels-shown ? 1px : 0px;
+                    background: Palette.border;
+                }
+
+                Rectangle {
+                    width: root.panels-shown ? 280px : 0px;
+                    visible: root.panels-shown;
+                    clip: true;
+                    ScrollView {
+                        width: 280px;
+                        content-width: 280px;
+                        content-height: tools.preferred-height;
+                        tools := VerticalLayout {
+                            width: 280px;
+                            height: self.preferred-height;
+                            padding: 16px;
+                            spacing: 8px;
+                            alignment: start;
+                            Heading {
+                                text: "Tiles";
+                            }
+
+                            for row in root.slots: SlotButton {
+                                content: row;
+                                selected: row.slot == root.selected-slot;
+                                clicked => {
+                                    root.slot-chosen(row.slot);
+                                }
+                            }
+
+                            if root.picture-hint != "": Note {
+                                text: root.picture-hint;
+                            }
+
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Button {
+                                    horizontal-stretch: 1;
+                                    text: "Open picture for " + root.selected-letter;
+                                    enabled: root.slot-has-place && !root.dialog-open;
+                                    clicked => {
+                                        root.open-picture();
+                                    }
+                                }
+
+                                Button {
+                                    text: "Remove";
+                                    enabled: root.slot-removable;
+                                    clicked => {
+                                        root.remove-picture();
+                                    }
+                                }
+                            }
+
+                            LineEdit {
+                                accessible-label: "Path of a picture";
+                                placeholder-text: "Or type the path of a PNG file";
+                                enabled: root.slot-has-place;
+                                accepted(text) => {
+                                    root.path-entered(text);
+                                }
+                            }
+
+                            if root.picture-error != "": Problem {
+                                text: root.picture-error;
+                            }
+
+                            if root.picture-note != "": Note {
+                                text: root.picture-note;
+                            }
+
+                            if root.source-shown: VerticalLayout {
+                                padding-top: 8px;
+                                spacing: 8px;
+                                HorizontalLayout {
+                                    Heading {
+                                        horizontal-stretch: 1;
+                                        text: "Part on tile " + root.selected-letter;
+                                    }
+
+                                    Link {
+                                        text: "Reset";
+                                        clicked => {
+                                            root.reset-placement();
+                                        }
+                                    }
+                                }
+
+                                Rectangle {
+                                    width: root.source-panel-width;
+                                    height: root.source-panel-height;
+                                    clip: true;
+                                    background: root.mixed;
+                                    Image {
+                                        width: root.source-width;
+                                        height: root.source-height;
+                                        image-fit: fill;
+                                        source: root.source-picture;
+                                    }
+
+                                    SourceLine {
+                                        commands: "M0 0H" + self.width / 1px + "V" + self.height / 1px + "H0Z" + root.source-outline;
+                                        fill: #0000006e;
+                                        fill-rule: evenodd;
+                                    }
+
+                                    SourceLine {
+                                        commands: root.source-outline;
+                                        stroke: black;
+                                        stroke-width: 5px;
+                                    }
+
+                                    SourceLine {
+                                        commands: root.source-outline;
+                                        stroke: white;
+                                        stroke-width: 2.5px;
+                                    }
+
+                                    TouchArea {
+                                        accessible-role: image;
+                                        accessible-label: "Picture";
+                                        mouse-cursor: self.pressed ? grabbing : grab;
+                                        pointer-event(event) => {
+                                            if event.kind == PointerEventKind.down {
+                                                root.source-grabbed(self.mouse-x, self.mouse-y);
+                                            } else if event.kind == PointerEventKind.move {
+                                                root.source-dragged(self.mouse-x, self.mouse-y);
+                                            } else {
+                                                root.source-released();
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Note {
+                                    text: "Drag the outline to move it, a corner to resize it, and outside it to turn it.";
+                                }
+
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    Entry {
+                                        name: "Right %";
+                                        text <=> root.placement-right;
+                                        accepted(text) => {
+                                            root.placement-entered(PlacementField.right, text);
+                                        }
+                                    }
+
+                                    Entry {
+                                        name: "Down %";
+                                        text <=> root.placement-down;
+                                        accepted(text) => {
+                                            root.placement-entered(PlacementField.down, text);
+                                        }
+                                    }
+                                }
+
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    Entry {
+                                        name: "Turn deg";
+                                        text <=> root.placement-angle;
+                                        accepted(text) => {
+                                            root.placement-entered(PlacementField.angle, text);
+                                        }
+                                    }
+
+                                    Entry {
+                                        name: "Size %";
+                                        text <=> root.placement-scale;
+                                        accepted(text) => {
+                                            root.placement-entered(PlacementField.scale, text);
+                                        }
+                                    }
+                                }
+
+                                if root.entry-refused: Problem {
+                                    text: "Type a number, such as 12.5.";
+                                }
+                            }
+
+                            if root.slot-active: VerticalLayout {
+                                padding-top: 8px;
+                                spacing: 8px;
+                                HorizontalLayout {
+                                    Heading {
+                                        horizontal-stretch: 1;
+                                        text: "Colour of tile " + root.selected-letter;
+                                    }
+
+                                    Link {
+                                        text: root.more-colours ? "Fewer" : "More";
+                                        clicked => {
+                                            root.more-colours = !root.more-colours;
+                                        }
+                                    }
+                                }
+
+                                for line in 2: HorizontalLayout {
+                                    spacing: 6px;
+                                    for column in 6: Swatch {
+                                        property <color> colour: root.swatches[6 * line + column];
+                                        name: "Colour " + (6 * line + column + 1);
+                                        background: self.colour;
+                                        chosen: self.colour == root.mixed;
+                                        clicked => {
+                                            root.colour-chosen(self.colour);
+                                        }
+                                    }
+                                }
+
+                                if root.more-colours: VerticalLayout {
+                                    spacing: 8px;
+                                    Channel {
+                                        name: "Hue";
+                                        maximum: 359;
+                                        value <=> root.hue;
+                                        moved => {
+                                            root.colour-chosen(root.mixed);
+                                        }
+                                    }
+
+                                    Channel {
+                                        name: "Saturation";
+                                        maximum: 1;
+                                        value <=> root.saturation;
+                                        moved => {
+                                            root.colour-chosen(root.mixed);
+                                        }
+                                    }
+
+                                    Channel {
+                                        name: "Brightness";
+                                        maximum: 1;
+                                        value <=> root.brightness;
+                                        moved => {
+                                            root.colour-chosen(root.mixed);
+                                        }
+                                    }
+
+                                    LineEdit {
+                                        accessible-label: "Colour as #rrggbb";
+                                        text <=> root.colour-text;
+                                        accepted(text) => {
+                                            root.colour-entered(text);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
             Rectangle {
-                horizontal-stretch: 1;
+                height: 1px;
+                background: Palette.border;
             }
 
-            Text {
-                text: root.message;
-                overflow: elide;
-            }
+            HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 16px;
+                padding-top: 6px;
+                padding-bottom: 6px;
+                spacing: 24px;
+                Text {
+                    text: root.summary;
+                    overflow: elide;
+                }
 
-            if root.message-offers-home: Link {
-                text: "Home view";
-                clicked => {
-                    root.command(Command.home);
+                Text {
+                    text: root.zoom;
+                }
+
+                Rectangle {
+                    horizontal-stretch: 1;
+                }
+
+                Text {
+                    text: root.message;
+                    overflow: elide;
+                }
+
+                if root.message-offers-home: Link {
+                    text: "Home view";
+                    clicked => {
+                        root.command(Command.home);
+                    }
                 }
             }
         }

@@ -1,4 +1,4 @@
-use glam::{DMat2, DVec2};
+use glam::{DAffine2, DMat2, DVec2};
 
 use crate::colour::{Colour, Paint};
 use crate::error::{Error, Result};
@@ -75,6 +75,36 @@ impl PicturePlacement {
         })
     }
 
+    /// Returns the accepted placement nearest to the given values, or `None`
+    /// when one of them is NaN or the angle is not finite.
+    ///
+    /// Use it for a placement that a person moves with a pointer. It takes
+    /// each coordinate of the offset and the scale to the nearest value that
+    /// [`new`](PicturePlacement::new) accepts.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use escher_render::PicturePlacement;
+    /// use glam::DVec2;
+    ///
+    /// let nearest = PicturePlacement::nearest(DVec2::new(12.0, 0.5), 0.0, 0.01);
+    /// assert_eq!(nearest, Some(PicturePlacement::new(DVec2::new(10.0, 0.5), 0.0, 0.05)?));
+    /// # Ok::<(), escher_render::Error>(())
+    /// ```
+    #[must_use]
+    pub fn nearest(offset: DVec2, angle: f64, scale: f64) -> Option<Self> {
+        let [x, y] = offset
+            .to_array()
+            .map(|coordinate| coordinate.clamp(-LARGEST_OFFSET, LARGEST_OFFSET));
+        Self::new(
+            DVec2::new(x, y),
+            angle,
+            scale.clamp(SMALLEST_SCALE, LARGEST_SCALE),
+        )
+        .ok()
+    }
+
     /// Returns the shift to the right and down, in units of the shorter side
     /// of the picture.
     #[must_use]
@@ -93,6 +123,31 @@ impl PicturePlacement {
     pub fn scale(self) -> f64 {
         self.scale
     }
+
+    /// Returns the map from a position on the mask to the position in the
+    /// picture that the mask shows there.
+    ///
+    /// Use it to find the part of the picture that a tile takes, or the point
+    /// under a pointer. Both positions are relative to the centre, to the
+    /// right and down, in units of the shorter side of the picture. The map
+    /// takes away the offset, then the turn, and then the scale.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use escher_render::PicturePlacement;
+    /// use glam::DVec2;
+    ///
+    /// let placement = PicturePlacement::new(DVec2::new(0.25, 0.0), 0.0, 2.0)?;
+    /// let shown = placement.inverse().transform_point2(DVec2::new(0.75, 0.5));
+    /// assert_eq!(shown, DVec2::new(0.25, 0.25));
+    /// # Ok::<(), escher_render::Error>(())
+    /// ```
+    #[must_use]
+    pub fn inverse(self) -> DAffine2 {
+        let back = DMat2::from_angle(-self.angle) * (1.0 / self.scale);
+        DAffine2::from_mat2(back) * DAffine2::from_translation(-self.offset)
+    }
 }
 
 impl Default for PicturePlacement {
@@ -110,22 +165,20 @@ impl Default for PicturePlacement {
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Transform {
     frame: Frame,
-    offset: DVec2,
-    inverse: DMat2,
+    inverse: DAffine2,
 }
 
 impl Transform {
     fn new(placement: PicturePlacement, frame: Frame) -> Self {
         Self {
             frame,
-            offset: placement.offset,
-            inverse: DMat2::from_angle(-placement.angle) * (1.0 / placement.scale),
+            inverse: placement.inverse(),
         }
     }
 
     fn apply(&self, position: DVec2) -> DVec2 {
-        let relative = self.frame.relative(position) - self.offset;
-        self.frame.position(self.inverse * relative)
+        let shown = self.inverse.transform_point2(self.frame.relative(position));
+        self.frame.position(shown)
     }
 }
 

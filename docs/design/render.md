@@ -150,9 +150,11 @@ pub enum Paint {
 pub struct PicturePlacement;
 impl PicturePlacement {
     pub fn new(offset: DVec2, angle: f64, scale: f64) -> Result<Self>;
+    pub fn nearest(offset: DVec2, angle: f64, scale: f64) -> Option<Self>;
     pub fn offset(self) -> DVec2;
     pub fn angle(self) -> f64;
     pub fn scale(self) -> f64;
+    pub fn inverse(self) -> DAffine2;
 }
 
 pub struct CosetFill;
@@ -206,6 +208,7 @@ impl Image {
     pub fn decode_png(reader: impl std::io::Read) -> Result<Self>;
     pub fn width(&self) -> u32;
     pub fn height(&self) -> u32;
+    pub fn texels(&self) -> &[u8];
 }
 
 pub struct Masks;
@@ -803,11 +806,13 @@ A `PicturePlacement` moves the image under the flat polygon, which stays where i
 | `angle` | The clockwise turn $\alpha$ on the mask about the centre of the image, in radians | 0 | Any finite number |
 | `scale` | The magnification $s$ about the centre of the image | 1 | 0.05 to 20 |
 
+`PicturePlacement::new` refuses any other value. `PicturePlacement::nearest` moves each coordinate of the offset and the scale to the nearest accepted value, for a placement that a person drags. It returns `None` when a value is NaN or the angle is not finite.
+
 With the centre $k = (W/2, H/2)$ and the shorter side $S = \min(W, H)$, the position is by definition
 
 $$q' = k + \frac{1}{s} R(-\alpha) \, (q - k - S d), \qquad R(\alpha) = \begin{pmatrix} \cos \alpha & -\sin \alpha \\ \sin \alpha & \cos \alpha \end{pmatrix}$$
 
-The mask placement keeps the polygon inside the image, so at the default placement the image covers the whole tile. The offset is relative to the size of the image, so an image of the same shape and another size keeps its place.
+The mask placement keeps the polygon inside the image, so at the default placement the image covers the whole tile. The offset is relative to the size of the image, so an image of the same shape and another size keeps its place. `PicturePlacement::inverse` returns this map from $q$ to $q'$ for positions relative to $k$ in units of $S$.
 
 Texel $(u, v)$, counted from the top left, has its centre at $(u + 1/2, \ v + 1/2)$. Its value is its colour $l$ in linear light composited over the backing colour, $t = \omega l + (1 - \omega) b$, with $\omega$ the alpha byte divided by 255. With $a = q_1 - 1/2$, $u_0 = \lfloor a \rfloor$, $f = a - u_0$, and $v_0$ and $e$ formed in the same way from $q_2$, the value is
 
@@ -831,7 +836,9 @@ Folding the point and sampling an image there follows SymmHub, and the mirrored 
 
 `Image::decode_png` reads one PNG image from the reader that the caller gives, so the crate opens no file. It accepts every colour type at a bit depth of 8 or less, interlaced or not. Each texel holds 8-bit red, green, blue, and alpha: indexed colour and lower bit depths are expanded, greyscale fills three equal channels, a tRNS chunk becomes alpha, and an image with neither takes the alpha 255. The samples are read as sRGB whatever colour chunk the file holds, and only the default image of an animated PNG is read. An image with 16 bits per channel is refused (`DEC-90`).
 
-It takes these steps, in this order:
+`Image::texels` gives these bytes row by row from the top, with the colours not multiplied by the alpha, so that a caller can show the image outside a tiling.
+
+`decode_png` takes these steps, in this order:
 
 1. Read the width, the height, and the bit depth from the header.
 2. Check each side, then the number of pixels, both against the row `size` of Section 4.1 through the function that `build` uses, and then the bit depth, at most 8 (`DEC-92`). `png` refuses a side of 0 at step 1, so that call gives `Decoding`.
@@ -1413,7 +1420,7 @@ RND-83. With a centre corner or a `View`, the renderer MUST meet the bounds of S
 
 RND-17. The crate MUST implement `Error` as ERR-1 of the coding standard requires, as an opaque struct that carries the operation that failed, with `kind()` returning a `Copy`, `#[non_exhaustive]` `ErrorKind`, because callers match on the kind, never on the text.
 
-`Error` holds the operation as a `&'static str` and a private detail enum with one variant for each cause. `kind()` computes the kind from the detail with a `match` that has no wildcard arm (TYPE-7 of the coding standard). `source()` returns the error of `png`, `escher-domain`, or `escher-geometry` that caused the failure, where one did. No type of a dependency appears in the public surface of the error (ERR-2). `Error` derives only `Debug`, because the errors of `png` are neither `Clone` nor `PartialEq`.
+`Error` holds the operation as a `&'static str` and a private detail enum with one variant for each cause. `kind()` computes the kind from the detail with a `match` that has no wildcard arm (TYPE-7 of the coding standard). `source()` returns the error of `png`, `escher-domain`, or `escher-geometry` that caused the failure, where one did, and the `std::io::Error` of the reader when `Image::decode_png` cannot read its input. No type of a dependency appears in the public surface of the error (ERR-2). `Error` derives only `Debug`, because the errors of `png` are neither `Clone` nor `PartialEq`.
 
 ### 7.2. Kinds and Text
 
