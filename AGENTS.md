@@ -50,9 +50,12 @@ As of 2026-12-22, the proof of concept is complete: milestones `M1` to `M13` and
 
 They support the compact hyperbolic reflection triangles, the reflection polygons with four to eight corners, the rotation signatures of both, all 17 Euclidean groups, and every spherical signature, with corner orders up to 100. Section 4 of `docs/design/domain.md` gives the exact set and limits, and Section 5.22 of `docs/design/render.md` the domains without masks and image fills.
 
+The window application `escher-gui`, which `just gui` starts, shows the tiling of a typed signature in its default colouring, for the same signatures. It pans, turns, and zooms the view and switches the hyperbolic model. Section 12 of `docs/design/gui.md` lists the milestones that remain.
+
 | Crate | Purpose | Design document in `docs/design/` |
 | --- | --- | --- |
 | `escher-cli` | The binary `escher` and its commands | `cli.md` |
+| `escher-gui` | The window application, built with Slint | `gui.md` |
 | `escher-signature` | Parses, prints, and classifies a signature | `signature.md` |
 | `escher-geometry` | Hyperbolic, Euclidean, and spherical geometry over the `glam` types | `geometry.md` |
 | `escher-group` | Presentations, coset enumeration, and the low-index search for colourings | `group.md` |
@@ -61,7 +64,7 @@ They support the compact hyperbolic reflection triangles, the reflection polygon
 | `escher-scene` | Chooses default colours, colourings, and arrangements and builds the fills, for every front end | `scene.md` |
 | `escher-reference` | Test support: reference arithmetic and signature strategies | `architecture.md` |
 
-These do not exist yet: the graphical user interface (GUI), which is the planned crate `escher-gui` of `docs/design/gui.md`, rendering on the graphics processing unit (GPU), and a Lean development. The agent MUST NOT assume that a planned crate, recipe, file, or tool exists, because code built on something absent cannot work.
+These do not exist yet: the parts of the graphical user interface (GUI) that `docs/design/gui.md` marks with a milestone, rendering on the graphics processing unit (GPU), and a Lean development. The agent MUST NOT assume that a planned crate, recipe, file, or tool exists, because code built on something absent cannot work.
 
 A change that alters what exists updates this section in the same short form, with no inventory of tests or files. Progress goes only here, never into a design document.
 
@@ -72,7 +75,7 @@ A change that alters what exists updates this section in the same short form, wi
 | `README.md` | The README, also the readme of every crate |
 | `docs/rust-references.md` | The external sources behind the coding standard |
 | `docs/design/architecture.md` | The crates, the conventions between them, the owner's decisions (Section 10.1), and the proposed defaults, which stand until the owner changes them (Section 10.2) |
-| `docs/design/gui.md` | The design and milestones of the GUI application and its planned crate |
+| `docs/design/gui.md` | The design of the GUI application, with its planned milestones |
 | `docs/design/roadmap.md` | The phases after the proof of concept, and the owner's decisions for them |
 | `docs/design/poc-plan.md` | The milestone labels and the unverified statements `UNV-n` |
 | `docs/design/tooling.md` | The recipes, hooks, checkers, CI, dependency policy, and container image |
@@ -91,7 +94,7 @@ A change updates this section only when it makes a row false or adds a path whos
 The owner's decisions for the product:
 
 - The workspace has several crates, each with one concern.
-- The GUI application uses Slint and is the next phase. Its first iteration renders on the CPU.
+- The GUI application uses Slint and is the phase after the proof of concept. Its first iteration renders on the CPU.
 - Live rendering on the GPU follows once the GUI works. It uses Slang through the crates `slango` and `slang-slint` of the sibling project slang-rust, once those crates are published.
 - The platforms are Linux during development, then macOS and Windows with the first release, then Android and iOS.
 - All rendering is raster and per pixel. Escher has no vector output and no forward rendering path.

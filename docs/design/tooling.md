@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Status | Living document |
-| Date | 2026-12-22 |
+| Date | 2026-12-23 |
 | Applies to | The repository's configuration, recipes, hooks, and continuous integration |
 
 ## 1. Scope
@@ -42,7 +42,7 @@ This document uses the terms of Section 2.2 of `docs/writing-documentation.md` (
 The `justfile` follows Hard Rule 8 of `AGENTS.md` and has three groups:
 
 - `checks`: The checks, their self-tests, and `hooks-install`.
-- `rust`: The recipes that change files or run tests and are not checks.
+- `rust`: The recipes that change files, run tests, or start the window application, and are not checks.
 - `git`: `merge` and `worktree-prune`.
 
 TOOL-6. An agent MUST add each recipe of Section 3.2 with the name, the group, and the membership of `check` that the table gives, and MUST update the table in the same change when one of them has to differ. Agents, hooks, and CI call recipes by name, and a recipe that differs from this table breaks every caller that follows it.
@@ -99,6 +99,7 @@ A document that describes this configuration describes the accepted text instead
 | `test` | `rust` | The nextest command of Section 4.8 with the `default` profile | Through `check-rust` |
 | `update-golden` | `rust` | The golden image test of `escher-render`, which writes each image over its committed file (TOOL-7, Section 14.9) | No |
 | `readme-images` | `rust` | `scripts/readme-images`, which builds `escher` in release mode and runs each `escher render` and `escher render-masks` command that `README.md` shows in `docs/images/`, and then removes the masks that `README.md` does not show | No |
+| `gui` | `rust` | `cargo run --release --locked -p escher-gui`, which opens the window and needs a display | No |
 | `check-deny` | `checks` | The cargo-deny command of Section 4.8 | Through `check-rust` |
 | `check-rust-comments` | `checks` | The comment checker of Section 6.2 | Through `check-rust` |
 | `check-doc-headings` | `checks` | The heading checker of Section 6.3 | Through `check-rust` |
@@ -312,6 +313,8 @@ CI installs the tools on each runner, because no container image is published fo
 - actionlint, through an inline step that verifies the release archive against the checksums file of the same release before it extracts the archive.
 - Every other tool, through the action `taiki-e/install-action`, which verifies the SHA-256 checksum of each prebuilt binary against the manifest that it carries. The workflow sets `fallback: none`, so the action fails instead of installing a tool by a route that its manifest does not cover.
 
+Every job compiles `escher-gui`, so each one first installs the system packages `libfontconfig1-dev` and `pkg-config` with apt, which verifies packages against the signed index of the distribution.
+
 Each route installs the latest version that it provides, as the container image does. A tool in CI can therefore have a different version from the same tool in the development container, and a check can pass in one and fail in the other until both have the same version.
 
 The workflow caches nothing, so no file is restored from a cache. The checkout step sets `persist-credentials: false`, so the token is not left in the git configuration of the runner for later steps.
@@ -350,11 +353,11 @@ TOOL-24. The licence allow-list of `deny.toml` MUST start with `GPL-3.0-or-later
 
 TOOL-25. Every path dependency between workspace members MUST carry a version, and `deny.toml` MUST set `wildcards = "deny"` and `allow-wildcard-paths = false` in its `[bans]` table, because Cargo refuses to package or publish a crate whose path dependency has no version, so without the check a missing version surfaces only at the release. The value `true` is no alternative (Section 4.8 of the coding standard).
 
-TOOL-26. `deny.toml` MUST make the check fail on every security advisory that applies to a dependency in `Cargo.lock`, on every duplicate version of a crate, and on every crate from a source other than crates.io, because a policy that only warns enforces nothing. An agent MAY record an exception only for one advisory or one duplicate, with a reason in `deny.toml`.
+TOOL-26. `deny.toml` MUST make the check fail on every security advisory that applies to a dependency that some target or Cargo feature uses, on every duplicate version of a crate, and on every crate from a source other than crates.io, because a policy that only warns enforces nothing. An agent MAY record an exception only for one advisory or one duplicate, with a reason in `deny.toml`.
 
-A duplicate that no change to the workspace can remove is the expected case for an exception. An exception for a duplicate version has the form `skip = [{ crate = "name@version", reason = "..." }]` in the `[bans]` table. `deny.toml` has no `skip` list and no `ignore` list for advisories.
+A duplicate or an unmaintained crate that no change to the workspace can remove is the expected case for an exception. An exception for a duplicate version has the form `skip = [{ crate = "name@version", reason = "..." }]` in the `[bans]` table. Every entry of the `skip` list covers a duplicate that Slint or `astro-float-num` brings. An exception for an advisory has the form `ignore = [{ id = "...", reason = "..." }]` in the `[advisories]` table. Every entry of the `ignore` list covers an unmaintained crate that Slint brings.
 
-TOOL-31. `deny.toml` MUST set `unused-allowed-license = "deny"` in its `[licenses]` table and `unused-ignored-advisory = "deny"` in its `[advisories]` table, because without them cargo-deny only warns about an unused entry, and the lists that TOOL-24 and TOOL-26 keep minimal then grow without any check failing.
+TOOL-31. `deny.toml` MUST set `unused-allowed-license = "deny"` in its `[licenses]` table and `unused-ignored-advisory = "deny"` in its `[advisories]` table, because without them cargo-deny only warns about an unused entry, and the lists that TOOL-24 and TOOL-26 keep minimal then grow without any check failing. The `[advisories]` table MUST also set `unmaintained = "all"` and `unsound = "all"`, because the default scope depends on the version of cargo-deny. That of 0.22 leaves out indirect dependencies, so an advisory on one would pass in silence.
 
 cargo-deny leaves dev-dependencies out of the licence check and the duplicate check by default. `deny.toml` sets `include-dev = true` and `multiple-versions-include-dev = true`, so that TOOL-24 and TOOL-26 hold for every dependency. The check covers the dependency graph of every target and every Cargo feature, so a list can cover crates that a build on Linux does not compile.
 
@@ -365,6 +368,12 @@ The allow-list holds `GPL-3.0-or-later` and these licences, each compatible with
 | `Apache-2.0` | It satisfies every `MIT OR Apache-2.0` expression | Compatible with version 3 of the GNU GPL |
 | `MIT` | `strsim`, which the `clap` feature `suggestions` brings, and the dev-dependency `astro-float-num` carry `MIT` alone | Compatible with the GNU GPL. The list names it the Expat licence |
 | `Unicode-3.0` | `unicode-ident` carries `(MIT OR Apache-2.0) AND Unicode-3.0` | Compatible with all versions of the GNU GPL |
+| `GPL-3.0-only` | Slint offers it beside two licences of its own, which the list does not allow | Version 3 of the GNU GPL itself. Section 3.1 of `docs/design/roadmap.md` states what it means for the application |
+| `BSD-2-Clause` | `arrayref`, through Slint | Compatible with the GNU GPL. The list names it the FreeBSD license |
+| `BSD-3-Clause` | `tiny-skia` and `tiny-skia-path`, through Slint | Compatible with the GNU GPL. The list names it the Modified BSD license |
+| `Zlib` | `foldhash` and `slotmap`, through Slint | Compatible with the GNU GPL. The list names it the License of ZLib |
+| `ISC` | `libloading`, through Slint | Compatible with the GNU GPL |
+| `BSL-1.0` | `clipboard-win` and `error-code`, which Slint uses on Windows only | Compatible with the GNU GPL. The list names it the Boost Software License |
 
 `Cargo.lock` holds `flate2` at version 1.1.9. `png` depends on `flate2` and on `miniz_oxide`, and the newest version of `flate2` brings a second version of `miniz_oxide`, which fails the duplicate check of TOOL-26.
 
@@ -397,6 +406,7 @@ TOOL-29. The container image MUST provide these, because the recipes of Section 
 - Every tool that Section 4.8 of the coding standard lists.
 - The stable toolchain as the default, which is the only toolchain that the recipes use apart from that of `check-msrv` (DEP-4 of the coding standard).
 - The component llvm-tools of the stable toolchain, which cargo llvm-cov needs.
+- `pkg-config` and the development files of fontconfig, which the build of `escher-gui` needs.
 - GitHub's Secure Shell (SSH) host keys in the user's known hosts file, so that git can verify GitHub when it pushes.
 
 The image is not required to provide a toolchain for the declared `rust-version` (Section 14.3).
@@ -439,6 +449,7 @@ This table lists every environment variable that the recipes, the hooks, or the 
 | `INSTA_FORCE_PASS` | `insta` | False. No recipe, hook, or workflow sets it (CLI-12 of `docs/design/cli.md`). |
 | `INSTA_WORKSPACE_ROOT` | `insta` | `insta` finds the workspace root with `cargo metadata`, through the `cargo` that `CARGO` names. |
 | `ESCHER_UPDATE_GOLDEN` | The golden image tests of `escher-render` | Unset. A golden image test compares its rendering with the committed file. Only the recipe `update-golden` sets it, to `1`, and the test then writes its rendering over the committed file (Section 14.9). |
+| `SLINT_BACKEND` | `escher-gui`, which the recipe `gui` starts | Unset. The application then takes the renderer that Section 10 of `docs/design/gui.md` names. |
 
 ### 14.3. Platforms and Minimum Supported Rust Version
 

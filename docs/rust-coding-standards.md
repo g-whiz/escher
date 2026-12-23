@@ -234,9 +234,10 @@ A lint exception has to be fulfilled in every target and feature combination tha
 
 The workspace denies `unsafe_code` instead of forbidding it, because `forbid` cannot be overridden even by `#[expect]`. No crate of the repository contains `unsafe` code, so none opts out. A crate that needs `unsafe` code records the reason in its design document first, and then opts out at its crate root with `#![expect(unsafe_code, reason = "...")]` in the same change as its first `unsafe` code, because the expectation is unfulfilled, and fails the check, in a crate that contains none.
 
-One kind of lint exception exists in the repository and follows a fixed form:
+These kinds of lint exception follow a fixed form:
 
 - A deliberate discard of a `#[must_use]` value is the statement `let _ = expr;` under `#[expect(clippy::let_underscore_must_use, reason = "...")]`, with `#[expect(let_underscore_drop, reason = "...")]` as well when the value has a destructor, as ERR-5 states. The function `write_stderr` in `crates/escher-cli/src/diagnostic.rs` carries both on the statement that discards a failed write to standard error, because that failure has no other stream to be reported on.
+- Code that a build script generates and a macro includes sits alone in a private module, under one `#[expect(..., reason = "...")]` on the module that names every lint that fires, because nothing in that code can be changed. The module `ui` in `crates/escher-gui/src/lib.rs` holds the code of the Slint compiler this way.
 
 ### 4.5. Enforced Lints by Purpose
 

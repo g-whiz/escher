@@ -4,7 +4,7 @@
 | --- | --- |
 | Status | Living document |
 | Date | 2026-12-22 |
-| Applies to | The workspace crates of the proof of concept, the conventions between them, and the decisions that bind them |
+| Applies to | The workspace crates, the conventions between them, and the decisions that bind them |
 
 ## 1. Scope
 
@@ -12,7 +12,7 @@ This document fixes, once, what the crate design documents share: the crate boun
 
 These documents own the rest:
 
-- `docs/design/signature.md`, `geometry.md`, `group.md`, `domain.md`, `render.md`, `scene.md`, and `cli.md` specify one crate each (`DEC-1`).
+- `docs/design/signature.md`, `geometry.md`, `group.md`, `domain.md`, `render.md`, `scene.md`, `cli.md`, and `gui.md` specify one crate each (`DEC-1`).
 - `docs/design/poc-plan.md` defines the milestone labels `M<n>` and the unverified statements `UNV-n`, and `docs/design/roadmap.md` the later phases.
 - `docs/design/tooling.md` specifies the recipes, the continuous integration (CI) workflow, and the dependency policy.
 - The subject-matter references under `docs/research/` state the mathematics.
@@ -54,7 +54,7 @@ This document adds these terms to those of Section 2.2 of `docs/writing-document
 
 ### 3.1. Crate Table
 
-The workspace has eight members under `crates/`. Every member inherits the workspace package fields and lints, sets `publish = false` (`DEC-22`), and declares no Cargo feature.
+The workspace has nine members under `crates/`. Every member inherits the workspace package fields and lints, sets `publish = false` (`DEC-22`), and declares no Cargo feature.
 
 | Crate | Responsibility | Internal dependencies | External dependencies |
 | --- | --- | --- | --- |
@@ -65,15 +65,16 @@ The workspace has eight members under `crates/`. Every member inherits the works
 | `escher-render` | Turn a domain, a fill, and a view into pixels and a PNG file, and draw the masks of a colouring or an arrangement | `escher-geometry`, `escher-domain`, `escher-signature`, `escher-group` | `glam`, `png`, and `thiserror` (`DEC-39`) |
 | `escher-scene` | Choose the default colours, colourings, and arrangements and build the fills, for every front end | `escher-domain`, `escher-group`, `escher-render` | None |
 | `escher-cli` | The binary `escher`, with the commands `info`, `render`, and `render-masks` | `escher-signature`, `escher-domain`, `escher-render`, `escher-group`, `escher-scene` | `clap` with the derive API, `anyhow`, and `rayon` (`DEC-21`) |
+| `escher-gui` | The window application, the binary `escher-gui` | `escher-signature`, `escher-domain`, `escher-render`, `escher-group`, `escher-scene` | `glam`, `rayon`, `slint`, and `slint-build` in the build script (Section 10 of `docs/design/gui.md`) |
 | `escher-reference` | The shared core of the reference arithmetic and the shared signature strategies of the property tests, for tests only (Section 7.1) | None | `astro-float-num` and `proptest` |
 
-The dev-dependencies are `insta`, `proptest`, `astro-float-num`, the reference-arithmetic crate of `DEC-3`, and `escher-reference`.
+The dev-dependencies are `insta`, `proptest`, `astro-float-num`, the reference-arithmetic crate of `DEC-3`, `i-slint-backend-testing`, and `escher-reference`.
 
-`escher-domain` and `escher-render` compute with the `glam` types that `escher-geometry` exposes, so each declares `glam` itself, from the one entry in `[workspace.dependencies]` that DEP-2 of `docs/rust-coding-standards.md` requires.
+`escher-domain`, `escher-render`, and `escher-gui` compute with the `glam` types that `escher-geometry` exposes, so each declares `glam` itself, from the one entry in `[workspace.dependencies]` that DEP-2 of `docs/rust-coding-standards.md` requires.
 
 ### 3.2. Public Surface
 
-Section 3 of each crate design document specifies the public surface of the crate, and refines its names and signatures. These points bind more than one crate:
+Section 3 of each crate design document, and Section 4 of `gui.md`, specifies the public surface of the crate, and refines its names and signatures. These points bind more than one crate:
 
 - `escher-signature`: `Signature` is valid by construction and in canonical form, and its `Error` carries the byte span of the offending input.
 - `escher-geometry`: It has no vector or matrix type of its own (`DEC-4`), and one module per geometry, `hyperbolic`, `spherical`, and `euclidean`, of free functions over the `glam` types. The lift onto the ball of the sphere and its screen tangents are private to `escher-render`.
@@ -104,7 +105,7 @@ The enum `Geometry`, with the variants spherical, Euclidean, and hyperbolic, liv
 
 No `glam` type appears in an `Error` or an `ErrorKind` (ERR-2), and no type of `num-complex` or `png` appears in a public signature of a library crate.
 
-`rayon` sits in the binary, and the renderer exposes a row-band operation, because CONC-4 of `docs/rust-coding-standards.md` forbids a library to start threads that the caller cannot see.
+`rayon` sits in the two applications, `escher-cli` and `escher-gui`, and the renderer exposes a row-band operation, because CONC-4 of `docs/rust-coding-standards.md` forbids a library to start threads that the caller cannot see.
 
 ## 4. Data Flow
 
@@ -217,7 +218,7 @@ Each library crate except `escher-reference` has one `Error` with an `ErrorKind`
 
 A general non-compact signature returns that kind throughout the proof of concept (`DEC-19`). `escher info` still parses and classifies it. `escher render` MUST print a diagnostic that names the signature and says that rendering it is not supported, and MUST exit with a non-zero status, so that a caller never mistakes a missing image for a rendered one.
 
-The binary uses `anyhow`, prints the chain of sources, and draws the caret under the byte span by hand.
+The binary `escher` uses `anyhow`, prints the chain of sources, and draws the caret under the byte span by hand.
 
 ### 5.9. Determinism and Resource Limits
 
@@ -256,7 +257,7 @@ The tests form these layers, in the order in which they catch defects:
 6. Tables from the research, such as the Euclidean, spherical, and frieze signatures and Frettloh's tables.
 7. Oracles that compare two independent computations: the border mask against tile identity, the same point across models, the borders of `pqr` inside the borders of `*pqr`, and the side presentation against the Conway presentation.
 8. Golden images.
-9. One integration-test binary per crate (TEST-10) and one smoke test of the binary as a process.
+9. One integration-test binary per crate (TEST-10) and one smoke test of the binary `escher` as a process.
 
 The reference arithmetic is an independent implementation, in a high-precision type and in test code only, of the few formulas that matter: the forms, the reflections, the constructions of the triangle and of the reflection polygon, the model maps, and the replay of a fold. It is not a generic instantiation of production code, so a transcription error is not shared between the code and its test. The design document of each crate that uses it gives the working precision and the tolerances that are part of a contract of the crate, and the tests hold every other tolerance (TEST-13).
 
@@ -279,7 +280,7 @@ This section is non-normative. The design expects the default image of a compact
 
 The output of `--stats` is the measurement, read by hand. No test asserts a time.
 
-The binary parallelizes over rows with `rayon` (Section 3.5). Two optimizations wait until a measurement asks for them: seeding the fold from the neighbouring pixel, which [VGRG] publishes (Section 4.1 of `docs/research/rendering.md`), and single instruction, multiple data (SIMD) code.
+Both applications parallelize over rows with `rayon` (Section 3.5). Two optimizations wait until a measurement asks for them: seeding the fold from the neighbouring pixel, which [VGRG] publishes (Section 4.1 of `docs/research/rendering.md`), and single instruction, multiple data (SIMD) code.
 
 ## 9. Numerical Robustness
 
@@ -516,7 +517,7 @@ A residual risk is a limit of Section 5.9 that is too high for the machine that 
 
 ## 12. Operational Considerations
 
-The supported platform of the proof of concept is Linux. The crates render on the central processing unit (CPU) and need no graphics processing unit (GPU) or display.
+The supported platform of the proof of concept is Linux. The crates render on the central processing unit (CPU) and need no graphics processing unit (GPU). Only the window of `escher-gui` needs a display.
 
 ## 13. References
 

@@ -864,7 +864,10 @@ mod tests {
                 HyperbolicModel::HalfPlane | HyperbolicModel::Band => DVec2::new(600.0, 801.0),
                 HyperbolicModel::Disk | HyperbolicModel::Klein => DVec2::new(1.0, 1.0),
             };
+            assert!(renderer.shows(View::HOME, middle), "{setting:?}");
             for other in [outside, nowhere] {
+                let shown = renderer.shows(View::HOME, other);
+                assert_eq!(shown, euclidean && other == outside, "{setting:?} {other}");
                 for (from, to) in [(middle, other), (other, middle)] {
                     let dragged = renderer.dragged(View::HOME, from, to);
                     let possible = euclidean && other == outside;
@@ -880,9 +883,35 @@ mod tests {
                 assert_eq!(renderer.turned(View::HOME, angle), None);
             }
             let foreign = view(DVec3::ZERO, 0.0, 1.0);
+            assert!(!renderer.shows(foreign, middle), "{setting:?}");
+            assert_eq!(renderer.within_pan_limit(foreign), None);
             assert_eq!(renderer.dragged(foreign, middle, middle), None);
             assert_eq!(renderer.zoomed(foreign, middle, 2.0), None);
             assert_eq!(renderer.turned(foreign, 1.0), None);
+        }
+    }
+
+    #[test]
+    fn image_shows_the_tiling_at_the_positions_that_it_locates() {
+        const SIDE: u32 = 60;
+        for setting in Setting::all() {
+            let domain = setting.domain();
+            let geometry = domain.geometry();
+            let at = view(polar(geometry, 0.7, 1.0), 0.4, 0.5);
+            let renderer = build(&domain, setting.builder(SIDE, SIDE).view(at));
+            let elsewhere = build(&domain, setting.builder(SIDE, SIDE));
+            let mut shown = 0;
+            for index in 0..121 * 121 {
+                let [column, row] = [index % 121, index / 121].map(f64::from);
+                let pixels = DVec2::new(column, row) / 2.0;
+                let located = renderer.locate(pixels, 1, 1).is_some();
+                for renderer in [&renderer, &elsewhere] {
+                    assert_eq!(renderer.shows(at, pixels), located, "{setting:?} {pixels}");
+                }
+                shown += usize::from(located);
+            }
+            let whole = geometry == Geometry::Euclidean;
+            assert!(shown > 1000 && (shown == 121 * 121) == whole, "{setting:?}");
         }
     }
 
@@ -936,6 +965,9 @@ mod tests {
             let reached = placed(current, geometry).distance();
             println!("{setting:?}: limit {limit}, stopped at {reached} after {steps} steps");
             assert!(reached <= limit && reached > limit - 0.5, "{setting:?}");
+            for at in [middle, middle - 50.0 * DVec2::X] {
+                assert!(renderer.shows(current, at), "{setting:?} {at}");
+            }
             let far = match geometry {
                 Geometry::Hyperbolic => 7.0 - 1.0e-9,
                 Geometry::Euclidean | Geometry::Spherical => 65.0 - 1.0e-9,
@@ -1012,7 +1044,15 @@ mod tests {
             };
             let renderer = build(&setting.domain(), setting.builder(160, 10));
             assert!(renderer.home_screen().pan_limit(0.25) < 1.0);
-            assert_shows(setting, (160, 10), view(far, 0.0, 0.25));
+            let beyond = view(far, 0.0, 0.25);
+            assert_shows(setting, (160, 10), beyond);
+            let kept = renderer
+                .within_pan_limit(beyond)
+                .unwrap_or_else(|| panic!("{setting:?}: no view"));
+            let distance = placed(kept, setting.domain().geometry()).distance();
+            assert!(distance <= renderer.home_screen().pan_limit(0.25));
+            assert_eq!(kept.zoom(), beyond.zoom());
+            assert_eq!(renderer.within_pan_limit(kept), Some(kept));
         }
     }
 

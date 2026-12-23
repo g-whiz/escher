@@ -142,6 +142,26 @@ impl ScreenMap {
         Some(kept.unwrap_or(start).within(limit))
     }
 
+    pub(crate) fn within_pan_limit(&self, view: View) -> Option<View> {
+        let placed = view.placed(self.geometry()).ok()?;
+        let limit = self.pan_limit(view.zoom());
+        Some(if placed.distance() > limit {
+            placed.within(limit)
+        } else {
+            view
+        })
+    }
+
+    pub(crate) fn shows(&self, view: View, at: DVec2) -> bool {
+        let map = self.clone().magnified(view.zoom());
+        view.placed(self.geometry()).is_ok() && map.point_at_pixel(at).is_some()
+    }
+
+    pub(crate) fn point_at_pixel(&self, pixels: DVec2) -> Option<Lift> {
+        let position = self.at_pixel(pixels);
+        position.is_finite().then(|| self.point(position)).flatten()
+    }
+
     pub(crate) fn pan_limit(&self, zoom: f64) -> f64 {
         let limit = match self.model {
             Model::Disk { model, .. } => match model {

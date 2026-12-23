@@ -2,10 +2,31 @@
 all-features = true
 
 [advisories]
+unmaintained = "all"
+unsound = "all"
 unused-ignored-advisory = "deny"
+ignore = [
+    { id = "RUSTSEC-2026-0192", reason = "ttf-parser is unmaintained: sctk-adwaita, which winit needs to draw window borders on Wayland, needs it through ab_glyph, and no compatible upgrade avoids it" },
+    { id = "RUSTSEC-2026-0370", reason = "zvariant is unmaintained: zbus 5, which i-slint-backend-winit needs to read the desktop settings, needs it, and no compatible upgrade avoids it" },
+    { id = "RUSTSEC-2026-0371", reason = "zbus_names is unmaintained: zbus 5, which i-slint-backend-winit needs to read the desktop settings, needs it, and no compatible upgrade avoids it" },
+    { id = "RUSTSEC-2026-0372", reason = "zvariant_derive is unmaintained: zvariant, which zbus 5 needs, needs it, and no compatible upgrade avoids it" },
+    { id = "RUSTSEC-2026-0441", reason = "pin-utils is unmaintained: spin_on, which slint-build and slint-macros need, needs it, and no compatible upgrade avoids it" },
+    { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained: i-slint-core needs it, and no compatible upgrade avoids it" },
+]
 
 [licenses]
-allow = ["GPL-3.0-or-later", "Apache-2.0", "MIT", "Unicode-3.0"]
+allow = [
+    "GPL-3.0-or-later",
+    "Apache-2.0",
+    "MIT",
+    "Unicode-3.0",
+    "GPL-3.0-only",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "Zlib",
+    "ISC",
+    "BSL-1.0",
+]
 confidence-threshold = 0.8
 include-dev = true
 unused-allowed-license = "deny"
@@ -15,6 +36,40 @@ multiple-versions = "deny"
 multiple-versions-include-dev = true
 wildcards = "deny"
 allow-wildcard-paths = false
+skip = [
+    { crate = "bitflags@1.3.2", reason = "core-graphics, core-graphics-types, and redox_syscall need this version" },
+    { crate = "block2@0.5.1", reason = "objc2-app-kit, objc2-cloud-kit, and other crates need this version" },
+    { crate = "calloop@0.13.0", reason = "calloop-wayland-source, smithay-client-toolkit, and winit need this version" },
+    { crate = "calloop-wayland-source@0.3.0", reason = "smithay-client-toolkit needs this version" },
+    { crate = "glow@0.17.0", reason = "wgpu-hal needs this version" },
+    { crate = "hashbrown@0.14.5", reason = "rowan needs this version" },
+    { crate = "hashbrown@0.16.1", reason = "clru and gpu-allocator need this version" },
+    { crate = "itertools@0.10.5", reason = "astro-float-num needs this version" },
+    { crate = "jni-sys@0.3.1", reason = "ndk and ndk-sys need this version" },
+    { crate = "linux-raw-sys@0.4.15", reason = "rustix needs this version" },
+    { crate = "objc2@0.5.3", reason = "block2, objc2-app-kit, and other crates need this version" },
+    { crate = "objc2-app-kit@0.2.2", reason = "objc2-link-presentation and winit need this version" },
+    { crate = "objc2-foundation@0.2.2", reason = "objc2-app-kit, objc2-cloud-kit, and other crates need this version" },
+    { crate = "objc2-ui-kit@0.2.2", reason = "winit needs this version" },
+    { crate = "read-fonts@0.41.0", reason = "fontique, harfrust, and other crates need this version" },
+    { crate = "redox_syscall@0.4.1", reason = "winit needs this version" },
+    { crate = "redox_syscall@0.5.18", reason = "parking_lot_core and softbuffer need this version" },
+    { crate = "rustc-hash@1.1.0", reason = "naga, naga-types, and other crates need this version" },
+    { crate = "rustix@0.38.44", reason = "calloop, calloop-wayland-source, and other crates need this version" },
+    { crate = "skrifa@0.44.0", reason = "i-slint-common, i-slint-compiler, and other crates need this version" },
+    { crate = "smithay-client-toolkit@0.19.2", reason = "sctk-adwaita and winit need this version" },
+    { crate = "smol_str@0.2.2", reason = "winit needs this version" },
+    { crate = "syn@2.0.119", reason = "derive_more-impl, enumflags2_derive, and other crates need this version" },
+    { crate = "thiserror@1.0.69", reason = "calloop, ndk, and smithay-client-toolkit need this version" },
+    { crate = "thiserror-impl@1.0.69", reason = "thiserror needs this version" },
+    { crate = "tiny-skia@0.11.4", reason = "sctk-adwaita needs this version" },
+    { crate = "tiny-skia-path@0.11.4", reason = "tiny-skia needs this version" },
+    { crate = "windows-link@0.2.1", reason = "chrono, gethostname, and other crates need this version" },
+    { crate = "windows-link@0.100.0", reason = "jni needs this version" },
+    { crate = "windows-sys@0.52.0", reason = "glutin, glutin_egl_sys, and winit need this version" },
+    { crate = "windows-sys@0.59.0", reason = "rustix needs this version" },
+    { crate = "windows-sys@0.61.2", reason = "arboard, errno, and other crates need this version" },
+]
 
 [sources]
 unknown-registry = "deny"

@@ -1,0 +1,320 @@
+import { Button, ComboBox, LineEdit, Palette } from "std-widgets.slint";
+
+export enum Command { home, cancel, zoom-in, zoom-out, turn-left, turn-right, go-left, go-right, go-up, go-down }
+
+export enum Grip { slide, turn }
+
+component Note inherits Text {
+    in property <bool> quiet: true;
+    color: self.quiet ? Palette.foreground.transparentize(35%) : Palette.foreground;
+    wrap: word-wrap;
+}
+
+component Hint inherits HorizontalLayout {
+    in property <string> input;
+    in property <string> effect;
+    spacing: 8px;
+    Note {
+        width: 84px;
+        quiet: false;
+        text: root.input;
+    }
+
+    Note {
+        horizontal-stretch: 1;
+        text: root.effect;
+    }
+}
+
+component Link inherits Text {
+    callback clicked;
+    color: Palette.accent-background;
+    vertical-alignment: center;
+    accessible-role: button;
+    accessible-label: self.text;
+    accessible-action-default => {
+        root.clicked();
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+export component MainWindow inherits Window {
+    in property <image> canvas;
+    in property <string> signature-error;
+    in property <string> summary;
+    in property <string> zoom;
+    in property <string> message;
+    in property <bool> message-offers-home;
+    in property <[string]> models;
+    in property <bool> hyperbolic;
+    in property <bool> away-from-home;
+    in-out property <string> signature;
+    in-out property <int> model;
+    out property <bool> panels-shown: true;
+    out property <length> area-width: area.width;
+    out property <length> area-height: area.height;
+    out property <int> pixel-width: round(area.width / 1phx);
+    out property <int> pixel-height: round(area.height / 1phx);
+
+    callback signature-entered(text: string);
+    callback model-chosen(index: int);
+    callback command(command: Command);
+    callback grabbed(grip: Grip, x: length, y: length);
+    callback dragged(x: length, y: length);
+    callback released();
+    callback scrolled(x: length, y: length, distance: length);
+    callback area-changed();
+    callback news-arrived();
+
+    public function mark-signature(start: int, end: int) {
+        field.focus();
+        field.set-selection-offsets(start, end);
+    }
+
+    title: "Escher";
+    preferred-width: 1240px;
+    preferred-height: 820px;
+    min-width: 760px;
+    min-height: 480px;
+    forward-focus: keys;
+
+    changed pixel-width => {
+        root.area-changed();
+    }
+    changed pixel-height => {
+        root.area-changed();
+    }
+
+    VerticalLayout {
+        HorizontalLayout {
+            padding: 8px;
+            spacing: 8px;
+            Button {
+                text: "Home";
+                enabled: root.away-from-home;
+                clicked => {
+                    root.command(Command.home);
+                }
+            }
+
+            if root.hyperbolic: Text {
+                text: "Model";
+                accessible-role: none;
+                vertical-alignment: center;
+            }
+
+            if root.hyperbolic: ComboBox {
+                width: 180px;
+                horizontal-stretch: 0;
+                accessible-label: "Model";
+                model: root.models;
+                current-index <=> root.model;
+                selected => {
+                    root.model-chosen(self.current-index);
+                }
+            }
+
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+        }
+
+        Rectangle {
+            height: 1px;
+            background: Palette.border;
+        }
+
+        HorizontalLayout {
+            vertical-stretch: 1;
+            Rectangle {
+                width: root.panels-shown ? 260px : 0px;
+                visible: root.panels-shown;
+                clip: true;
+                VerticalLayout {
+                    width: 260px;
+                    padding: 16px;
+                    spacing: 8px;
+                    Text {
+                        text: "Symmetry";
+                        font-size: 16px;
+                        font-weight: 600;
+                    }
+
+                    field := LineEdit {
+                        accessible-label: "Signature";
+                        placeholder-text: "Signature";
+                        text <=> root.signature;
+                        accepted(text) => {
+                            root.signature-entered(text);
+                        }
+                    }
+
+                    if root.signature-error != "": Text {
+                        text: root.signature-error;
+                        max-height: 200px;
+                        wrap: word-wrap;
+                        overflow: elide;
+                        color: Palette.color-scheme == ColorScheme.dark ? #ff9a8f : #b3261e;
+                        accessible-role: text;
+                        accessible-label: self.text;
+                    }
+
+                    Note {
+                        text: "Type a signature in orbifold notation and press Enter.";
+                    }
+
+                    Hint {
+                        input: "Plane";
+                        effect: "*632, 442, 22x, o";
+                    }
+
+                    Hint {
+                        input: "Sphere";
+                        effect: "*532, 432, 3*2";
+                    }
+
+                    Hint {
+                        input: "Hyperbolic";
+                        effect: "*642, 732, *3333";
+                    }
+
+                    Rectangle {
+                        vertical-stretch: 1;
+                    }
+
+                    Hint {
+                        input: "Drag";
+                        effect: "Move";
+                    }
+
+                    Hint {
+                        input: "Right drag";
+                        effect: "Turn";
+                    }
+
+                    Hint {
+                        input: "Wheel";
+                        effect: "Zoom";
+                    }
+
+                    Hint {
+                        input: "Tab";
+                        effect: "Hide or show panel";
+                    }
+                }
+            }
+
+            Rectangle {
+                width: root.panels-shown ? 1px : 0px;
+                background: Palette.border;
+            }
+
+            keys := FocusScope {
+                horizontal-stretch: 1;
+                key-pressed(event) => {
+                    if event.text == Key.Home {
+                        root.command(Command.home);
+                    } else if event.text == Key.Escape {
+                        root.command(Command.cancel);
+                    } else if event.text == "+" {
+                        root.command(Command.zoom-in);
+                    } else if event.text == "-" {
+                        root.command(Command.zoom-out);
+                    } else if event.text == "[" {
+                        root.command(Command.turn-left);
+                    } else if event.text == "]" {
+                        root.command(Command.turn-right);
+                    } else if event.text == Key.LeftArrow {
+                        root.command(Command.go-left);
+                    } else if event.text == Key.RightArrow {
+                        root.command(Command.go-right);
+                    } else if event.text == Key.UpArrow {
+                        root.command(Command.go-up);
+                    } else if event.text == Key.DownArrow {
+                        root.command(Command.go-down);
+                    } else if event.text == Key.Tab {
+                        root.panels-shown = !root.panels-shown;
+                    } else {
+                        return reject;
+                    }
+                    return accept;
+                }
+
+                area := Rectangle {
+                    background: white;
+                    clip: true;
+                    Image {
+                        width: 100%;
+                        height: 100%;
+                        image-fit: contain;
+                        source: root.canvas;
+                    }
+
+                    TouchArea {
+                        accessible-role: image;
+                        accessible-label: "Tiling";
+                        mouse-cursor: self.pressed ? grabbing : grab;
+                        pointer-event(event) => {
+                            if event.kind == PointerEventKind.down {
+                                keys.focus();
+                                root.grabbed(event.button == PointerEventButton.right ? Grip.turn : Grip.slide, self.mouse-x, self.mouse-y);
+                            } else if event.kind == PointerEventKind.move {
+                                root.dragged(self.mouse-x, self.mouse-y);
+                            } else if event.kind == PointerEventKind.up {
+                                root.released();
+                            } else {
+                                root.command(Command.cancel);
+                            }
+                        }
+                        scroll-event(event) => {
+                            root.scrolled(self.mouse-x, self.mouse-y, event.delta-y);
+                            return accept;
+                        }
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            height: 1px;
+            background: Palette.border;
+        }
+
+        HorizontalLayout {
+            padding-left: 16px;
+            padding-right: 16px;
+            padding-top: 6px;
+            padding-bottom: 6px;
+            spacing: 24px;
+            Text {
+                text: root.summary;
+                overflow: elide;
+            }
+
+            Text {
+                text: root.zoom;
+            }
+
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+
+            Text {
+                text: root.message;
+                overflow: elide;
+            }
+
+            if root.message-offers-home: Link {
+                text: "Home view";
+                clicked => {
+                    root.command(Command.home);
+                }
+            }
+        }
+    }
+}

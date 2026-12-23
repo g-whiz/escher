@@ -449,6 +449,79 @@ impl Renderer {
         view.turned(angle)
     }
 
+    /// Returns `view` itself when its centre lies inside the pan limit of
+    /// [`dragged`](Renderer::dragged), and otherwise the view whose centre is
+    /// moved straight toward the centre of the domain until it does.
+    ///
+    /// The limit depends on the size of the image and the hyperbolic model, so
+    /// a view that one renderer accepts can lie beyond the limit of another.
+    /// Use this after a change of either. The view of the options has no
+    /// effect.
+    ///
+    /// Returns `None` when [`Renderer::new`] refuses `view` for the domain of
+    /// the renderer.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use escher_domain::FundamentalDomain;
+    /// use escher_render::{Colour, Fill, RenderOptions, Renderer, View};
+    /// use escher_signature::Signature;
+    /// use glam::DVec3;
+    ///
+    /// let domain = FundamentalDomain::build(&"*442".parse::<Signature>()?)?;
+    /// let options = RenderOptions::builder(Fill::One(Colour::WHITE)).size(80, 80).build()?;
+    /// let renderer = Renderer::new(&domain, options)?;
+    /// assert_eq!(renderer.within_pan_limit(View::HOME), Some(View::HOME));
+    /// let far = View::new(DVec3::new(64.0, 0.0, 1.0), 0.0, 1.0)?;
+    /// let kept = renderer.within_pan_limit(far).ok_or("no view")?;
+    /// assert!(kept.centre().x < 60.0);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[must_use]
+    pub fn within_pan_limit(&self, view: View) -> Option<View> {
+        self.home_screen().within_pan_limit(view)
+    }
+
+    /// Returns whether an image of `view` shows the tiling at the position
+    /// `at`, and not the background around the model or the ball.
+    ///
+    /// The position is in pixels, as for [`dragged`](Renderer::dragged), and
+    /// the view of the options has no effect. Use it to tell apart the
+    /// reasons for which [`dragged`](Renderer::dragged) returns `None`. When
+    /// this is `true` for both of its positions, the drag reached the pan
+    /// limit, or, close to the edge of a model, the new centre cannot be
+    /// computed. The Euclidean plane fills the image, so every finite position
+    /// shows it.
+    ///
+    /// For the view of the options this is `true` wherever
+    /// [`locate`](Renderer::locate) returns a location. It is also `true`
+    /// where [`locate`](Renderer::locate) returns `None` because the fold does
+    /// not converge.
+    ///
+    /// Returns `false` when [`Renderer::new`] refuses `view` for the domain of
+    /// the renderer.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use escher_domain::FundamentalDomain;
+    /// use escher_render::{Colour, Fill, RenderOptions, Renderer, View};
+    /// use escher_signature::Signature;
+    /// use glam::DVec2;
+    ///
+    /// let domain = FundamentalDomain::build(&"*732".parse::<Signature>()?)?;
+    /// let options = RenderOptions::builder(Fill::One(Colour::WHITE)).size(80, 80).build()?;
+    /// let renderer = Renderer::new(&domain, options)?;
+    /// assert!(renderer.shows(View::HOME, DVec2::new(40.0, 40.0)));
+    /// assert!(!renderer.shows(View::HOME, DVec2::new(1.0, 1.0)));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[must_use]
+    pub fn shows(&self, view: View, at: DVec2) -> bool {
+        self.home_screen().shows(view, at)
+    }
+
     /// Returns what the image shows at a position, or `None` outside the model
     /// or the ball and where the [`fold`](crate::fold) does not converge. The
     /// fold carries the point at the position into the domain, across one side
@@ -611,7 +684,7 @@ impl Renderer {
     }
 
     fn folded(&self, position: DVec2, sides: &mut Vec<u8>) -> Option<Fold> {
-        let lift = self.screen.point(self.screen.at_pixel(position))?;
+        let lift = self.screen.point_at_pixel(position)?;
         sides.clear();
         let (result, _) = self.fold(&lift, |side| sides.push(side_byte(side)));
         result.converged().then_some(result)

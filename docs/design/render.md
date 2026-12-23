@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Status | Living document |
-| Date | 2026-12-22 |
+| Date | 2026-12-23 |
 | Applies to | `crates/escher-render` |
 
 ## 1. Scope
@@ -266,6 +266,8 @@ impl Renderer {
     pub fn dragged(&self, view: View, from: DVec2, to: DVec2) -> Option<View>;
     pub fn zoomed(&self, view: View, at: DVec2, factor: f64) -> Option<View>;
     pub fn turned(&self, view: View, angle: f64) -> Option<View>;
+    pub fn within_pan_limit(&self, view: View) -> Option<View>;
+    pub fn shows(&self, view: View, at: DVec2) -> bool;
     pub fn locate(&self, position: DVec2, width: u32, height: u32) -> Option<Location>;
     pub fn picture_outline(&self, colour: u32, width: u32, height: u32) -> Option<Vec<DVec2>>;
     pub fn tile_rows(&self, tile: Tile, first_row: u32, coverage: &mut [u8]) -> Result<()>;
@@ -1215,6 +1217,7 @@ The renderer turns pointer movements into views, because it owns the screen map:
 | `dragged(view, from, to)` | The view in which the tiling point that `view` shows at `from` is at `to` |
 | `zoomed(view, at, factor)` | `view` with its zoom multiplied by `factor` and clamped to its range, and the tiling point at `at` kept in place |
 | `turned(view, angle)` | `view` with `angle` added to `turn` |
+| `within_pan_limit(view)` | `view` itself when its centre lies inside the pan limit, and otherwise `view` with its centre moved inside it under RND-89 |
 
 A position is in pixels from the top left corner of the image, as $p$ in Section 5.1. Each method starts from the `View` that the caller gives. It reads the size and the hyperbolic model of the options but not their view, so one renderer serves a whole drag.
 
@@ -1249,13 +1252,15 @@ The pan limits keep the samples inside the range of accuracy of Section 6.4. The
 
 Where a limit would be negative it is 0, which allows only the origin.
 
-RND-89. `dragged` MUST return no view whose centre lies beyond the pan limit and farther from the origin than that of the given view, and `zoomed` MUST move a centre beyond the limit at the new zoom straight toward the origin to $10^{-9}$ inside the limit, or to the origin when the limit is smaller than that, because samples beyond a limit can take a wrong tile, and zooming out would otherwise stick. The margin keeps rounding from making `Renderer::new` refuse the centre. `dragged` does not clamp, and `Renderer::new` and `turned` apply no pan limit.
+RND-89. `dragged` MUST return no view whose centre lies beyond the pan limit and farther from the origin than that of the given view, and `zoomed` and `within_pan_limit` MUST move a centre beyond the limit at the zoom of the result straight toward the origin to $10^{-9}$ inside the limit, or to the origin when the limit is smaller than that, because samples beyond a limit can take a wrong tile, and zooming out would otherwise stick. The margin keeps rounding from making `Renderer::new` refuse the centre. `dragged` does not clamp, and `Renderer::new` and `turned` apply no pan limit. A view can therefore lie beyond the limit after a change of the image size or the model, which a caller corrects with `within_pan_limit`.
 
-All three methods return `None` for a view that `Renderer::new` refuses. Besides that:
+All four methods return `None` for a view that `Renderer::new` refuses. Besides that:
 
 - `dragged` returns `None` when `from` or `to` lies outside the model or the ball, when the new centre cannot be computed, and under RND-89.
 - `zoomed` returns `None` only for a factor that is not finite and positive.
 - `turned` returns `None` when the new turn is not finite.
+
+`Renderer::shows(view, at)` says whether an image of `view` shows the tiling at `at`, instead of the background around the model or the ball. It uses the lift of `locate` (Section 5.39) and, like the movements, ignores the view of the options. It is `false` for a view that `Renderer::new` refuses. A caller uses it to explain a `None` of `dragged`: when `shows` is `true` for both positions, neither lies outside, so the drag reached the pan limit or its new centre cannot be computed.
 
 ### 5.39. Locations and Tiles
 

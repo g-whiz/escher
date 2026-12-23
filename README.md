@@ -2,20 +2,21 @@
 
 [![CI](https://github.com/g-whiz/escher/actions/workflows/ci.yml/badge.svg)](https://github.com/g-whiz/escher/actions/workflows/ci.yml)
 
-Escher is a command-line tool that renders symmetric tilings, like those in some works of M. C. Escher, into PNG images. You name a symmetry in Conway's orbifold notation, such as `*632`, and Escher draws its tiling in the Euclidean plane, on a shaded ball for a spherical symmetry, or in the Poincare disk or another model of the hyperbolic plane for a hyperbolic one. It also counts and lists the colourings of a tiling that respect its symmetry and give neighbouring tiles different colours, and draws any of them in colours that you choose.
+Escher is a command-line tool that renders symmetric tilings, like those in some works of M. C. Escher, into PNG images. You name a symmetry in Conway's orbifold notation, such as `*632`, and Escher draws its tiling in the Euclidean plane, on a shaded ball for a spherical symmetry, or in the Poincare disk or another model of the hyperbolic plane for a hyperbolic one. It also counts and lists the colourings of a tiling that respect its symmetry and give neighbouring tiles different colours, and draws any of them in colours that you choose. A second program, `escher-gui`, shows a tiling in a window, where you can move, turn, and zoom it.
 
 ## Status
 
 > [!WARNING]
-> Escher is a proof of concept. No crate or binary is published, and the commands, options, and output can change in any commit. The graphical application that the project aims for does not exist yet.
+> Escher is a proof of concept. No crate or binary is published, and the commands, options, and output can change in any commit. The window of `escher-gui` shows default colours only, and it cannot open pictures or save images yet.
 
 ## Crates
 
-The workspace holds the command-line tool, six libraries, and a test support crate. Every crate uses this README.
+The workspace holds the command-line tool, the window application, six libraries, and a test support crate. Every crate uses this README.
 
 | Crate | Use it to |
 | --- | --- |
 | [escher-cli](https://github.com/g-whiz/escher/tree/main/crates/escher-cli) | Run the command-line tool `escher`, with its commands `info`, `render`, and `render-masks`. |
+| [escher-gui](https://github.com/g-whiz/escher/tree/main/crates/escher-gui) | Type a signature in a window and move, turn, and zoom its tiling. |
 | [escher-scene](https://github.com/g-whiz/escher/tree/main/crates/escher-scene) | Choose the default colours, colourings, and arrangements of a tiling and build its fills, in a program that lets a user pick them. |
 | [escher-render](https://github.com/g-whiz/escher/tree/main/crates/escher-render) | Render the tiling of a fundamental domain into an image and encode it as a PNG file. |
 | [escher-domain](https://github.com/g-whiz/escher/tree/main/crates/escher-domain) | Build and verify the fundamental domain of a signature and the side pairings of its group. |
@@ -28,7 +29,9 @@ The workspace holds the command-line tool, six libraries, and a test support cra
 
 Building needs Rust 1.99 or later. The first build needs network access, because Cargo downloads the dependencies from crates.io.
 
-Escher supports Linux only. Rendering runs on the CPU and needs no GPU or display.
+Escher supports Linux only. Rendering runs on the CPU and needs no GPU.
+
+The command-line tool needs no display. `escher-gui` needs a Wayland or X11 desktop. Building it also needs `pkg-config` and the development files of fontconfig, which Ubuntu provides in the packages `pkg-config` and `libfontconfig1-dev`.
 
 ## Getting Started
 
@@ -65,6 +68,14 @@ escher render '*632' -o tiling.png
 ```
 
 ![Teal and sand triangles with black borders tile the plane, with twelve meeting at each centre of order 6.](https://raw.githubusercontent.com/g-whiz/escher/main/docs/images/tiling.png)
+
+From the root of a clone, this command builds the window application and opens its window:
+
+```sh
+cargo run --release -p escher-gui
+```
+
+The window opens with the tiling of `*642`. To see another one, type its signature in the field on the left, without quotes, and press Enter. Drag the tiling to move it, drag it with the right mouse button to turn it, and turn the mouse wheel to zoom.
 
 ## Examples
 

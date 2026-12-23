@@ -10,7 +10,7 @@
 
 This guide governs the content, structure, examples, links, and rendering of every README. `docs/writing-documentation.md`, the writing guide, governs their language and punctuation.
 
-The product is the command-line tool `escher` of the package `escher-cli`. Every crate of the workspace sets `publish = false` and inherits the workspace field `readme = "README.md"`, so the root README is the only README, and no crate has hosted API documentation. The rules that only a published crate needs stay in this guide with their identifiers, and each says that it applies from the first publication of a crate.
+The product is the command-line tool `escher` of the package `escher-cli`, with the window application `escher-gui` beside it. Every crate of the workspace sets `publish = false` and inherits the workspace field `readme = "README.md"`, so the root README is the only README, and no crate has hosted API documentation. The rules that only a published crate needs stay in this guide with their identifiers, and each says that it applies from the first publication of a crate.
 
 ## 2. Requirements Language
 
@@ -92,8 +92,8 @@ Table 2. Sections of the root README.
 | 2 | None | Required | The opening paragraph of Section 5.2 |
 | 3 | `## Status` | Required | The status notice of Section 5.3 |
 | 4 | `## Crates` | Required | The table of Section 5.4 |
-| 5 | `## Requirements` | Required | The MSRV, what the first build downloads, and the supported platforms |
-| 6 | `## Getting Started` | Required | The first step of Section 5.5, with the image of its first render (RDM-29) |
+| 5 | `## Requirements` | Required | The MSRV, what the first build downloads, the supported platforms, and what `escher-gui` needs beyond them |
+| 6 | `## Getting Started` | Required | The first step of Section 5.5, with the image of its first render (RDM-29), and the command that starts `escher-gui` |
 | 7 | `## Examples` | Optional | Commands of `escher` in the form that RDM-23 gives, each with the output that RDM-19 allows or the image that RDM-29 requires |
 | 8 | `## Supported Signatures` | Required | The summary of the signatures and shape parameters that Table 1 allows |
 | 9 | `## Documentation` | Required | Links to the design document of the command-line tool, the design documents, the research documents, and, for contributors, `AGENTS.md`. From the first publication of a crate, also a link to its hosted API documentation |
@@ -121,7 +121,7 @@ From the first publication of a crate, the alert also states that the published 
 
 RDM-8. The section `Crates` MUST hold one table with one row for each crate of the workspace and the columns Crate and Use it to. The Crate column links the crate name to its source directory on GitHub, and the Use it to column has one sentence. From the first publication of a crate, its row links to its crate README, and the table gains the column API documentation, which links to the page of each published crate on the hosted API documentation.
 
-The rows start with `escher-cli`, which holds the tool that a visitor runs, followed by the libraries, each above every library that it depends on: `escher-render`, `escher-domain`, `escher-group`, `escher-signature`, and `escher-geometry`. The test support crate `escher-reference` comes last. A visitor scans the table top down from the product to its parts.
+The rows start with `escher-cli`, which holds the tool that a visitor runs, and `escher-gui`, followed by the libraries, each above every library that it depends on: `escher-scene`, `escher-render`, `escher-domain`, `escher-group`, `escher-signature`, and `escher-geometry`. The test support crate `escher-reference` comes last. A visitor scans the table top down from the product to its parts.
 
 ### 5.5. Getting Started
 

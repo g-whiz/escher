@@ -27,6 +27,12 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - &system-libraries
+        name: Install the system libraries of the window application
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends libfontconfig1-dev pkg-config
       - name: Install the stable Rust toolchain
         run: rustup toolchain install stable --profile minimal --component rustfmt,clippy
       - name: Install the check tools
@@ -67,6 +73,7 @@ jobs:
         recipe: [check-features, check-msrv]
     steps:
       - *checkout
+      - *system-libraries
       - name: Install the stable Rust toolchain
         run: rustup toolchain install stable --profile minimal
       - name: Install just and cargo-hack
@@ -85,6 +92,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - *checkout
+      - *system-libraries
       - name: Install the stable Rust toolchain
         run: rustup toolchain install stable --profile minimal --component rustfmt,llvm-tools
       - name: Install just, cargo-nextest, and cargo-llvm-cov

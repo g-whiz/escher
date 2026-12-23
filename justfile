@@ -223,6 +223,11 @@ update-golden:
 readme-images:
     scripts/readme-images
 
+# Build the window application escher-gui in release mode and start it
+[group('rust')]
+gui:
+    cargo run --release --locked -p escher-gui
+
 # Check licences, security advisories, duplicate crates, and crate sources with cargo-deny, which needs network access
 [group('checks')]
 check-deny:
