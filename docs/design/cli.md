@@ -898,6 +898,8 @@ This table lists the unverified statements of Section 7 of `docs/design/poc-plan
 | `UNV-54` | As for `UNV-47`, for the pictures of each type | 4.6, 4.8, 5.10 |
 | `UNV-55` | As for `UNV-47`, for the meetings between types | 4.6, 4.8, 5.10 |
 | `UNV-56` | As for `UNV-47`, for the picture of each face | 4.6 |
+| `UNV-57` | `render --arrangement` fits each picture to its hyperbolic or spherical polygon | 4.6 |
+| `UNV-58` | As for `UNV-57`, for the pictures on the two sides of an edge | 4.6 |
 
 ## 11. Assumptions and Open Questions
 

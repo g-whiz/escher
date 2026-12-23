@@ -10,7 +10,7 @@ use glam::{DMat2, DMat3, DVec2, DVec3};
 use crate::colour::{Colour, Paint, check_colouring, decode_table};
 use crate::error::{EDGE_PAIRING, Error, FACE_MASK, Result, WHOLE_FACE, WHOLE_FACE_FILL};
 use crate::image::Placement;
-use crate::mask::{EdgeStyle, MASK_GRID, MaskMap, Tick, draw_mask, seam_classes};
+use crate::mask::{EdgeStyle, MASK_GRID, Tick, draw_mask, projected, seam_classes};
 use crate::options::check_size;
 use crate::texture::Shown;
 use crate::wythoff::{Face, Wythoff};
@@ -252,7 +252,7 @@ struct Kind {
     centre_letter: Letter,
     turn: f64,
     polygon: Vec<DVec2>,
-    map: Option<MaskMap>,
+    map: Option<DMat3>,
     centre: DVec3,
     foot: DVec3,
     edge_starts: Vec<(usize, usize)>,
@@ -327,6 +327,18 @@ fn face_angle(geometry: Geometry, centre: DVec3, foot: DVec3) -> f64 {
     } else {
         toward.y.atan2(toward.x)
     }
+}
+
+fn face_map(geometry: Geometry, centre: DVec3, foot: DVec3, edge_zero: DVec2) -> Option<DMat3> {
+    let recentre = match geometry {
+        Geometry::Euclidean => DMat3::from_translation(-centre.truncate()),
+        Geometry::Hyperbolic => hyperbolic::inverse(hyperbolic::translation(centre)),
+        Geometry::Spherical => spherical::inverse(spherical::translation(centre)),
+    };
+    let start = projected(recentre, foot)?;
+    let turn = DMat2::from_angle(edge_zero.to_angle() - start.to_angle());
+    let scale = edge_zero.length() / start.length();
+    Some(DMat3::from_mat2(turn * scale) * recentre)
 }
 
 fn flat_face(sides: u32, turn: f64, radius: f64) -> Vec<DVec2> {
@@ -443,13 +455,7 @@ fn reach_words(table: &CosetTable) -> Vec<(usize, Word)> {
     clippy::expect_used,
     reason = "the construction computed the foot of every mirror that is on with a call that returns a normalized point, and the centre mirror of a face is on or is the mirror through the generator point when only one is"
 )]
-fn kind_of(
-    face: &Face,
-    wythoff: &Wythoff,
-    geometry: Geometry,
-    vertices: &[DVec3],
-    covectors: &[DVec3],
-) -> Kind {
+fn kind_of(face: &Face, wythoff: &Wythoff, geometry: Geometry, vertices: &[DVec3]) -> Kind {
     let corner = face.corner;
     let after = (corner + 1) % 3;
     let order = wythoff.orders()[corner];
@@ -489,47 +495,7 @@ fn kind_of(
         [centre_matrix, vertex_matrix],
         order,
     );
-    let generator = wythoff.generator();
-    let foot_of = |side: usize| {
-        wythoff
-            .foot(side)
-            .expect("internal error: a mirror that is on has a foot")
-    };
-    let oriented = |side: usize| {
-        let sign = face
-            .cuts
-            .iter()
-            .find(|cut| cut.side == side)
-            .map(|cut| cut.sign)
-            .expect("internal error: the perpendicular of a region side is a cut of its face");
-        let perpendicular = wythoff
-            .perpendicular(side)
-            .expect("internal error: a cut of a face has a perpendicular");
-        -sign * perpendicular
-    };
     let centre = vertices[corner];
-    let (points, flats, walls) = match face.cuts.len() {
-        1 if centre_side == after => (
-            vec![centre, foot_of(after), generator],
-            vec![DVec2::ZERO, edge_zero, polygon[0]],
-            vec![covectors[corner], covectors[after], oriented(after)],
-        ),
-        1 => (
-            vec![centre, generator, foot_of(corner)],
-            vec![DVec2::ZERO, polygon[last], edge_zero],
-            vec![covectors[corner], covectors[after], oriented(corner)],
-        ),
-        _ => (
-            vec![centre, foot_of(after), generator, foot_of(corner)],
-            vec![DVec2::ZERO, edge_zero, polygon[0], second],
-            vec![
-                covectors[corner],
-                covectors[after],
-                oriented(after),
-                oriented(corner),
-            ],
-        ),
-    };
     Kind {
         corner,
         centre_side,
@@ -541,7 +507,7 @@ fn kind_of(
         centre_letter,
         turn,
         polygon,
-        map: MaskMap::region(geometry, points, walls, flats),
+        map: face_map(geometry, centre, normalized, edge_zero),
         centre,
         foot: normalized,
     }
@@ -558,11 +524,10 @@ impl WholeFace {
     /// and with only mark 0 on, on the triangle `*pq2` with `p >= q >= 3`.
     /// Every other construction with one face type is refused. The whole face
     /// keeps the construction, the side presentation of the domain, for each
-    /// face type the map from its part of the domain onto its part of the
-    /// face mask, and the geometry, the centre of the reference face of each
-    /// type, the midpoint of its edge 0, and the pairing of each side of the
-    /// domain, from which it turns the face mask of each picture, and no
-    /// reference to the domain.
+    /// face type the map from its faces onto the face mask, and the geometry,
+    /// the centre of the reference face of each type, the midpoint of its
+    /// edge 0, and the pairing of each side of the domain, from which it turns
+    /// the face mask of each picture, and no reference to the domain.
     ///
     /// # Errors
     ///
@@ -642,7 +607,12 @@ impl WholeFace {
                     .collect()
             })
             .collect();
-        let map = MaskMap::onto(domain, triangle.to_vec());
+        let map = face_map(
+            geometry,
+            vertices[corner],
+            vertices[2],
+            midpoint(&polygon, 0),
+        );
         let mut corner_kinds = [None; 3];
         corner_kinds[corner] = Some(0);
         let stabilizer_order = words.len();
@@ -687,11 +657,10 @@ impl WholeFace {
     fn several(domain: &FundamentalDomain, wythoff: Wythoff, presentation: Presentation) -> Self {
         let geometry = domain.geometry();
         let vertices = domain.vertices();
-        let covectors: Vec<DVec3> = domain.sides().iter().map(|side| side.covector()).collect();
         let kinds: Vec<Kind> = wythoff
             .faces()
             .iter()
-            .map(|face| kind_of(face, &wythoff, geometry, vertices, &covectors))
+            .map(|face| kind_of(face, &wythoff, geometry, vertices))
             .collect();
         let mut corner_kinds = [None; 3];
         for (position, kind) in kinds.iter().enumerate() {
@@ -1063,8 +1032,7 @@ pub(crate) fn face_mask_styles(edges: &[EdgeMeeting], firsts: &[usize]) -> Vec<E
 /// face. The renderer draws the faces and their borders as a
 /// [`WythoffFill`](crate::WythoffFill) of the construction does. Inside a
 /// face it carries the folded point of each sample onto the face mask of a
-/// picture of the face type of the sample, by the map of the part of the
-/// domain that belongs to that face type onto its part of the face mask,
+/// picture of the face type of the sample, by the map of that face type,
 /// followed by the turn or mirror of the element of its stabilizer that the
 /// side sequence of the fold selects in the arrangement, and by the turn of
 /// the face mask of the picture that it selects. A
@@ -1075,6 +1043,13 @@ pub(crate) fn face_mask_styles(edges: &[EdgeMeeting], firsts: &[usize]) -> Vec<E
 /// picture, turned or mirrored as the arrangement says. The reference face of
 /// each picture shows it as its face mask does, and a solid paint gives every
 /// face of its picture its colour.
+///
+/// The map of a face type covers the whole face, and turns and scales it onto
+/// the face mask. In the plane it keeps angles and the ratios of lengths. In
+/// the hyperbolic plane and on the sphere it projects the face, along the
+/// lines through the origin, onto the plane that touches the surface at the
+/// centre of the face. A straight line of the geometry stays straight in the
+/// picture.
 ///
 /// # Examples
 ///
@@ -1193,8 +1168,7 @@ impl WholeFaceFill {
             .expect("internal error: every side sequence of the domain of a whole-face fill reaches a coset");
         let flat = self.face.kinds[face]
             .map
-            .as_ref()
-            .and_then(|map| map.map(point))
+            .and_then(|matrix| projected(matrix, point))
             .map(|flat| self.turns[picture] * (matrix * flat));
         (picture, flat)
     }
@@ -1286,14 +1260,6 @@ impl WholeFace {
             |reading| self.picture_polygons_of(&reading.pictures),
         )
     }
-
-    pub(crate) fn face_map(&self) -> Option<&MaskMap> {
-        self.kinds[0].map.as_ref()
-    }
-
-    pub(crate) fn type_map(&self, kind: usize) -> Option<&MaskMap> {
-        self.kinds[kind].map.as_ref()
-    }
 }
 
 #[cfg(test)]
@@ -1321,15 +1287,15 @@ mod tests {
         FOUR_PICTURES_ID, MARKINGS, MEETING_KINDS, PictureTiling, REGULAR, SEVERAL_PICTURES,
         SQUARES_TWO, TRIANGLES_OF_732_THREE, WHOLE_FACE_GOLDEN_IMAGES, WYTHOFF_DOMAINS,
         arrangements, arrangements_with, bilinear, domain_with_settings, exact_face,
-        exact_pictures, face_corner, face_orbits, face_picture, face_triangle_mask, find_colouring,
-        gradient_pixels, image_of, letter, linear_table, marks_text, named_arrangements,
-        picture_arrangements, picture_bases, picture_count, picture_direction, picture_tilings,
-        reference_walls, several_firsts, signature_orders, stabilizer_words, texel_index,
-        trace_from, type_rules, whole_face, whole_face_fill, word_matrix,
+        exact_pictures, face_corner, face_orbits, face_picture, find_colouring, gradient_pixels,
+        image_of, letter, linear_table, marks_text, named_arrangements, picture_arrangements,
+        picture_bases, picture_count, picture_direction, picture_tilings, reference_walls,
+        several_firsts, signature_orders, stabilizer_words, texel_index, trace_from, type_rules,
+        whole_face, whole_face_fill, word_matrix,
     };
     use crate::reference::{
-        ExactFace, ExactMask, ExactPlacement, Flat, FlatMatrix, Measure, centre_mirror, edge_side,
-        flat_apply, flat_between, flat_turn, oriented, transpose_apply,
+        ExactFace, ExactPlacement, Flat, FlatMatrix, Measure, centre_mirror, edge_side,
+        flat_between, flat_turn, oriented, transpose_apply,
     };
     use crate::renderer::Renderer;
     use crate::texture::{PicturePlacement, Shown};
@@ -1980,34 +1946,6 @@ mod tests {
         assert_eq!(checked, 586);
     }
 
-    pub(super) fn flat_inverse_apply(matrix: &FlatMatrix, point: &Flat) -> Flat {
-        let transpose: FlatMatrix = [
-            [matrix[0][0].clone(), matrix[1][0].clone()],
-            [matrix[0][1].clone(), matrix[1][1].clone()],
-        ];
-        flat_apply(&transpose, point)
-    }
-
-    fn in_triangle(reference: &mut Reference, triangle: &[Flat; 3], point: &Flat) -> bool {
-        (0..3).all(|side| {
-            let start = &triangle[(side + 2) % 3];
-            let end = &triangle[side];
-            let edge = [
-                escher_reference::sub(&end[0], &start[0]),
-                escher_reference::sub(&end[1], &start[1]),
-            ];
-            let offset = [
-                escher_reference::sub(&point[0], &start[0]),
-                escher_reference::sub(&point[1], &start[1]),
-            ];
-            let turn = escher_reference::sub(
-                &escher_reference::mul(&edge[0], &offset[1]),
-                &escher_reference::mul(&edge[1], &offset[0]),
-            );
-            reference.approximate(&turn) >= -ON_WALL
-        })
-    }
-
     pub(super) fn folded(domain: &FundamentalDomain, point: DVec3) -> (Vec<u8>, DVec3) {
         let mut sides = Vec::new();
         let result = fold(domain, point, FOLD_CAP, |side| {
@@ -2125,23 +2063,6 @@ mod tests {
             .collect()
     }
 
-    fn face_point(
-        reference: &mut Reference,
-        exact: &ExactFace,
-        mask: &ExactMask,
-        flat: &Flat,
-    ) -> Option<Vector> {
-        let element = exact.elements.iter().find(|element| {
-            in_triangle(
-                reference,
-                &exact.triangle,
-                &flat_inverse_apply(&element.flat, flat),
-            )
-        })?;
-        let in_domain = mask.inverse(reference, &flat_inverse_apply(&element.flat, flat));
-        Some(apply(&element.matrix, &in_domain))
-    }
-
     fn picture_polygons(pictures: &[ExactPicture]) -> Vec<Vec<Flat>> {
         pictures
             .iter()
@@ -2163,7 +2084,6 @@ mod tests {
         name: String,
         scene: &'a Scene,
         exact: ExactFace,
-        mask: ExactMask,
         pictures: Vec<ExactPicture>,
         expectations: Vec<EdgeValues>,
         edges: Vec<EdgeMeeting>,
@@ -2207,7 +2127,6 @@ mod tests {
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             Self {
                 exact: exact_face(reference, scene.text, &scene.domain, scene.marks),
-                mask: face_triangle_mask(reference, scene.text, &scene.domain, scene.marks),
                 name,
                 scene,
                 pictures,
@@ -2307,9 +2226,10 @@ mod tests {
             let measure = Measure::of(domain.geometry());
             let fraction = f64::from(u32::try_from(quarter + 1).unwrap_or(0)) / 4.0;
             let flat = edge_point(&seam.exact.polygon, edge, quarter, true);
-            let point = face_point(reference, &seam.exact, &seam.mask, &flat)
-                .unwrap_or_else(|| panic!("{name}: no wedge holds edge {edge} at {fraction}"));
-            let point = apply(&seam.pictures[picture].matrix, &point);
+            let point = apply(
+                &seam.pictures[picture].matrix,
+                &seam.exact.map.inverse(&flat),
+            );
             let mut step = |weight: f64| {
                 let moved = on_surface_f64(measure, &seam.pictures[picture].centre, &point, weight);
                 DVec3::from_array(moved.map(|value| reference.approximate(&value)))
@@ -3137,9 +3057,9 @@ mod tests {
             .into_iter()
             .filter(|scene| scene.domain.geometry() != Geometry::Spherical)
         {
-            let mask = face_triangle_mask(&mut reference, scene.text, &scene.domain, scene.marks);
+            let exact = exact_face(&mut reference, scene.text, &scene.domain, scene.marks);
             let centre = vector(scene.domain.centre().to_array());
-            let flat = mask.map(&mut reference, &centre);
+            let flat = exact.map.map(&centre);
             let walls = reference_walls(&scene.domain);
             let home = picture_direction(
                 &scene.domain,
@@ -3198,24 +3118,22 @@ mod several_tests {
     use escher_signature::Geometry;
     use glam::{DVec2, DVec3};
 
+    use super::WholeFaceFill;
+    use super::tests::{
+        EdgeValues, SEAM_IMAGE, SEAM_STEP, SEAM_TOLERANCE, assert_mask_marks, edge_point,
+        edge_values, folded, on_surface_f64,
+    };
     use super::{EDGE_PAIRING, EdgeMeeting, Element, PICTURE_COUNTS, WHOLE_FACE_SET, WholeFace};
+    use crate::colour::{Colour, Paint};
     use crate::golden_images::{
         ExactType, MIRRORED_BETWEEN_TYPES, SEVERAL_SET, TypeRule, arrangements_with, exact_wythoff,
         least_arrangements, marks_text, read_types, reference_walls, several_face,
         several_picture_set, signature_orders, trace_from, type_rules, word_matrix,
     };
-    use escher_domain::FundamentalDomain;
-
-    use super::WholeFaceFill;
-    use super::tests::{
-        EdgeValues, SEAM_IMAGE, SEAM_STEP, SEAM_TOLERANCE, assert_mask_marks, edge_point,
-        edge_values, flat_inverse_apply, folded, on_surface_f64,
-    };
-    use crate::colour::{Colour, Paint};
     use crate::golden_images::{gradient_pixels, image_of, linear_table};
     use crate::reference::{
-        ExactMask, ExactPlacement, ExactWythoff, Flat, MaskRule, Measure, RegionShape,
-        direction_toward, face_region, oriented, region_face,
+        ExactPlacement, ExactWythoff, Flat, Measure, direction_toward, flat_apply, oriented,
+        region_face,
     };
 
     const INDEX_84_ARRANGEMENTS: usize = 12;
@@ -4078,24 +3996,6 @@ mod several_tests {
         DVec3::from_array(point.each_ref().map(|value| reference.approximate(value)))
     }
 
-    fn region_of(exact: &ExactWythoff, rule: TypeRule) -> Vec<Vector> {
-        let after = (rule.corner + 1) % 3;
-        let foot = |side: usize| {
-            exact.feet[side]
-                .clone()
-                .unwrap_or_else(|| panic!("side {side} has no foot"))
-        };
-        let centre = exact.vertices[rule.corner].clone();
-        let generator = exact.generator.clone();
-        if rule.both() {
-            vec![centre, foot(after), generator, foot(rule.corner)]
-        } else if rule.centre == after {
-            vec![centre, foot(after), generator]
-        } else {
-            vec![centre, generator, foot(rule.corner)]
-        }
-    }
-
     fn side_value(start: DVec3, end: DVec3, point: DVec3) -> f64 {
         let normal = start.cross(end);
         normal.dot(point) / (normal.length() * point.length())
@@ -4217,7 +4117,9 @@ mod several_tests {
                     least_side(&images, centre, orientation) > 0.0,
                     "{name}: the corner lies outside"
                 );
-                let region = region_of(&exact, rule);
+                let ExactType {
+                    region, flats, map, ..
+                } = ExactType::new(&mut reference, &domain, &exact, rule);
                 let samples: Vec<Vector> = REGION_WEIGHTS
                     .iter()
                     .map(|weights| {
@@ -4233,8 +4135,18 @@ mod several_tests {
                             .collect()
                     })
                     .collect();
-                for (matrix, image) in matrices.iter().zip(&regions) {
+                for ((matrix, image), flat) in matrices.iter().zip(&regions).zip(&flats) {
                     for sample in &samples {
+                        let [moved, turned] = [
+                            map.map(&apply(matrix, sample)),
+                            flat_apply(flat, &map.map(sample)),
+                        ]
+                        .map(|point| point.map(|value| reference.approximate(&value)));
+                        assert!(
+                            DVec2::from_array(moved).distance(DVec2::from_array(turned))
+                                <= STABILIZER_FIXED,
+                            "{name}: a sample lies at {moved:?} and not at {turned:?}"
+                        );
                         let point = approximate(&mut reference, &apply(matrix, sample));
                         assert!(
                             least_side(&images, point, orientation) > -STABILIZER_MARGIN,
@@ -4505,123 +4417,6 @@ mod several_tests {
 
     const SEVERAL_MASK_SIZE: u32 = 384;
 
-    const IN_REGION: f64 = 1e-12;
-
-    fn in_flat_polygon(reference: &mut Reference, polygon: &[Flat], point: &Flat) -> bool {
-        let count = polygon.len();
-        (0..count).all(|side| {
-            let start = &polygon[(side + count - 1) % count];
-            let end = &polygon[side];
-            let turn = escher_reference::sub(
-                &escher_reference::mul(
-                    &escher_reference::sub(&end[0], &start[0]),
-                    &escher_reference::sub(&point[1], &start[1]),
-                ),
-                &escher_reference::mul(
-                    &escher_reference::sub(&end[1], &start[1]),
-                    &escher_reference::sub(&point[0], &start[0]),
-                ),
-            );
-            reference.approximate(&turn) >= -IN_REGION
-        })
-    }
-
-    struct SeveralSeamType {
-        exact: ExactType,
-        flat_region: Vec<Flat>,
-        mask: ExactMask,
-    }
-
-    impl SeveralSeamType {
-        fn new(
-            reference: &mut Reference,
-            domain: &FundamentalDomain,
-            exact: &ExactWythoff,
-            rule: TypeRule,
-        ) -> Self {
-            let measure = Measure::of(domain.geometry());
-            let exact_type = ExactType::new(reference, domain, exact, rule);
-            let after = (rule.corner + 1) % 3;
-            let shape = if rule.both() {
-                RegionShape::BothOn
-            } else if rule.centre == after {
-                RegionShape::CentreAfter
-            } else {
-                RegionShape::CentreBefore
-            };
-            let foot = exact.feet[rule.centre]
-                .clone()
-                .unwrap_or_else(|| panic!("side {} has no foot", rule.centre));
-            let direction = direction_toward(measure, &exact_type.region[0], &foot);
-            let flat_region = face_region(reference, rule.sides, shape, &direction);
-            let vertices: Vec<[f64; 3]> = exact_type
-                .region
-                .iter()
-                .map(|point| approximate(reference, point).to_array())
-                .collect();
-            let sides = domain.sides();
-            let oriented_wall = |reference: &mut Reference, side: usize| {
-                let wall = exact.perpendiculars[side]
-                    .clone()
-                    .unwrap_or_else(|| panic!("side {side} has no perpendicular"));
-                let sign = reference
-                    .approximate(&escher_reference::dot(&wall, &exact.vertices[rule.corner]));
-                approximate(reference, &wall)
-                    .to_array()
-                    .map(|value| -sign.signum() * value)
-            };
-            let mut covectors = vec![
-                sides[rule.corner].covector().to_array(),
-                sides[after].covector().to_array(),
-            ];
-            if rule.both() {
-                covectors.push(oriented_wall(reference, after));
-                covectors.push(oriented_wall(reference, rule.corner));
-            } else {
-                covectors.push(oriented_wall(reference, rule.centre));
-            }
-            let mask = ExactMask::new(
-                reference,
-                measure,
-                &vertices,
-                &covectors,
-                MaskRule::FaceRegion {
-                    sides: rule.sides,
-                    shape,
-                },
-            );
-            Self {
-                exact: exact_type,
-                flat_region,
-                mask,
-            }
-        }
-
-        fn face_point(
-            &self,
-            reference: &mut Reference,
-            walls: &[crate::reference::Wall],
-            flat: &Flat,
-        ) -> Option<Vector> {
-            let (word, flat_matrix) =
-                self.exact
-                    .words
-                    .iter()
-                    .zip(&self.exact.flats)
-                    .find(|(_, flat_matrix)| {
-                        in_flat_polygon(
-                            reference,
-                            &self.flat_region,
-                            &flat_inverse_apply(flat_matrix, flat),
-                        )
-                    })?;
-            let in_region = self
-                .mask
-                .inverse(reference, &flat_inverse_apply(flat_matrix, flat));
-            Some(apply(&word_matrix(walls, word), &in_region))
-        }
-    }
-
     #[derive(Default)]
     struct SeveralSeams {
         values: usize,
@@ -4649,9 +4444,9 @@ mod several_tests {
             let walls = reference_walls(&domain);
             let exact = exact_wythoff(&domain, marks);
             let rules = type_rules(signature_orders(text), marks);
-            let types: Vec<SeveralSeamType> = rules
+            let types: Vec<ExactType> = rules
                 .iter()
-                .map(|&rule| SeveralSeamType::new(reference, &domain, &exact, rule))
+                .map(|&rule| ExactType::new(reference, &domain, &exact, rule))
                 .collect();
             let table = arrangement.table();
             let reading = read_types(&rules, table);
@@ -4780,13 +4575,8 @@ mod several_tests {
                 let carrying = word_matrix(&walls, &reading.bases[picture]);
                 let centre = apply(&carrying, &exact.vertices[rules[kind].corner]);
                 for quarter in 0..3 {
-                    let flat = edge_point(&types[kind].exact.polygon, edge, quarter, true);
-                    let point = types[kind]
-                        .face_point(reference, &walls, &flat)
-                        .unwrap_or_else(|| {
-                            panic!("{label}: no region holds the edge at quarter {quarter}")
-                        });
-                    let point = apply(&carrying, &point);
+                    let flat = edge_point(&types[kind].polygon, edge, quarter, true);
+                    let point = apply(&carrying, &types[kind].map.inverse(&flat));
                     let mut step = |weight: f64| {
                         approximate(reference, &on_surface_f64(measure, &centre, &point, weight))
                     };
@@ -4915,4 +4705,342 @@ mod several_tests {
         [(1296, 1944, [150, 66, 0]), (864, 1296, [100, 44, 0])];
 
     const BALL_SEAMS: (usize, usize, [usize; 3]) = (432, 648, [54, 18, 0]);
+}
+
+#[cfg(test)]
+mod map_tests {
+    use std::sync::LazyLock;
+
+    use escher_domain::FundamentalDomain;
+    use escher_reference::{Reference, Vector, apply, difference, largest_magnitude, num, vector};
+    use escher_signature::Geometry;
+    use glam::{DMat2, DVec2, DVec3};
+    use proptest::prelude::{ProptestConfig, any, prop, prop_assert, proptest};
+
+    use super::{WholeFace, midpoint, projected};
+    use crate::golden_images::{
+        DUAL, MARKINGS, REGULAR, TypeRule, WYTHOFF_DOMAINS, domain_with_settings, exact_wythoff,
+        marks_text, reference_walls, signature_orders, type_rules, word_matrix,
+    };
+    use crate::mask::distance;
+    use crate::reference::{
+        ExactFaceMap, Flat, FlatMatrix, Measure, Wall, direction_toward, edge_middle, flat_apply,
+        flat_face, flat_identity, flat_product, flat_reflection, region_face,
+    };
+    use crate::wythoff::Wythoff;
+
+    struct MapScene {
+        name: String,
+        construction: usize,
+        geometry: Geometry,
+        face: WholeFace,
+        kind: usize,
+        covectors: [DVec3; 2],
+        exact: ExactFaceMap,
+        polygon: Vec<DVec2>,
+        region: Vec<DVec3>,
+        feet: Vec<(usize, DVec3)>,
+        rule: TypeRule,
+        walls: Vec<Wall>,
+        flat_mirrors: [FlatMatrix; 2],
+    }
+
+    static SCENES: LazyLock<Vec<MapScene>> = LazyLock::new(|| {
+        let mut scenes = Vec::new();
+        let mut constructions = 0;
+        for text in WYTHOFF_DOMAINS {
+            let domain = domain_with_settings(text, &[]);
+            for marks in &MARKINGS[1..] {
+                let Ok(face) = Wythoff::new(&domain, *marks)
+                    .and_then(|wythoff| WholeFace::new(&domain, wythoff))
+                else {
+                    continue;
+                };
+                scenes.extend(scenes_of(text, *marks, &domain, &face, constructions));
+                constructions += 1;
+            }
+        }
+        scenes
+    });
+
+    fn flat_f64(reference: &mut Reference, point: &Flat) -> DVec2 {
+        DVec2::from_array(point.each_ref().map(|value| reference.approximate(value)))
+    }
+
+    fn point_f64(reference: &mut Reference, point: &Vector) -> DVec3 {
+        DVec3::from_array(point.each_ref().map(|value| reference.approximate(value)))
+    }
+
+    fn scenes_of(
+        text: &str,
+        marks: [bool; 3],
+        domain: &FundamentalDomain,
+        face: &WholeFace,
+        construction: usize,
+    ) -> Vec<MapScene> {
+        let mut reference = Reference::new();
+        let measure = Measure::of(domain.geometry());
+        let sides = domain.sides();
+        let exact = exact_wythoff(domain, marks);
+        type_rules(signature_orders(text), marks)
+            .into_iter()
+            .enumerate()
+            .map(|(kind, rule)| {
+                let after = (rule.corner + 1) % 3;
+                let foot = |side: usize| {
+                    exact.feet[side]
+                        .clone()
+                        .unwrap_or_else(|| panic!("side {side} has no foot"))
+                };
+                let centre = &exact.vertices[rule.corner];
+                let generator = exact.generator.clone();
+                let direction = direction_toward(measure, centre, &foot(rule.centre));
+                let polygon = if [REGULAR, DUAL].contains(&marks) && face.kinds.len() == 1 {
+                    flat_face(&mut reference, rule.sides, &direction)
+                } else {
+                    region_face(&mut reference, rule.sides, &direction)
+                };
+                let middle = edge_middle(&polygon, 0);
+                let edge_sides = if rule.both() {
+                    vec![after, rule.corner]
+                } else {
+                    vec![rule.centre]
+                };
+                let (region, second) = if rule.both() {
+                    (
+                        vec![foot(after), generator, foot(rule.corner)],
+                        edge_middle(&polygon, 1),
+                    )
+                } else if rule.centre == after {
+                    (vec![foot(after), generator], polygon[0].clone())
+                } else {
+                    (
+                        vec![generator, foot(rule.corner)],
+                        polygon[polygon.len() - 1].clone(),
+                    )
+                };
+                MapScene {
+                    name: format!("{text} {} corner {}", marks_text(marks), rule.corner),
+                    construction,
+                    geometry: domain.geometry(),
+                    face: face.clone(),
+                    kind,
+                    covectors: [rule.corner, after].map(|side| sides[side].covector()),
+                    exact: ExactFaceMap::new(measure, centre, &foot(rule.centre), &middle),
+                    region: core::iter::once(centre)
+                        .chain(&region)
+                        .map(|point| point_f64(&mut reference, point))
+                        .collect(),
+                    feet: edge_sides
+                        .into_iter()
+                        .map(|side| (side, point_f64(&mut reference, &foot(side))))
+                        .collect(),
+                    rule,
+                    walls: reference_walls(domain),
+                    flat_mirrors: [&middle, &second].map(flat_reflection),
+                    polygon: polygon
+                        .iter()
+                        .map(|vertex| flat_f64(&mut reference, vertex))
+                        .collect(),
+                }
+            })
+            .collect()
+    }
+
+    impl MapScene {
+        fn map(&self, point: DVec3) -> DVec2 {
+            self.face.kinds[self.kind]
+                .map
+                .and_then(|matrix| projected(matrix, point))
+                .unwrap_or_else(|| panic!("{}: {point} has no mask point", self.name))
+        }
+
+        fn radius(&self) -> f64 {
+            self.polygon[0].length()
+        }
+
+        fn between(&self, weights: &[f64]) -> DVec3 {
+            let sum = self
+                .region
+                .iter()
+                .zip(weights)
+                .fold(DVec3::ZERO, |sum, (&point, &weight)| sum + weight * point);
+            match self.geometry {
+                Geometry::Euclidean => sum / sum.z,
+                Geometry::Hyperbolic => escher_geometry::hyperbolic::normalize_point(sum)
+                    .unwrap_or_else(|error| panic!("{}: {error}", self.name)),
+                Geometry::Spherical => escher_geometry::spherical::normalize_point(sum)
+                    .unwrap_or_else(|error| panic!("{}: {error}", self.name)),
+            }
+        }
+
+        fn matrices(&self) -> &[DMat2] {
+            &self.face.kinds[self.kind].matrices
+        }
+
+        fn errors(&self, reference: &mut Reference, element: usize, point: DVec3) -> [f64; 2] {
+            let word = &self.rule.words()[element];
+            let flat_matrix = word
+                .letters()
+                .iter()
+                .fold(flat_identity(), |total, letter| {
+                    let mirror = usize::from(usize::from(letter.index()) != self.rule.centre);
+                    flat_product(&total, &self.flat_mirrors[mirror])
+                });
+            let found = self.map(point);
+            let carried = apply(&word_matrix(&self.walls, word), &vector(point.to_array()));
+            let wanted = flat_f64(reference, &self.exact.map(&carried));
+            let gap = (self.matrices()[element] * found).distance(wanted) / self.radius();
+            let turned = flat_apply(&flat_matrix, &found.to_array().map(num));
+            let back = self.exact.inverse(&turned);
+            let away = escher_reference::div(
+                &largest_magnitude(&difference(&back, &carried)),
+                &largest_magnitude(&carried),
+            );
+            [gap, reference.approximate(&away)]
+        }
+    }
+
+    const FLAT_TOLERANCE: f64 = 2.5e-12;
+    const BACK_TOLERANCE: f64 = 5.2e-11;
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(1024))]
+        #[test]
+        fn one_exact_projection_carries_every_image_of_the_region_onto_the_whole_flat_polygon(
+            index in any::<prop::sample::Index>(),
+            element in any::<prop::sample::Index>(),
+            weights in prop::collection::vec(1e-3..1.0_f64, 4),
+        ) {
+            let scene = index.get(&SCENES);
+            let element = element.index(scene.matrices().len());
+            let mut reference = Reference::new();
+            let [gap, back] = scene.errors(&mut reference, element, scene.between(&weights));
+            prop_assert!(gap <= FLAT_TOLERANCE, "{}: element {element} is {gap:e} away", scene.name);
+            prop_assert!(back <= BACK_TOLERANCE, "{}: element {element} returns {back:e} away", scene.name);
+        }
+    }
+
+    #[test]
+    fn every_corner_and_edge_midpoint_of_a_face_lands_on_that_of_its_flat_polygon() {
+        const TOLERANCE: f64 = 1e-12;
+        let (mut worst, mut compared) = ([0.0_f64; 2], [0; 2]);
+        for scene in SCENES.iter() {
+            let count = scene.polygon.len();
+            let wythoff = &scene.face.wythoff;
+            let middles: Vec<DVec2> = (0..count)
+                .map(|edge| midpoint(&scene.polygon, edge))
+                .collect();
+            let corners = vec![wythoff.generator()];
+            let feet = scene.feet.iter().map(|&(_, foot)| foot).collect();
+            for (part, (points, flats)) in [(corners, &scene.polygon), (feet, &middles)]
+                .into_iter()
+                .enumerate()
+            {
+                let mut reached = vec![false; count];
+                for &matrix in scene.matrices() {
+                    for &point in &points {
+                        let flat = matrix * scene.map(point);
+                        let (nearest, gap) = flats
+                            .iter()
+                            .enumerate()
+                            .map(|(index, other)| (index, flat.distance(*other) / scene.radius()))
+                            .min_by(|first, second| first.1.total_cmp(&second.1))
+                            .unwrap_or_else(|| panic!("{} has no polygon", scene.name));
+                        worst[part] = worst[part].max(gap);
+                        assert!(gap <= TOLERANCE, "{}: {point} is {gap:e} away", scene.name);
+                        reached[nearest] = true;
+                        compared[part] += 1;
+                    }
+                }
+                assert!(
+                    reached.iter().all(|&reached| reached),
+                    "{}: {part}",
+                    scene.name
+                );
+            }
+        }
+        println!(
+            "{} corners {:e} away and {} midpoints {:e} away, allowed {TOLERANCE:e}",
+            compared[0], worst[0], compared[1], worst[1]
+        );
+        assert_eq!(compared, [3340, 4552]);
+    }
+
+    #[test]
+    fn the_faces_on_the_two_sides_of_an_edge_read_it_at_one_fraction() {
+        const TOLERANCE: f64 = 5e-14;
+        let (mut worst, mut compared) = (0.0_f64, 0);
+        for (position, first) in SCENES.iter().enumerate() {
+            for second in SCENES[position + 1..]
+                .iter()
+                .take_while(|second| second.construction == first.construction)
+            {
+                let generator = first.face.wythoff.generator();
+                for &(side, foot) in &first.feet {
+                    if second.feet.iter().all(|&(other, _)| other != side) {
+                        continue;
+                    }
+                    for step in 1..8 {
+                        let weight = f64::from(step) / 8.0;
+                        let point = foot * (1.0 - weight) + generator * weight;
+                        let [here, there] = [first, second].map(|scene| {
+                            let [start, end, at] =
+                                [foot, generator, point].map(|point| scene.map(point));
+                            let run = end - start;
+                            (at - start).dot(run) / run.length_squared()
+                        });
+                        worst = worst.max((here - there).abs());
+                        compared += 1;
+                        assert!(
+                            (here - there).abs() <= TOLERANCE,
+                            "{} and {}: side {side} is read at {here} and {there}",
+                            first.name,
+                            second.name
+                        );
+                    }
+                }
+            }
+        }
+        println!("{compared} points of the edges {worst:e} apart, allowed {TOLERANCE:e}");
+        assert_eq!(compared, 917);
+    }
+
+    #[test]
+    fn a_picture_crosses_the_mirrors_through_the_centre_of_a_face_without_a_bend() {
+        const STEP: f64 = 1e-5;
+        const TOLERANCE: f64 = 7e-9;
+        let (mut worst, mut compared) = (0.0_f64, 0);
+        for scene in SCENES.iter() {
+            let last = scene.region.len() - 1;
+            for (covector, end) in scene.covectors.into_iter().zip([last, 1]) {
+                let normal = match scene.geometry {
+                    Geometry::Euclidean => covector.truncate().extend(0.0),
+                    Geometry::Spherical => covector,
+                    Geometry::Hyperbolic => covector.truncate().extend(-covector.z),
+                };
+                let size = distance(scene.geometry, scene.region[0], scene.region[end]);
+                for quarter in 1..4 {
+                    let mut weights = vec![0.0; scene.region.len()];
+                    weights[0] = 1.0 - f64::from(quarter) / 4.0;
+                    weights[end] = f64::from(quarter) / 4.0;
+                    let on_mirror = scene.between(&weights);
+                    let here = scene.map(on_mirror);
+                    let step = scene.map(on_mirror - STEP * size * normal) - here;
+                    let bend = step.dot(here.normalize()).abs() / step.length();
+                    worst = worst.max(bend);
+                    compared += 1;
+                    assert!(
+                        bend <= TOLERANCE,
+                        "{}: a line across the mirror to corner {end} turns by {bend:e} at {quarter} quarters",
+                        scene.name
+                    );
+                }
+            }
+        }
+        println!(
+            "{compared} crossings: {worst:e} of the step runs along the mirror, allowed {TOLERANCE:e}"
+        );
+        assert_eq!(compared, 1266);
+    }
 }

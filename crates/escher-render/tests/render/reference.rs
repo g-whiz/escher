@@ -6,8 +6,8 @@
 use astro_float_num::BigFloat;
 use escher_reference::{
     Complex, Matrix, Reference, Vector, add, apply, cross, difference, disk_to_half_plane,
-    disk_to_klein, div, dot, half_plane_to_disk, int, klein_to_disk, max, mul, normalize, num,
-    product, scale, sqrt, sub, unit, vector,
+    disk_to_klein, div, dot, form, half_plane_to_disk, int, klein_to_disk, max, mul, normalize,
+    num, product, scale, sqrt, sub, unit, vector,
 };
 
 pub(crate) fn from_disk(position: [f64; 2]) -> Vector {
@@ -405,24 +405,6 @@ pub(crate) enum MaskRule {
     Triangle([u32; 3]),
     Klein,
     Double([u32; 3]),
-    FaceTriangle { corner: usize, order: u32 },
-    FaceRegion { sides: u32, shape: RegionShape },
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum RegionShape {
-    CentreAfter,
-    CentreBefore,
-    BothOn,
-}
-
-impl RegionShape {
-    pub(crate) const fn foot(self) -> usize {
-        match self {
-            Self::CentreAfter | Self::BothOn => 1,
-            Self::CentreBefore => 2,
-        }
-    }
 }
 
 pub(crate) type Flat = [BigFloat; 2];
@@ -587,14 +569,6 @@ impl ExactMask {
                 let [first, second, third] = flat_triangle(reference, orders);
                 let mirrored = reflect_flat(&third, &first, &second);
                 vec![first, mirrored, second, third]
-            }
-            MaskRule::FaceTriangle { corner, order } => {
-                let direction = face_direction(measure, &vertices, corner);
-                face_triangle(reference, corner, order, &direction).to_vec()
-            }
-            MaskRule::FaceRegion { sides, shape } => {
-                let direction = direction_toward(measure, &vertices[0], &vertices[shape.foot()]);
-                face_region(reference, sides, shape, &direction)
             }
         };
         assert_eq!(polygon.len(), vertices.len(), "{rule:?}");
@@ -987,19 +961,80 @@ pub(crate) fn edge_middle(polygon: &[Flat], edge: usize) -> Flat {
     )
 }
 
-pub(crate) fn face_region(
-    reference: &mut Reference,
-    sides: u32,
-    shape: RegionShape,
-    direction: &Flat,
-) -> Vec<Flat> {
-    let face = region_face(reference, sides, direction);
-    let middle = |edge: usize| edge_middle(&face, edge);
-    let origin = [int(0), int(0)];
-    match shape {
-        RegionShape::CentreAfter => vec![origin, middle(0), face[0].clone()],
-        RegionShape::CentreBefore => vec![origin, face[face.len() - 1].clone(), middle(0)],
-        RegionShape::BothOn => vec![origin, middle(0), face[0].clone(), middle(1)],
+#[derive(Clone)]
+pub(crate) struct ExactFaceMap {
+    measure: Measure,
+    centre: Vector,
+    axes: [Vector; 2],
+    reach: BigFloat,
+    middle: Flat,
+}
+
+impl ExactFaceMap {
+    pub(crate) fn new(measure: Measure, centre: &Vector, foot: &Vector, middle: &Flat) -> Self {
+        let [centre, foot] = [centre, foot].map(|point| oriented(measure, centre, point));
+        let level = Self::level(measure, &centre, &foot);
+        let toward = difference(&foot, &scale(&level, &centre));
+        let length = sqrt(&Self::inner(measure, &toward, &toward));
+        let along = scale(&div(&int(1), &length), &toward);
+        let across = match measure {
+            Measure::Euclidean => [along[1].neg(), along[0].clone(), int(0)],
+            Measure::Spherical => cross(&centre, &along),
+            Measure::Hyperbolic => {
+                let [x, y, z] = cross(&centre, &along);
+                [x, y, z.neg()]
+            }
+        };
+        Self {
+            measure,
+            reach: div(&length, &level),
+            axes: [along, across],
+            middle: middle.clone(),
+            centre,
+        }
+    }
+
+    fn inner(measure: Measure, x: &Vector, y: &Vector) -> BigFloat {
+        match measure {
+            Measure::Euclidean | Measure::Spherical => dot(x, y),
+            Measure::Hyperbolic => form(x, y),
+        }
+    }
+
+    fn level(measure: Measure, centre: &Vector, point: &Vector) -> BigFloat {
+        match measure {
+            Measure::Euclidean => point[2].clone(),
+            Measure::Spherical => dot(centre, point),
+            Measure::Hyperbolic => form(centre, point).neg(),
+        }
+    }
+
+    pub(crate) fn map(&self, point: &Vector) -> Flat {
+        let level = Self::level(self.measure, &self.centre, point);
+        assert!(level.is_positive(), "a point lies outside the face map");
+        let away = difference(point, &scale(&level, &self.centre));
+        let unit = mul(&level, &self.reach);
+        let position = self
+            .axes
+            .each_ref()
+            .map(|axis| div(&Self::inner(self.measure, axis, &away), &unit));
+        flat_turn(&self.middle, &position)
+    }
+
+    pub(crate) fn inverse(&self, flat: &Flat) -> Vector {
+        let back = [self.middle[0].clone(), self.middle[1].neg()];
+        let position = flat_scale(
+            &div(&self.reach, &flat_dot(&back, &back)),
+            &flat_turn(&back, flat),
+        );
+        let moved = self
+            .axes
+            .iter()
+            .zip(&position)
+            .fold(self.centre.clone(), |total, (axis, value)| {
+                add_vectors(&total, &scale(value, axis))
+            });
+        oriented(self.measure, &self.centre, &moved)
     }
 }
 
@@ -1022,6 +1057,7 @@ pub(crate) struct ExactFace {
     pub(crate) elements: Vec<FaceElement>,
     pub(crate) triangle: [Flat; 3],
     pub(crate) polygon: Vec<Flat>,
+    pub(crate) map: ExactFaceMap,
 }
 
 impl ExactFace {
@@ -1060,6 +1096,7 @@ impl ExactFace {
         }
         Self {
             corner,
+            map: ExactFaceMap::new(measure, &vertices[corner], &vertices[2], &triangle[2]),
             elements,
             triangle,
             polygon,

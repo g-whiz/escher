@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Status | Draft |
-| Date | 2026-11-19 |
+| Date | 2026-12-23 |
 | Applies to | The representation of points and isometries in Escher, the model maps, the geometric constructions, and the distance computations |
 
 ## Abstract
@@ -34,7 +34,7 @@ A primary source sometimes states a result only as an exercise, which it does no
 
 Locators in [BEA], [RAT], and [DUN86] are printed page numbers. [RAT] is cited in its first edition, and its numbering may differ in later editions.
 
-Names with accented letters are written in ASCII transliteration, such as Poincare, Mobius, Celinska-Kopczynska, and Kopczynski. Quotations from sources are also transliterated to ASCII, with Greek letters written as LaTeX commands and an elided passage written as "...". All web sources were accessed on 2026-11-15. Wikipedia and MathWorld URLs are formed from the page titles that the research reports name, and Wikipedia pages carry no revision identifier.
+Names with accented letters are written in ASCII transliteration, such as Poincare, Mobius, Celinska-Kopczynska, and Kopczynski. Quotations from sources are also transliterated to ASCII, with Greek letters written as LaTeX commands and an elided passage written as "...". All web sources were accessed on 2026-11-15, except [BRILL], [DAS], [IZMESTIEV], [PETRUNIN], and [VEBLEN], which were read later. Wikipedia and MathWorld URLs are formed from the page titles that the research reports name, and Wikipedia pages carry no revision identifier.
 
 ### 2.2. Symbols
 
@@ -123,6 +123,7 @@ These notes qualify the table:
 - [CFKP], pp. 71-72, proves that the connecting maps of Section 4.1 are isometries by pulling the metric back (P).
 - In the Klein distance, $a$ and $b$ are the ideal endpoints of the chord through $p$ and $q$. "The factor of one half is needed to make the curvature -1" [W-KLEIN] (S).
 - The Klein model is not conformal [W-KLEIN] (S), and its metric is anisotropic [CFKP], p. 71 (P).
+- "Isometries of the hyperbolic plane in the Cayley-Klein model are those projective transformations that map the interior of C to itself" [IZMESTIEV], Section 3.1, with $C$ the circle that bounds the model (P). Those that fix the origin are the restrictions to the disk of the linear maps of its plane that preserve the Euclidean norm [DAS], Remark 2.5.2 and Proposition 2.5.4 (P).
 - In the half-plane formula, $y_1$ and $y_2$ are the imaginary parts of $p_1$ and $p_2$ [W-HALFPLANE] (S).
 - The band model is in Section 5.
 
@@ -860,6 +861,8 @@ $$\mathrm{ReflectP} = \begin{pmatrix} -\cosh 2b & 0 & \sinh 2b \\ 0 & 1 & 0 \\ -
 
 The paper sets $\cosh 2b = 2\cosh^2 b - 1$ and $\sinh 2b = \sqrt{\cosh^2 2b - 1}$. It states that "the counterclockwise rotations, RotateP by $2\pi/p$ about $P$ and RotateQ by $2\pi/q$ about $Q$ are represented by the matrix products Reflect2 ReflectQ and ReflectP Reflect2, respectively" (P). The paper calls the segment $PQ$ the circumradius, and gives no formula for its length.
 
+[BRILL], Section 3, states without a proof how a regular polygon looks in the Klein model: "Consider now a regular hyperbolic polygon. It consists of equal geodesic edges. If we center it at the origin of the Klein disk, it looks exactly like the corresponding polygon in flat space" (P). Item 34 of Section 15.1 records what remains unproved.
+
 ### 10.5. Right-Angled Pentagons and Hexagons
 
 In a right-angled pentagon with consecutive sides $\ell_1, \dots, \ell_5$, "cosh $\ell_4$ = sinh $\ell_1$ sinh $\ell_2$, and its cyclic rotations", where $\ell_4$ is the side adjacent to neither $\ell_1$ nor $\ell_2$ (A). Given $\ell_1$ and $\ell_2$, the pentagon exists when $\sinh \ell_1 \sinh \ell_2 > 1$, and the other sides are (A):
@@ -1021,6 +1024,14 @@ The primary reference is [PHONG75], which nobody has read.
 
 The Blinn-Phong model replaces the reflection vector with the half vector $H = (L + V)/\lVert L + V \rVert$ and uses the specular term $(N \cdot H)^{\alpha'}$, with $\alpha' \approx 4\alpha$ to match Phong [W-BLINN] (S). [LEARNOPENGL] suggests a factor "between 2 and 4 times" (S). The primary reference is [BLINN77], which nobody has read.
 
+### 11.7. Central Projection
+
+[PETRUNIN], chapter "Spherical insights", section "The central projection", projects the open half-sphere $\Sigma^+$ with $z > 0$ from the centre of the sphere onto the plane $\Pi^+$ with $z = 1$, which touches the sphere at $(0, 0, 1)$ (P):
+
+$$(x, y, z) \mapsto \left(\frac{x}{z}, \frac{y}{z}, 1\right)$$
+
+The map is a bijection. It "sends nonempty intersections of the great circles with $\Sigma^+$ to the lines in $\Pi^+$", which the book proves.
+
 ## 12. The Euclidean Plane
 
 [RAT], Section 1.3, p. 14, defines the Euclidean angle $\theta(x, y)$ in $[0, \pi]$ between nonzero vectors $x$ and $y$ by $x \cdot y = \lvert x \rvert \lvert y \rvert \cos\theta(x, y)$, equation (1.3.3), and the Euclidean distance by $d_E(x, y) = \lvert x - y \rvert$, equation (1.3.4) (P). [RAT], Theorem 1.3.5, p. 19, states that for a function $\phi : E^n \to E^n$ these are equivalent: $\phi$ is an isometry, $\phi$ preserves distances, and $\phi$ "is of the form $\phi(x) = a + Ax$, where A is an orthogonal matrix and $a = \phi(0)$" (P).
@@ -1174,6 +1185,8 @@ Each open item is a candidate statement that no cited source states. It needs a 
 31. The half-turn about a point $c$ of the Euclidean plane other than the origin as the product of the reflections in two perpendicular lines through $c$, such as the horizontal and the vertical line through $c$, which in homogeneous coordinates is the matrix with the rows $(-1, 0, 2c_1)$, $(0, -1, 2c_2)$, and $(0, 0, 1)$. [DAVIS], Example 3.1.2, states the product of two reflections for lines through the origin only (Section 12), and [W-EUCLISO] gives the rotation about $p$ in complex form (S). No source read states the case of another centre. The design of `escher-domain` uses it for the half-turns of the domains of `22*`, `2*22`, and `2222`. A source or a Lean proof would close it.
 32. The glide reflection of the Euclidean plane as the reflection in a line composed with a translation along that line, in either order, and the statement that reflections and glide reflections are the only isometries of the plane that reverse orientation. Both rest only on [W-GLIDE] (S) (Section 12). [RAT], p. 399, uses a glide reflection without defining it. The design of `escher-domain` uses both for the glide reflections of the domains of `xx`, `*x`, and `22x` and for its one kind of a reversing pairing that is not a mirror. A primary source or a Lean proof would close it.
 33. The rotary reflection of the sphere as a rotation about an axis through the centre composed with the reflection in the plane through the centre perpendicular to that axis, and the statement that every isometry of $S^2$ that reverses orientation is a rotary reflection, with the reflection in a great circle as its case of the rotation through 0 and the antipodal map $x \mapsto -x$ as its case of the rotation through $\pi$. [RAT] Theorem 5.4.2, p. 171, states that every orthogonal matrix is conjugate in $O(n)$ to a block diagonal matrix of the blocks $B(\theta)$ (Section 11.1). The theorem states no case for $n = 3$ and names no rotary reflection. Applying the theorem to $n = 3$ and the determinant $-1$, reading the result as a rotary reflection, and reading its two ends as the reflection and the antipodal map, are a reader's steps, which no source prints. No other source that this document cites uses the term. Conway, Burgiel, and Goodman-Strauss, The Symmetries of Things, p. 324, use the term "rotatory reflection" for four of the groups of their Chapter 22, "The Achiral Quarter Groups", without a definition or a classification, and this document does not cite them for it. The design of `escher-domain` uses the statement for its kind `RotaryReflection`, the one kind of a reversing pairing of a spherical domain that is not a mirror, and for the pairings of the domains of `nx` and `x`. A source that states it in words, or a Lean proof, would close it.
+34. The regular polygon in the projection from its centre: that a regular polygon with any number of corners is a regular flat polygon with as many corners, and its rotations and reflections are those of the flat polygon, in the Klein model when a hyperbolic polygon is centred at the origin, and in the central projection of Section 11.7 when a spherical polygon is centred at $(0, 0, 1)$ and lies inside the open half-sphere about it. No source read states it for the sphere, and [BRILL] states the hyperbolic polygon without a proof (Section 10.4). The nearest statements on the symmetries are those of [DAS] (Section 3.1) and Theorem 2.1.3 of [RAT] (Section 11.1), that the isometries are linear. The project records it as `UNV-57` of `docs/design/poc-plan.md`. A source that proves it, or a Lean proof, would close it.
+35. The common edge of two polygons: that, when two polygons of item 34 share an edge and each is projected from its own centre, each point of the edge divides the two flat edges in the same ratio. No source read states it. The nearest statements are the isometries of the Klein model as projective transformations [IZMESTIEV] (Section 3.1), and "A projectivity between one-dimensional primitive forms is uniquely determined when three pairs of homologous elements are given" [VEBLEN], Theorem 17, p. 95 (P). The project records it as `UNV-58` of `docs/design/poc-plan.md`. A source or a Lean proof would close it.
 
 ### 15.2. Claims That Rest on Summaries or Secondary Sources
 
@@ -1219,19 +1232,24 @@ These sources were not read in full, and `docs/research/source-requests.md` reco
 - [B2] Bulatov, V., "Artistic Models of the Hyperbolic Geometry", Gathering for Gardner 9, Atlanta, 2010-03-25, <https://www.bulatov.org/math/1003/index.html>, with the ring page <https://www.bulatov.org/math/1003/index_ring.html>.
 - [B3] Bulatov, V., "Bending Hyperbolic Kaleidoscopes", Bridges 2011 talk, <https://www.bulatov.org/math/1107/index_talk_web.html>.
 - [BEA] Beardon, A. F., The Geometry of Discrete Groups, Springer Graduate Texts in Mathematics 91, 1983, softcover reprint of the first edition. Locators are printed page numbers. The PDF page is the printed page plus 12. Read in part: Chapters 3 and 7, Sections 4.2, 4.3, and 5.3, Chapters 9 and 10, and parts of Chapters 8 and 11, with a search of the text of the whole book.
+- [BRILL] Brill, D. R., "Lattice Universes in 2+1-dimensional gravity", Classical and Quantum Gravity 21, S97, 2004, arXiv:gr-qc/0312033, <https://arxiv.org/abs/gr-qc/0312033>. Read in part.
 - [BUL11] Bulatov, V., "Bending Hyperbolic Kaleidoscopes", Bridges 2011 paper, <https://www.bulatov.org/math/1107/Bulatov(2011)Bending_Hyperbolic_Kaleidoscopes_paper.pdf>.
 - [CFKP] Cannon, J. W., Floyd, W. J., Kenyon, R., and W. R. Parry, "Hyperbolic Geometry", in Flavors of Geometry, MSRI Publications 31, pp. 59-115, 1997, <https://library.slmath.org/books/Book31/files/cannon.pdf>.
 - [CS] Weeks, J., Curved Spaces source code, 2021, GitHub mirror, <https://github.com/swedneck/Curved-Spaces>.
+- [DAS] Das, T., Simmons, D., and M. Urbanski, Geometry and Dynamics in Gromov Hyperbolic Metric Spaces, with an Emphasis on Non-Proper Settings, arXiv:1409.2155, <https://arxiv.org/abs/1409.2155>. Read in part.
 - [DAVIS] Davis, M. W., The Geometry and Topology of Coxeter Groups, 2008. Locators are printed page numbers. The PDF page is the printed page plus 16.
 - [DUN07] Dunham, D., "Creating Regular Repeating Hyperbolic Patterns", Math and Design, Blumenau, 2007.
 - [DUN86] Dunham, D., "Hyperbolic Symmetry", Computers and Mathematics with Applications 12B(1/2), pp. 139-153, 1986. Read in full. Locators are printed page numbers.
 - [GL21] The Khronos Group, OpenGL 2.1 reference pages for glOrtho, glFrustum, and gluPerspective, <https://registry.khronos.org/OpenGL-Refpages/gl2.1/>.
 - [HR] Kopczynski, E., et al., HyperRogue source code, master branch, files `hyperpoint.cpp`, `classes.cpp`, and `hyper.h`, <https://github.com/zenorogue/hyperrogue>.
 - [HT] Schrauth, M., Thurn, Y., Goth, F., Portela, J. S. E., Herdt, D., and F. Dusel, "HYPERTILING - a high performance Python library for the generation and visualization of hyperbolic lattices", arXiv:2309.10844v3, 2024-06-26, <https://arxiv.org/abs/2309.10844>. Equation numbers are those of the PDF of version 3.
+- [IZMESTIEV] Izmestiev, I., "A porism for cyclic quadrilaterals, butterfly theorems, and hyperbolic geometry", arXiv:1408.2247, <https://arxiv.org/abs/1408.2247>. Read in part.
 - [KC19] Kopczynski, E. and D. Celinska-Kopczynska, "Conformal Mappings of the Hyperbolic Plane to Arbitrary Shapes", Bridges 2019, pp. 91-98, <https://archive.bridgesmathart.org/2019/bridges2019-91.pdf>.
 - [KC24] Celinska-Kopczynska, D. and E. Kopczynski, "Numerical Aspects of Hyperbolic Geometry", arXiv:2404.09039v1, 2024-04-13, <https://arxiv.org/abs/2404.09039>.
+- [PETRUNIN] Petrunin, A., Euclidean Plane and its Relatives, arXiv:1302.1630, <https://arxiv.org/abs/1302.1630>. Read in part.
 - [RAT] Ratcliffe, J. G., Foundations of Hyperbolic Manifolds, Springer Graduate Texts in Mathematics 149, first edition, 1994. Locators are the numbering and printed page numbers of the first edition. The PDF page is the printed page plus 11. Read in part: the passages that this document and `docs/research/fundamental-domains.md` cite, in Chapters 1, 2, 3, 4, 6, 7, 9, 11, and 13, with a search of the text of the whole book.
 - [SYMMHUB] SymmHub source code, commit f2d19cb. File paths are relative to the root of the repository.
+- [VEBLEN] Veblen, O. and J. W. Young, Projective Geometry, volume 1, 1910. Read in part.
 - [VGRG] von Gagern, M. and J. Richter-Gebert, "Hyperbolization of Euclidean Ornaments", Electronic Journal of Combinatorics 16(2), #R12, 2009.
 
 ### 16.2. Papers Read Through Summaries

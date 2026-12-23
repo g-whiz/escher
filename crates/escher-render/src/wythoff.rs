@@ -278,12 +278,9 @@ impl Wythoff {
         self.orders
     }
 
+    #[cfg(test)]
     pub(crate) fn generator(&self) -> DVec3 {
         self.generator
-    }
-
-    pub(crate) fn perpendicular(&self, side: usize) -> Option<DVec3> {
-        self.perpendiculars[side]
     }
 
     pub(crate) fn foot(&self, side: usize) -> Option<DVec3> {

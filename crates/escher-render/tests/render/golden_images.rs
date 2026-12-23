@@ -8,8 +8,8 @@ use escher_signature::{Geometry, Signature};
 use glam::{DMat2, DMat3, DVec2, DVec3};
 
 use crate::reference::{
-    self, ExactFace, ExactMask, ExactWythoff, Flat, MaskRule, Measure, ReferenceExt, Wall,
-    centre_mirror,
+    self, ExactFace, ExactFaceMap, ExactMask, ExactWythoff, Flat, MaskRule, Measure, ReferenceExt,
+    Wall, centre_mirror,
 };
 use crate::{
     BorderUnit, Colour, CosetFill, Fill, HyperbolicModel, Image, Masks, Paint, RenderOptions,
@@ -1139,31 +1139,6 @@ pub(crate) fn exact_face(
     )
 }
 
-pub(crate) fn face_triangle_mask(
-    reference: &mut Reference,
-    text: &str,
-    domain: &FundamentalDomain,
-    marks: [bool; 3],
-) -> ExactMask {
-    let corner = face_corner(marks);
-    let vertices: Vec<[f64; 3]> = domain.vertices().iter().map(DVec3::to_array).collect();
-    let covectors: Vec<[f64; 3]> = domain
-        .sides()
-        .iter()
-        .map(|side| side.covector().to_array())
-        .collect();
-    ExactMask::new(
-        reference,
-        Measure::of(domain.geometry()),
-        &vertices,
-        &covectors,
-        MaskRule::FaceTriangle {
-            corner,
-            order: signature_orders(text)[corner],
-        },
-    )
-}
-
 pub(crate) fn letter(side: usize) -> Letter {
     Letter::generator(u8::try_from(side).unwrap_or(u8::MAX))
 }
@@ -1876,6 +1851,7 @@ pub(crate) struct ExactType {
     pub(crate) polygon: Vec<Flat>,
     pub(crate) starts: Vec<(usize, usize)>,
     pub(crate) region: Vec<Vector>,
+    pub(crate) map: ExactFaceMap,
 }
 
 fn nearest_middle(reference: &mut Reference, polygon: &[Flat], point: &Flat) -> usize {
@@ -1964,6 +1940,12 @@ impl ExactType {
         Self {
             rule,
             words,
+            map: ExactFaceMap::new(
+                measure,
+                &region[0],
+                &foot(rule.centre),
+                &reference::edge_middle(&polygon, 0),
+            ),
             flats,
             polygon,
             starts,

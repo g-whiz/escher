@@ -5,7 +5,7 @@ use escher_domain::{FundamentalDomain, PairingKind};
 use escher_geometry::{euclidean, hyperbolic, spherical};
 use escher_group::{Colouring, Letter};
 use escher_signature::Geometry;
-use glam::{DVec2, DVec3};
+use glam::{DMat3, DVec2, DVec3};
 
 use crate::colour::{Colour, checked_presentation, encode};
 use crate::error::{Error, MASKS, RENDER_MASK, Result};
@@ -459,42 +459,11 @@ pub(crate) struct MaskMap {
 
 impl MaskMap {
     pub(crate) fn new(domain: &FundamentalDomain) -> Option<Self> {
-        Self::with_polygon(domain, |centre| mask_polygon(domain, centre))
-    }
-
-    pub(crate) fn onto(domain: &FundamentalDomain, polygon: Vec<DVec2>) -> Option<Self> {
-        Self::with_polygon(domain, |_| Some(polygon))
-    }
-
-    pub(crate) fn region(
-        geometry: Geometry,
-        vertices: Vec<DVec3>,
-        covectors: Vec<DVec3>,
-        polygon: Vec<DVec2>,
-    ) -> Option<Self> {
-        let centre = vertex_centre(geometry, &vertices)?;
-        Self::build(geometry, vertices, covectors, centre, polygon)
-    }
-
-    fn with_polygon(
-        domain: &FundamentalDomain,
-        polygon_of: impl FnOnce(DVec3) -> Option<Vec<DVec2>>,
-    ) -> Option<Self> {
         let geometry = domain.geometry();
         let vertices = domain.vertices().to_vec();
         let centre = vertex_centre(geometry, &vertices)?;
-        let polygon = polygon_of(centre)?;
+        let polygon = mask_polygon(domain, centre)?;
         let covectors = domain.sides().iter().map(|side| side.covector()).collect();
-        Self::build(geometry, vertices, covectors, centre, polygon)
-    }
-
-    fn build(
-        geometry: Geometry,
-        vertices: Vec<DVec3>,
-        covectors: Vec<DVec3>,
-        centre: DVec3,
-        polygon: Vec<DVec2>,
-    ) -> Option<Self> {
         let count = vertices.len();
         let flat_centre = polygon.iter().sum::<DVec2>() / to_f64(count);
         let lengths = (0..count)
@@ -606,6 +575,11 @@ pub(crate) fn distance(geometry: Geometry, first: DVec3, second: DVec3) -> f64 {
     }
 }
 
+pub(crate) fn projected(matrix: DMat3, point: DVec3) -> Option<DVec2> {
+    let image = matrix * point;
+    (image.z > 0.0).then(|| image.truncate() / image.z)
+}
+
 fn mask_polygon(domain: &FundamentalDomain, centre: DVec3) -> Option<Vec<DVec2>> {
     let sides = domain.sides();
     let mirrors = sides
@@ -625,15 +599,10 @@ fn mask_polygon(domain: &FundamentalDomain, centre: DVec3) -> Option<Vec<DVec2>>
         }
         (Geometry::Hyperbolic, 4.., true) | (Geometry::Hyperbolic, 6.., false) => {
             let recentre = hyperbolic::inverse(hyperbolic::translation(centre));
-            Some(
-                vertices
-                    .iter()
-                    .map(|&vertex| {
-                        let moved = recentre * vertex;
-                        DVec2::new(moved.x / moved.z, moved.y / moved.z)
-                    })
-                    .collect(),
-            )
+            vertices
+                .iter()
+                .map(|&vertex| projected(recentre, vertex))
+                .collect()
         }
         (Geometry::Hyperbolic | Geometry::Spherical, 4, false) => {
             let [first, second, third] =
@@ -697,14 +666,13 @@ mod tests {
     use crate::golden_images::SEVERAL_SET;
     use crate::golden_images::{
         GOLDEN_SIZE, MASK_GOLDEN_IMAGES, arrangements, arrangements_with, colouring,
-        domain_with_settings, exact_face, exact_mask, exact_pictures, face_triangle_mask,
-        golden_colouring, gradient, least_arrangements, marks_text, mask_domains, mask_rule,
-        picture_arrangements, picture_tilings, renderer, several_face, several_firsts,
-        signature_orders, texel_index, type_rules, whole_face,
+        domain_with_settings, exact_face, exact_mask, exact_pictures, golden_colouring, gradient,
+        least_arrangements, marks_text, mask_domains, mask_rule, picture_arrangements,
+        picture_tilings, renderer, several_face, several_firsts, texel_index, whole_face,
     };
     use crate::image::{Image, Placement, sample};
     use crate::options::RenderOptions;
-    use crate::reference::{ExactMask, ExactPlacement, Flat, MaskRule, RegionShape};
+    use crate::reference::{ExactMask, ExactPlacement, Flat, MaskRule};
     use crate::whole_face::{
         EdgeMeeting, PICTURE_COUNTS, WHOLE_FACE_SET, face_mask_styles, uniform_firsts,
     };
@@ -840,9 +808,6 @@ mod tests {
                 (3, orders, [polygon[0], polygon[2], polygon[3]])
             }
             MaskRule::Klein | MaskRule::Plane => return 2,
-            MaskRule::FaceTriangle { .. } | MaskRule::FaceRegion { .. } => {
-                panic!("{name}: a domain has no face triangle or face region rule")
-            }
         };
         for (vertex, expected) in table_angles(orders).into_iter().enumerate() {
             let angle = corner_angle(
@@ -1079,232 +1044,6 @@ mod tests {
         );
         assert!(compared >= 1500, "{compared}");
     }
-
-    struct FaceTriangle {
-        name: String,
-        text: &'static str,
-        marks: [bool; 3],
-        domain: FundamentalDomain,
-        map: MaskMap,
-    }
-
-    static FACE_TRIANGLES: LazyLock<Vec<FaceTriangle>> = LazyLock::new(|| {
-        WHOLE_FACE_SET
-            .iter()
-            .map(|&(text, marks)| {
-                let domain = domain_with_settings(text, &[]);
-                let name = format!("{text} {}", marks_text(marks));
-                let map = whole_face(&domain, marks)
-                    .face_map()
-                    .cloned()
-                    .unwrap_or_else(|| panic!("{name} has no face mask map"));
-                FaceTriangle {
-                    name,
-                    text,
-                    marks,
-                    domain,
-                    map,
-                }
-            })
-            .collect()
-    });
-
-    impl FaceTriangle {
-        fn exact(&self, reference: &mut Reference) -> ExactMask {
-            face_triangle_mask(reference, self.text, &self.domain, self.marks)
-        }
-    }
-
-    proptest! {
-        #![proptest_config(ProptestConfig::with_cases(512))]
-        #[test]
-        fn face_triangle_map_carries_a_point_of_the_domain_into_the_triangle_and_back(
-            index in any::<prop::sample::Index>(),
-            weights in prop::collection::vec(1e-3..1.0_f64, 3),
-        ) {
-            let scene = index.get(&FACE_TRIANGLES);
-            let point = chart_point(&scene.map, &weights);
-            let mut reference = Reference::new();
-            let exact = scene.exact(&mut reference);
-            let (outside, error) = round_trip_error(&mut reference, &exact, &scene.map, point)
-                .unwrap_or_else(|failure| panic!("{}: {failure}", scene.name));
-            prop_assert!(outside <= OUTSIDE_TOLERANCE, "{}: {} lies {:e} outside", scene.name, point, outside);
-            prop_assert!(error <= ROUND_TRIP_TOLERANCE, "{}: {} returns {:e} away", scene.name, point, error);
-        }
-    }
-
-    #[test]
-    fn face_triangle_map_carries_the_vertices_and_the_centre_to_their_flat_points_and_back() {
-        let mut reference = Reference::new();
-        let mut worst = Worst::default();
-        for scene in FACE_TRIANGLES.iter() {
-            let exact = scene.exact(&mut reference);
-            vertex_round_trips(&mut reference, &scene.name, &scene.map, &exact, &mut worst);
-        }
-        report_vertex_round_trips(&worst);
-        assert_eq!(worst.compared, 3 * WHOLE_FACE_SET.len());
-    }
-
-    #[test]
-    fn face_triangle_map_sends_each_side_to_its_edge_in_proportion_to_distance_along_the_side() {
-        let mut reference = Reference::new();
-        let (mut worst, mut compared) = (0.0_f64, 0);
-        for scene in FACE_TRIANGLES.iter() {
-            let exact = scene.exact(&mut reference);
-            compared +=
-                edge_fraction_gaps(&mut reference, &scene.name, &scene.map, &exact, &mut worst);
-        }
-        println!(
-            "{compared} points of the sides: {worst:e} from their edges, allowed {EDGE_FRACTION_TOLERANCE:e}"
-        );
-        assert_eq!(compared, 15 * WHOLE_FACE_SET.len());
-    }
-
-    struct FaceRegion {
-        name: String,
-        map: MaskMap,
-        sides: u32,
-        shape: RegionShape,
-    }
-
-    static FACE_REGIONS: LazyLock<Vec<FaceRegion>> = LazyLock::new(|| {
-        SEVERAL_SET
-            .iter()
-            .flat_map(|&(text, marks)| {
-                let (_, face) = several_face(text, marks);
-                type_rules(signature_orders(text), marks)
-                    .into_iter()
-                    .enumerate()
-                    .map(|(kind, rule)| {
-                        let name = format!("{text} {} type {}", marks_text(marks), rule.corner);
-                        let map = face
-                            .type_map(kind)
-                            .cloned()
-                            .unwrap_or_else(|| panic!("{name} has no region map"));
-                        let shape = if rule.both() {
-                            RegionShape::BothOn
-                        } else if rule.centre == (rule.corner + 1) % 3 {
-                            RegionShape::CentreAfter
-                        } else {
-                            RegionShape::CentreBefore
-                        };
-                        FaceRegion {
-                            name,
-                            map,
-                            sides: rule.sides,
-                            shape,
-                        }
-                    })
-                    .collect::<Vec<_>>()
-            })
-            .collect()
-    });
-
-    impl FaceRegion {
-        fn exact(&self, reference: &mut Reference) -> ExactMask {
-            let vertices: Vec<[f64; 3]> = self.map.vertices.iter().map(DVec3::to_array).collect();
-            let covectors: Vec<[f64; 3]> = self.map.covectors.iter().map(DVec3::to_array).collect();
-            ExactMask::new(
-                reference,
-                crate::reference::Measure::of(self.map.geometry),
-                &vertices,
-                &covectors,
-                MaskRule::FaceRegion {
-                    sides: self.sides,
-                    shape: self.shape,
-                },
-            )
-        }
-    }
-
-    proptest! {
-        #![proptest_config(ProptestConfig::with_cases(512))]
-        #[test]
-        fn region_map_carries_a_point_of_the_region_into_the_flat_region_and_back(
-            index in any::<prop::sample::Index>(),
-            weights in prop::collection::vec(1e-3..1.0_f64, 4),
-        ) {
-            let region = index.get(&FACE_REGIONS);
-            let point = chart_point(&region.map, &weights);
-            let mut reference = Reference::new();
-            let exact = region.exact(&mut reference);
-            let (outside, error) = round_trip_error(&mut reference, &exact, &region.map, point)
-                .unwrap_or_else(|failure| panic!("{}: {failure}", region.name));
-            prop_assert!(outside <= OUTSIDE_TOLERANCE, "{}: {} lies {:e} outside", region.name, point, outside);
-            prop_assert!(error <= ROUND_TRIP_TOLERANCE, "{}: {} returns {:e} away", region.name, point, error);
-        }
-    }
-
-    #[test]
-    fn region_map_carries_the_vertices_and_the_centre_to_their_flat_points_and_back() {
-        let mut reference = Reference::new();
-        let mut worst = Worst::default();
-        for region in FACE_REGIONS.iter() {
-            let exact = region.exact(&mut reference);
-            vertex_round_trips(
-                &mut reference,
-                &region.name,
-                &region.map,
-                &exact,
-                &mut worst,
-            );
-        }
-        report_vertex_round_trips(&worst);
-        assert_eq!(worst.compared, REGION_VERTICES);
-    }
-
-    #[test]
-    fn region_map_sends_each_side_to_its_edge_in_proportion_to_distance_along_the_side() {
-        let mut reference = Reference::new();
-        let (mut worst, mut compared) = (0.0_f64, 0);
-        for region in FACE_REGIONS.iter() {
-            let exact = region.exact(&mut reference);
-            compared += edge_fraction_gaps(
-                &mut reference,
-                &region.name,
-                &region.map,
-                &exact,
-                &mut worst,
-            );
-        }
-        println!(
-            "{compared} points of the sides: {worst:e} from their edges, allowed {EDGE_FRACTION_TOLERANCE:e}"
-        );
-        assert_eq!(compared, 5 * REGION_VERTICES);
-    }
-
-    #[test]
-    fn each_region_is_convex_counterclockwise_and_holds_its_centre_inside_every_side() {
-        let mut reference = Reference::new();
-        let mut sides = 0;
-        for region in FACE_REGIONS.iter() {
-            let exact = region.exact(&mut reference);
-            let charts: Vec<escher_reference::Vector> = exact
-                .vertices
-                .iter()
-                .map(|vertex| exact.chart(vertex))
-                .collect();
-            let centre = exact.chart(&exact.centre);
-            let count = charts.len();
-            for side in 0..count {
-                let [start, end, next] =
-                    [side, side + 1, side + 2].map(|index| &charts[index % count]);
-                let run = escher_reference::difference(end, start);
-                let turn = exact.turn(&run, &escher_reference::difference(next, end));
-                let inside = exact.turn(&run, &escher_reference::difference(&centre, start));
-                assert!(
-                    turn.is_positive() && inside.is_positive(),
-                    "{}: side {side} turns {turn} and holds the centre at {inside}",
-                    region.name
-                );
-                sides += 1;
-            }
-        }
-        println!("{sides} sides");
-        assert_eq!(sides, REGION_VERTICES);
-    }
-
-    const REGION_VERTICES: usize = 159;
 
     #[test]
     fn mask_map_of_a_euclidean_domain_is_the_identity_of_the_plane() {

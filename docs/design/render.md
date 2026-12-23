@@ -117,6 +117,7 @@ Wythoff constructions and whole faces:
 - edge pairing, meeting: For each edge of each picture, the picture and edge across it with the flag turned or mirrored, and one entry of that pairing.
 - turned neighbour, mirrored neighbour: A neighbour whose picture is moved by an isometry that preserves or reverses orientation, as the masks show the pictures.
 - flat face polygon: The regular polygon $Q$, or $Q_X$ for picture $X$, on which the user paints the picture.
+- face mask map: The map from a face onto its flat face polygon (Section 5.31).
 - face mask: The image that `WholeFace::render_mask` draws for one picture.
 - arrangement placement: The placement of the flat polygons of an arrangement with several pictures at one shared scale (Section 5.37).
 
@@ -988,7 +989,7 @@ These are the parts of a regular construction:
 2. For a construction with two or three face types, take the steps of Section 5.35 instead. Refuse a construction with one face type that is not regular.
 3. Name $c$, $n$, $g$, $v$, $m$, and $e$.
 4. Build the side presentation with `side_presentation()`, in which $s_j$ stands for side $j$, and refuse a domain without one.
-5. Compute the angle $\psi$, the flat face polygon $Q$, the face triangle $F'$, and the flat reflections $A_m$ and $A_v$ of Section 5.31.
+5. Compute the angle $\psi$, the flat face polygon $Q$, and the flat reflections $A_m$ and $A_v$ of Section 5.31.
 6. List the $2n$ stabilizer elements as the words $(s_m s_v)^j$ and $(s_m s_v)^j s_m$ for $j$ from 0 to $n - 1$, in the order of $j$, the rotation word before the reflection word, with the flat matrix $A_w$ of each word $w$. The first word is the identity.
 7. Take as $\rho$ the one of $s_m s_v$ and $s_v s_m$ whose flat matrix carries the midpoint of edge 0 of $Q$ nearer to that of edge 1, $s_m s_v$ on a tie, and form for each edge $i$ the edge word $r_i = \rho^i \, s_e \, \rho^{-i}$, with $\rho^{-1}$ the other word.
 8. Build the face mask map of Section 5.31. When it cannot be built, refuse nothing, and every picture sample gives the fallback.
@@ -1047,21 +1048,27 @@ Each picture $X$ has its own polygon $Q_X$ (`DEC-125`). With $H_X$ the product o
 
 In the plane and the disk, each picture appears the same way up at the centre of its reference face. On the ball this holds for picture A only. Another picture keeps the direction toward its edge 0, but can appear turned or squashed on its reference face, or lie on the far side of the ball (point 62 of Section 12.3).
 
-The face triangle $F'$ has the vertices $F'_c = (0, 0)$, $F'_2 = \cos(\pi/n) \, (\cos \psi, \ \sin \psi)$, the midpoint of edge 0, and $F'_g$, which is $Q_{n-1}$ for $c = 0$ and $Q_0$ for $c = 1$. Vertex $F'_j$ stands for vertex $j$ of the domain.
+Let $M_0$ be the midpoint of edge 0, and $G'$ the vertex of $Q$ that stands for the generator point, $Q_{n-1}$ for $c = 0$ and $Q_0$ for $c = 1$. $A_m$ is the reflection in the line through the origin and $M_0$, and $A_v$ that in the line through the origin and $G'$, each the matrix $2 d d^{\mathsf{T}} - I$ for the unit direction $d$ of its line. The flat matrix of a word $w = t_1 \cdots t_k$ is $A_w = A_{t_1} \cdots A_{t_k}$.
 
-$A_m$ is the reflection in the line through $F'_c$ and $F'_2$, and $A_v$ that in the line through $F'_c$ and $F'_g$, each the matrix $2 d d^{\mathsf{T}} - I$ for the unit direction $d$ of its line. The flat matrix of a word $w = t_1 \cdots t_k$ is $A_w = A_{t_1} \cdots A_{t_k}$.
+The face mask map $M_F$ carries a point of the domain to a point of $Q$ by one projection of the whole face from its centre (`DEC-116`):
 
-The face mask map $M_F$ is the mask map of Section 5.23 with $F'$ in place of the mask polygon (`DEC-116`).
+1. Compute $y = T_c x$, with $T_c$ the inverse of the translation that takes $(0, 0, 1)$ to $V_c$. Give the fallback when $y_3 > 0$ is false. In the plane, $y_3 = 1$.
+2. $\pi(y) = (y_1 / y_3, \ y_2 / y_3)$, which is the map to the Klein model or the central projection of the sphere (Sections 4.2 and 11.7 of the geometry reference).
+3. $M_F(x) = B \, \pi(y)$, with $B$ the rotation and scaling that carries $\pi(T_c V_2)$ to $M_0$.
+
+On the sphere, the map cannot be built when $V_2$, the midpoint of edge 0 of the reference face, lies outside the open half-sphere about $V_c$. This is the only such case.
+
+The projection takes geodesics to straight lines (Sections 3.1 and 11.7 of the geometry reference), and in the plane $M_F$ is a similarity. That it takes a hyperbolic or spherical reference face onto $Q$, and each stabilizer element $w$ to $A_w$, is `UNV-57`.
 
 The value of a converged sample that is not a border sample comes from these steps:
 
 1. Compute the coset $a$ = `trace(0, w)` for the side sequence as the word $w = s_{i_1} \cdots s_{i_k}$. This is the forward trace, and not the reversed trace of inverse columns of `colour_of`.
 2. Take the stabilizer element of $a$, the picture $X$ and the word $w_a$, with its flat matrix, which `WholeFaceFill::new` computes once for each coset.
-3. Compute $M_F(x)$. The fallback of Section 5.23, or a whole face without a face mask map, gives the backing colour $b$ of Section 5.20 here, and the background for a solid paint.
+3. Compute $M_F(x)$. Its fallback, or a whole face without a face mask map, gives the backing colour $b$ of Section 5.20 here, and the background for a solid paint.
 4. The picture point is $q = R_X A_{w_a} M_F(x)$, a point of $Q_X$.
 5. Take the paint of picture $X$: its colour, or the value that steps 2 to 5 of Section 5.20 give for the flat point $q$, with the placement of $Q_X$ of Section 5.32 at the size of the image.
 
-RND-59 and RND-60 hold for this value. The picture is whole on each face: it neither splits nor doubles at the lines between the $2n$ wedges, and it continues across an edge as the masks laid edge to edge show. That the steps give the right point of the picture is `UNV-46` for one picture and `UNV-53` for several.
+RND-59 and RND-60 hold for this value. The picture is whole on each face: it neither splits, doubles, nor bends at the mirrors through the centre of the face. It also continues across an edge as the masks laid edge to edge show, for which the two faces must read their common edge alike (`UNV-58`). That the steps give the right point of the picture is `UNV-46` for one picture and `UNV-53` for several.
 
 RND-73. With `Fill::WholeFace`, the renderer MUST compute the value of each sample by the steps of this section, or of Section 5.37, from the folded point, the side sequence, and the fill only, through one private function of `whole_face.rs`, because a picture that the render read through another map would not continue across the edges as the face mask shows.
 
@@ -1146,17 +1153,16 @@ Each face type at corner $k$, with $a_k$ active sides through it, has these part
 - The region $R_k$, the part of the domain that the face holds: when $a_k = 1$, the triangle $V_k$, $F_{m_k}$, $G$, and when $a_k = 2$, the quadrilateral $V_k$, $F_{k+1}$, $G$, $F_k$. The reference face $P_k$ is the union of its $2 n_k$ images (`UNV-48`).
 - The domain edges: the segment from $G$ to $F_{m_k}$ is half of edge 0 of $P_k$, and when $a_k = 2$, the segment from $G$ to $F_{v_k}$ is half of edge 1. The edges are numbered counterclockwise.
 - The flat face polygon $Q_k$: the regular $N_k$-gon of Section 5.31 at the angle $\psi_k$, with the circumradius $1 / (2 \sin(\pi / N_k))$, so that every edge of every $Q_k$ has the length 1.
-- The flat region $R'_k$: the centre $O$ of $Q_k$ for $V_k$, the midpoint $M_0$ of edge 0 for $F_{m_k}$, for $G$ the vertex $Q_0$ when $m_k$ is side $k + 1$ and $Q_{N_k - 1}$ when $m_k$ is side $k$, and when $a_k = 2$ the midpoint $M_1$ of edge 1 for $F_{v_k}$.
-- The flat reflections: $A_{m_k}$ in the line through $O$ and $M_0$, and $A_{v_k}$ in the line through $O$ and the vertex of $R'_k$ for $G$ when $a_k = 1$, or $M_1$ when $a_k = 2$.
-- The region map $M_k$: Section 5.23 with $R_k$ in place of the domain and $R'_k$ in place of the mask polygon. Both list their vertices counterclockwise from $V_k$ and $O$. The covectors are those of the two sides through corner $k$ and of the perpendiculars $q_j$, each oriented by the signs $s_{kj}$ so that $R_k$ lies where its value is not positive.
-- The angle $\psi_k$: that of the table of Section 5.31 with $V_k$ in place of $V_c$ and the foot $F_{m_k}$, normalized with `normalize_point` for a hyperbolic or spherical domain, in place of $V_2$. For a picture $X$ of the type, $\psi_X$ takes $H_X V_k$ and $H_X F_{m_k}$, and $R_X$ is the rotation by $\psi_X - \psi_k$.
+- The flat points: the midpoints $M_0$ and $M_1$ of edges 0 and 1 of $Q_k$, and the vertex $G'$ that stands for $G$, which is $Q_0$ when $m_k$ is side $k + 1$ and $Q_{N_k - 1}$ when $m_k$ is side $k$.
+- The flat reflections: $A_{m_k}$ in the line through the origin and $M_0$, and $A_{v_k}$ in the line through the origin and $G'$ when $a_k = 1$, or $M_1$ when $a_k = 2$.
+- The angle $\psi_k$ and the face mask map $M_k$: those of Section 5.31 with $V_k$ in place of $V_c$ and the foot $F_{m_k}$, normalized with `normalize_point` for a hyperbolic or spherical domain, in place of $V_2$. For a picture $X$ of the type, $\psi_X$ takes $H_X V_k$ and $H_X F_{m_k}$, and $R_X$ is the rotation by $\psi_X - \psi_k$.
 
 For a regular construction these parts are those of Sections 5.29 and 5.31, whose flat polygon has the circumradius 1.
 
 `WholeFace::new` takes these steps after step 1 of Section 5.29:
 
 1. Build the side presentation, and refuse a domain without one.
-2. For each face type, in the order of the corners, compute the parts above. When a region map cannot be built, refuse nothing, and every picture sample of that type gives the fallback.
+2. For each face type, in the order of the corners, compute the parts above. When a face mask map cannot be built, refuse nothing, and every picture sample of that type gives the fallback.
 3. Compute $L$.
 
 `WholeFace::stabilizer` returns the words of every type other than the identity, one type after the other. A reflection in a side through two corners with a face appears twice, which changes no result of the search.
@@ -1195,7 +1201,7 @@ The value of a converged sample that is not a border sample comes from these ste
 1. Take the face type of the sample from the face that RND-66 gave for its border, with its corner $k$.
 2. Compute the coset $a$ of the forward trace (step 1 of Section 5.31).
 3. Take the stabilizer element of $a$ for that type, the picture $X$ and the word $w_a$, with its flat matrix.
-4. Compute $M_k(x)$. The fallback of Section 5.23, or a type without a region map, gives the colour of step 3 of Section 5.31.
+4. Compute $M_k(x)$. Its fallback, or a type without a face mask map, gives the colour of step 3 of Section 5.31.
 5. The picture point is $q = R_X A_{w_a} M_k(x)$, a point of $Q_X = R_X Q_k$.
 6. Take the paint of picture $X$ at $q$ as step 5 of Section 5.31 does.
 
@@ -1473,7 +1479,7 @@ The tests form these layers:
 | Locations and tiles | The rendered pixel at the same position, the regions that the drawn borders enclose, the number of basic tiles in each polygon, the same point after a drag, the distance of two tiles in the reference, the outline at border points, and the masks on both sides of an edge | A second path from the screen to the tiling, a tile that is split, merged, or lost when the view moves, and an outline that differs from the tile or the mask |
 | Decoding | Images and malformed streams that the tests write | A wrong expansion, a check after the allocation, and a panic |
 | Wythoff constructions | The face rule and the regions of the faces in the reference, on whole images | A wrong face rule or generator point, and a face or border on the wrong side |
-| Whole faces, with one and several face types | A walk over the faces in the reference, orbits computed from the coset table without the code of the crate, and arrangements worked by hand | A wrong stabilizer, picture, meeting, or flag, a picture split, doubled, or turned, and a mask at a scale of its own |
+| Whole faces, with one and several face types | A walk over the faces and the projection of a whole face in the reference, orbits computed from the coset table without the code of the crate, and arrangements worked by hand | A wrong stabilizer, picture, meeting, or flag, a picture split, doubled, or turned, and a mask at a scale of its own |
 | Centred views | The position of the corner and of the centre in the reference | A placement on the fold side, by the inverse, or in the wrong order with the viewing rotation |
 | Views and movements | The held point at the pointer after a drag or a zoom, the character of each movement, the bytes of the canonical view, the image of a centre corner, and the same view moved near the origin by a group element | A wrong movement, order of factors, sign, or model map, a needless product, and a pan limit that is too wide |
 | sRGB table | `encode`, near every threshold and cell end and on random inputs | A changed output byte |
@@ -1492,6 +1498,7 @@ Section 7 of the plan names these groups of tests as the checks of its unverifie
 | "Face oracle" | Whole images against the segments from $G$ to the feet | A change of face away from an edge, and a wrong face |
 | "Known faces" | The pixel of a rendered image at a point between each corner and $G$ | A face type with the colour of another |
 | "Stabilizer" | The matrices of the $2n$ words in the reference, and sample points of the face | A wrong stabilizer word, and a face that its images do not cover once |
+| "Face maps" | One projection of the whole face in the reference, the corners and edge midpoints of the flat polygon, and the two face types on one edge | A map that misses the flat polygon or bends at a mirror, and an edge that its two faces read differently |
 | "Edge pairing" | The involution with equal flags at both ends, and the vertex condition of [YUNCKEN2003] where no neighbour is mirrored | A pairing read from the wrong coset |
 | "Pairing geometry" | The element across each edge as a matrix in the reference, by the centre and the midpoint that it maps and by its determinant | A wrong partner or flag |
 | "Picture orbits" | The orbits of the cosets under the two mirrors, computed from the table | A wrong picture, base word, or number of pictures |
@@ -1504,7 +1511,7 @@ Section 7 of the plan names these groups of tests as the checks of its unverifie
 | "Type meetings" | The involution, and the type across each edge from the face rule | An edge that meets the wrong face type |
 | "Meeting geometry" | As "Pairing geometry", for several face types | A wrong partner or flag between two types |
 | "Several whole picture" | As "Whole picture", with its handedness check, for several face types | A picture of the wrong type, or one split or mirrored |
-| "Known translation fill" | The lattice of translations of `*442` with `111`, with no coset table and no region map | An error that the crate and the walk over the faces share |
+| "Known translation fill" | The lattice of translations of `*442` with `111`, with no coset table and no face mask map | An error that the crate and the walk over the faces share |
 | "Several seams" | As "Face seams", with the edge lengths on the masks | A seam that differs from the masks, and a mask at a scale of its own |
 | "Several upright pictures" | As "Upright pictures", in the plane and the disk | A picture of several types turned against its mask |
 
@@ -1595,6 +1602,8 @@ PLAN-3 of the plan requires this list. Each row names a statement that the code 
 | `UNV-52` | A base word of even length preserves orientation and carries $P$ onto the reference face of its picture, and the meetings between pictures, with their flags, are those of the tiling | 5.30, 5.32 |
 | `UNV-53` | The picture point of a sample for several pictures | 5.31 |
 | `UNV-54`, `UNV-55`, `UNV-56` | As `UNV-51`, `UNV-52`, and `UNV-53`, for several face types | 5.36, 5.37 |
+| `UNV-57` | The projection of a hyperbolic or spherical face from its centre is its flat face polygon, and takes the stabilizer to the flat matrices | 5.31, 5.35 |
+| `UNV-58` | Two hyperbolic or spherical faces that share an edge read it alike | 5.31, 5.32, 5.37 |
 | This design | The screen tangents of Sections 5.2, 5.9, and 5.16 are the partial derivatives of their maps, times $h$ | 5.2, 5.9, 5.16 |
 | This design | For a Euclidean domain, the side value at a point with last coordinate 1 is the distance to the wall | 5.8, 5.17, 8.1 |
 | This design | The wall of a side in the Klein model is the chord on which $c_i \cdot (s_1, s_2, 1) = 0$, and the mirrors of `*2222` are the lines of the grid of its rectangle, in the tests only | 8.1 |
@@ -1604,8 +1613,8 @@ PLAN-3 of the plan requires this list. Each row names a statement that the code 
 | This design | The closure gives exactly the pairs of colours that occur across a side, a normal subgroup gives at most two edges in a class, the carrying puts marked ends together, and the code colours differ for $N$ up to 896 | 5.19 |
 | This design | The corner order is the integer nearest to $\pi$ over the corner angle, step 5 of Section 5.24 gives a point at equal distance from the active sides, steps 5 to 7 succeed, and each active side has a corner with a face | 5.24, 5.26 |
 | This design | The conditions of Section 5.29 select exactly the regular constructions, and the table of Section 5.35 lists exactly those with two or three face types | 5.29, 5.35 |
-| This design | The flat matrices of the stabilizer words differ pairwise, and the map from a face onto its flat polygon is one to one and continuous across the lines between the wedges | 5.29, 5.31, 5.35 |
-| This design | $F_{m_k}$ is the midpoint of edge 0 of $P_k$, and $R_k$ is convex with its centre strictly inside it | 5.35 |
+| This design | The flat matrices of the stabilizer words differ pairwise | 5.29, 5.35 |
+| This design | $F_{m_k}$ is the midpoint of edge 0 of $P_k$ | 5.35 |
 | This design | $\mu$ is the image in the default view of the tangent toward the midpoint of edge 0, so a picture appears the same way up as Sections 5.31 and 5.37 state | 5.31, 5.37 |
 | This design | Masks laid edge to edge with their marks together show the seam of the render | 5.19, 5.32, 5.37 |
 | This design | The centred view shows the corner at the centre of the image with no added turn, and draws the same tiling | 5.34 |
@@ -1690,8 +1699,6 @@ Point 46. The fallback of an image fill without a `backing` (`DEC-89`, Section 5
 Point 47. The alpha of such an image fill (`DEC-89`, Section 5.20) is composited over the background. The alternative composites over the default colour of the coset.
 
 Point 51. A seam class whose carrying reaches an edge with both ends shows marks at both ends (`DEC-98`, Section 5.19), which asks for artwork that matches itself reversed. The alternatives are to refuse such a colouring, or a mark of another form that tells the two directions apart.
-
-Point 54. The face mask map (`DEC-116`, Section 5.31) distorts a picture in $2n$ symmetric wedges, more so where the corner $\pi/2 - \pi/n$ of $F'$ differs from the angle of the domain at vertex $g$. The alternative is a radial map of the whole face in a chart centred at the centre of the face.
 
 Point 56. An edge paired with itself by a turned neighbour has marks at both ends (`DEC-118`, Section 5.32). The alternative is a mark of another form.
 

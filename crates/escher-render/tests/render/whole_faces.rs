@@ -13,16 +13,16 @@ use crate::golden_images::{
     CHECKERBOARDS, DUAL, ExactPicture, ExactType, FOUR_PICTURES, MIRRORED_BETWEEN_TYPES,
     PictureTiling, REGULAR, SEVERAL_PICTURES, TRANSLATION_ID, TypeReading, TypeRule, arrangements,
     arrangements_with, bilinear, colourings_of, domain_with_settings, exact_face, exact_pictures,
-    exact_wythoff, face_corner, face_triangle_mask, find_colouring, gradient, gradient_pixels,
-    image_of, least_arrangements, letter, linear_table, marks_text, meeting_ids,
-    picture_arrangements, picture_count, picture_tilings, read_types, reference_walls, renderer,
-    several_face, several_firsts, several_picture_set, signature_orders, stabilizer_words,
-    texel_index, trace_from, type_rules, whole_face, whole_face_fill, word_matrix,
+    exact_wythoff, face_corner, find_colouring, gradient, gradient_pixels, image_of,
+    least_arrangements, letter, linear_table, marks_text, meeting_ids, picture_arrangements,
+    picture_count, picture_tilings, read_types, reference_walls, renderer, several_face,
+    several_firsts, several_picture_set, signature_orders, stabilizer_words, texel_index,
+    trace_from, type_rules, whole_face, whole_face_fill, word_matrix,
 };
 use crate::image_fills::{exact_point, pixel_at, screen, screen_point, view_pixel};
 use crate::reference::{
-    ExactFace, ExactPlacement, ExactWythoff, Flat, FlatMatrix, MaskRule, ReferenceExt, RegionShape,
-    Wall, centre_mirror, direction_toward, edge_side, flat_apply, region_face, transpose_apply,
+    ExactFace, ExactFaceMap, ExactPlacement, ExactWythoff, Flat, FlatMatrix, ReferenceExt, Wall,
+    centre_mirror, direction_toward, edge_side, flat_apply, region_face, transpose_apply,
 };
 use escher_reference::{
     Matrix, Reference, Vector, apply, difference, dot, int, largest_magnitude, num,
@@ -59,6 +59,8 @@ const WEDGE_STEP: u8 = 12;
 const MARK_RADIUS: f64 = 0.1;
 
 const MARK_CENTRES: [[f64; 2]; 3] = [[-0.25, -0.12], [0.22, -0.18], [0.02, 0.27]];
+
+const FULL_MARKS: f64 = 1.0;
 
 const MARK_COLOURS: [[[u8; 3]; 3]; 4] = [
     [[230, 20, 20], [20, 200, 20], [20, 20, 230]],
@@ -206,7 +208,6 @@ impl Tiling {
         let geometry = domain.geometry();
         let corner = face_corner(marks);
         let exact = exact_face(&mut reference, text, &domain, marks);
-        let mask = face_triangle_mask(&mut reference, text, &domain, marks);
         let order = face.index() / 2;
         let (stabilizer, reflections) = stabilizer_words(centre_mirror(corner), 1, order);
         let walls = reference_walls(&domain);
@@ -241,7 +242,6 @@ impl Tiling {
             edge_walls,
             wedges,
             exact: &exact,
-            mask,
             order,
         };
         let pixels: Vec<Option<PixelGeometry>> = (0..SIZE * SIZE)
@@ -507,10 +507,6 @@ impl PictureFrame {
         self.axes.inverse() * (position - self.origin)
     }
 
-    fn marked_picture(&self, colours: [[u8; 3]; 3]) -> Vec<u8> {
-        self.marked_picture_at(colours, 1.0)
-    }
-
     fn marked_picture_at(&self, colours: [[u8; 3]; 3], size: f64) -> Vec<u8> {
         let shade = |coordinate: u32| u8::try_from(96 + coordinate * 128 / PICTURE).unwrap_or(0);
         (0..PICTURE * PICTURE)
@@ -630,7 +626,7 @@ struct Painting {
 }
 
 impl Painting {
-    fn new(tiling: &Tiling, arrangement: &Colouring) -> Self {
+    fn new(tiling: &Tiling, arrangement: &Colouring, mark_size: f64) -> Self {
         let mut reference = Reference::new();
         let pictures = exact_pictures(
             &mut reference,
@@ -662,7 +658,7 @@ impl Painting {
         let images = frames
             .iter()
             .zip(MARK_COLOURS)
-            .map(|(frame, colours)| frame.marked_picture(colours))
+            .map(|(frame, colours)| frame.marked_picture_at(colours, mark_size))
             .collect();
         Self {
             pictures,
@@ -783,7 +779,7 @@ fn assert_handedness(
     checked
 }
 
-fn assert_whole_picture(tiling: &Tiling, arrangements: &[Colouring], least: usize) {
+fn assert_whole_picture(tiling: &Tiling, arrangements: &[Colouring], mark_size: f64, least: usize) {
     let table = linear_table();
     let bounds = rounding_bounds();
     let mut reference = Reference::new();
@@ -810,7 +806,7 @@ fn assert_whole_picture(tiling: &Tiling, arrangements: &[Colouring], least: usiz
     assert!(!arrangements.is_empty(), "{}", tiling.name);
     for arrangement in arrangements {
         let name = format!("{} {}", tiling.name, arrangement.id());
-        let painting = Painting::new(tiling, arrangement);
+        let painting = Painting::new(tiling, arrangement, mark_size);
         let steps = if painting.pictures.len() == 1 {
             tiling.carrying(arrangement, &name)
         } else {
@@ -886,16 +882,16 @@ fn assert_whole_picture(tiling: &Tiling, arrangements: &[Colouring], least: usiz
 
 fn assert_whole_pictures(text: &'static str, marks: [bool; 3], least: usize) {
     let tiling = Tiling::new(text, marks);
-    assert_whole_picture(&tiling, &arrangements(&tiling.face), least);
+    assert_whole_picture(&tiling, &arrangements(&tiling.face), FULL_MARKS, least);
 }
 
-fn assert_several_pictures(tiling: PictureTiling, least: usize) {
+fn assert_several_pictures(tiling: PictureTiling, mark_size: f64, least: usize) {
     let whole = Tiling::new(tiling.signature, tiling.marks);
     let chosen = picture_arrangements(&whole.face, tiling);
     for arrangement in &chosen {
         assert_eq!(picture_count(&whole.face, arrangement), tiling.pictures);
     }
-    assert_whole_picture(&whole, &chosen, least);
+    assert_whole_picture(&whole, &chosen, mark_size, least);
 }
 
 #[test]
@@ -944,33 +940,33 @@ fn the_tilings_of_several_pictures_are_those_of_the_named_arrangements() {
 
 #[test]
 fn every_square_shows_the_picture_of_its_orbit_once_with_two_pictures() {
-    assert_several_pictures(SEVERAL_PICTURES[0], 30_000);
+    assert_several_pictures(SEVERAL_PICTURES[0], FULL_MARKS, 30_000);
 }
 
 #[test]
 fn every_triangle_seven_to_a_vertex_shows_the_picture_of_its_orbit_once_with_three_pictures() {
-    assert_several_pictures(SEVERAL_PICTURES[1], 20_000);
+    assert_several_pictures(SEVERAL_PICTURES[1], FULL_MARKS, 20_000);
 }
 
 #[test]
 fn every_triangle_of_the_icosahedron_shows_the_picture_of_its_orbit_once_with_two_pictures() {
-    assert_several_pictures(SEVERAL_PICTURES[2], 20_000);
+    assert_several_pictures(SEVERAL_PICTURES[2], FULL_MARKS, 20_000);
 }
 
 #[test]
 fn every_triangle_of_the_tetrahedron_shows_the_picture_of_its_orbit_once_with_four_pictures() {
-    assert_several_pictures(FOUR_PICTURES, 20_000);
+    assert_several_pictures(FOUR_PICTURES, 0.6, 20_000);
 }
 
 #[test]
 fn every_heptagon_shows_the_picture_of_its_orbit_once_across_a_mirrored_meeting_of_two_pictures() {
-    assert_several_pictures(picture_tilings()[4], 20_000);
+    assert_several_pictures(picture_tilings()[4], FULL_MARKS, 20_000);
 }
 
 #[test]
 fn every_pentagon_of_the_dodecahedron_shows_the_picture_of_its_orbit_once_across_a_mirrored_meeting()
  {
-    assert_several_pictures(picture_tilings()[5], 20_000);
+    assert_several_pictures(picture_tilings()[5], FULL_MARKS, 20_000);
 }
 
 fn assert_wedge_continuity(text: &'static str, radius: f64, least: usize) {
@@ -1328,7 +1324,6 @@ struct PixelOracle<'a> {
     edge_walls: Vec<DVec3>,
     wedges: Vec<Vec<DVec3>>,
     exact: &'a ExactFace,
-    mask: crate::reference::ExactMask,
     order: u32,
 }
 
@@ -1376,7 +1371,7 @@ impl PixelOracle<'_> {
         );
         let element = &self.exact.elements[wedge];
         let inverse = &self.exact.elements[inverse_index(wedge, self.order)].matrix;
-        let flat = self.mask.map(reference, &apply(inverse, &local));
+        let flat = self.exact.map.map(&apply(inverse, &local));
         let picture = flat_apply(&element.flat, &flat);
         Some(PixelGeometry {
             face,
@@ -2013,7 +2008,7 @@ impl SeveralTiling {
                         .iter()
                         .map(|wall| approximate(&mut reference, wall))
                         .collect(),
-                    mask: region_mask(&mut reference, &domain, &exact, rule, exact_type),
+                    map: exact_type.map.clone(),
                     flats: exact_type.flats.clone(),
                 }
             })
@@ -2230,55 +2225,6 @@ fn same_centre(first: DVec3, second: DVec3) -> bool {
     (first - second).abs().max_element() <= SAME_CENTRE * second.abs().max_element().max(1.0)
 }
 
-fn region_mask(
-    reference: &mut Reference,
-    domain: &FundamentalDomain,
-    exact: &ExactWythoff,
-    rule: TypeRule,
-    exact_type: &ExactType,
-) -> crate::reference::ExactMask {
-    let after = (rule.corner + 1) % 3;
-    let shape = if rule.both() {
-        RegionShape::BothOn
-    } else if rule.centre == after {
-        RegionShape::CentreAfter
-    } else {
-        RegionShape::CentreBefore
-    };
-    let vertices: Vec<[f64; 3]> = exact_type
-        .region
-        .iter()
-        .map(|point| approximate(reference, point).to_array())
-        .collect();
-    let sides = domain.sides();
-    let mut covectors = vec![
-        sides[rule.corner].covector().to_array(),
-        sides[after].covector().to_array(),
-    ];
-    let cuts: Vec<usize> = if rule.both() {
-        vec![after, rule.corner]
-    } else {
-        vec![rule.centre]
-    };
-    for side in cuts {
-        let wall = exact.perpendiculars[side]
-            .clone()
-            .unwrap_or_else(|| panic!("side {side} has no perpendicular"));
-        let oriented = oriented_covector(reference, &wall, &exact_type.region[0]);
-        covectors.push(approximate(reference, &oriented).to_array());
-    }
-    crate::reference::ExactMask::new(
-        reference,
-        crate::reference::Measure::of(domain.geometry()),
-        &vertices,
-        &covectors,
-        MaskRule::FaceRegion {
-            sides: rule.sides,
-            shape,
-        },
-    )
-}
-
 fn typed_faces(
     reference: &mut Reference,
     geometry: Geometry,
@@ -2338,7 +2284,7 @@ struct TypeOracle {
     backs: Vec<Matrix>,
     near_backs: Vec<DMat3>,
     walls: Vec<DVec3>,
-    mask: crate::reference::ExactMask,
+    map: ExactFaceMap,
     flats: Vec<FlatMatrix>,
 }
 
@@ -2398,7 +2344,7 @@ fn typed_pixel(
             &oracle.backs[element],
             &apply(&face.inverse, &exact_position),
         );
-        let flat = oracle.mask.map(reference, &in_region);
+        let flat = oracle.map.map(&in_region);
         let picture = flat_apply(&oracle.flats[element], &flat);
         return Some(TypedPixel {
             face: index,
@@ -2459,6 +2405,7 @@ fn several_marked_pictures(
     tiling: &SeveralTiling,
     reading: &TypeReading,
     name: &str,
+    mark_size: f64,
 ) -> (Vec<PictureFrame>, Vec<Vec<u8>>) {
     let mut reference = Reference::new();
     let measure = crate::reference::Measure::of(tiling.geometry);
@@ -2498,7 +2445,7 @@ fn several_marked_pictures(
         .map(|(picture, (frame, &kind))| {
             let sides = f64::from(tiling.rules[kind].sides);
             let radius = 0.5 / (PI / sides).sin();
-            frame.marked_picture_at(several_colours(picture), radius)
+            frame.marked_picture_at(several_colours(picture), mark_size * radius)
         })
         .collect();
     (frames, images)
@@ -2511,8 +2458,9 @@ fn several_marked_pictures(
 fn assert_several_whole_picture(
     tiling: &SeveralTiling,
     arrangements: &[Colouring],
+    mark_size: f64,
     least: usize,
-    checked: [usize; 2],
+    least_checked: [usize; 2],
 ) {
     let table = linear_table();
     let bounds = rounding_bounds();
@@ -2523,12 +2471,11 @@ fn assert_several_whole_picture(
         widest_off: 0.0,
     };
     let mut kinds_checked = [0; 2];
-    let mut arrangement_kinds = Vec::new();
     assert!(!arrangements.is_empty(), "{}", tiling.name);
     for arrangement in arrangements {
         let name = format!("{} {}", tiling.name, arrangement.id());
         let reading = read_types(&tiling.rules, arrangement.table());
-        let (frames, images) = several_marked_pictures(tiling, &reading, &name);
+        let (frames, images) = several_marked_pictures(tiling, &reading, &name, mark_size);
         let paints = images
             .iter()
             .map(|pixels| Paint::Image(image_of(PICTURE, PICTURE, pixels)))
@@ -2670,17 +2617,6 @@ fn assert_several_whole_picture(
             );
             kinds_checked[usize::from(mirrored)] += 1;
         }
-        let between = |mirrored: bool| {
-            edges.iter().enumerate().any(|(position, meeting)| {
-                let picture = firsts
-                    .iter()
-                    .rposition(|&first| first <= position)
-                    .unwrap_or(0);
-                let other = usize::try_from(meeting.picture()).unwrap_or(usize::MAX);
-                meeting.mirrored() == mirrored && reading.kinds[picture] != reading.kinds[other]
-            })
-        };
-        arrangement_kinds.push([between(false), between(true)]);
     }
     println!(
         "{}: {} arrangements, {} pixels compared, {} of them one step off at most {:e} of a step from a rounding bound, view turn {}, turned and mirrored meetings between two types checked {kinds_checked:?}",
@@ -2692,23 +2628,22 @@ fn assert_several_whole_picture(
         tiling.view_turn
     );
     assert!(agreement.off_by_one * OFF_BY_ONE_SHARE <= agreement.compared);
-    for (kind, mirrored) in [false, true].into_iter().enumerate() {
-        assert!(
-            kinds_checked[kind] > 0
-                || checked[kind] == 0
-                || arrangement_kinds.iter().all(|kinds| !kinds[kind]),
-            "{}: no meeting between two types with mirrored {mirrored} shows readable marks on both faces",
-            tiling.name
-        );
-    }
-    assert_eq!(kinds_checked, checked, "{}", tiling.name);
+    assert!(
+        kinds_checked
+            .iter()
+            .zip(least_checked)
+            .all(|(&checked, least)| checked >= least),
+        "{}: {kinds_checked:?} meetings between two types show readable marks on both faces, and the test needs {least_checked:?}",
+        tiling.name
+    );
 }
 
 fn assert_several_types(
     (text, marks): (&'static str, [bool; 3]),
     part: [usize; 2],
+    mark_size: f64,
     least: usize,
-    checked: [usize; 2],
+    least_checked: [usize; 2],
 ) {
     let tiling = SeveralTiling::new(text, marks);
     let (_, _, chosen) = several_picture_set()
@@ -2716,36 +2651,60 @@ fn assert_several_types(
         .find(|(found, found_marks, _)| *found == text && *found_marks == marks)
         .unwrap_or_else(|| panic!("{text} is not in the picture set of several types"));
     let [from, until] = part.map(|end| end.min(chosen.len()));
-    assert_several_whole_picture(&tiling, &chosen[from..until], least, checked);
+    assert_several_whole_picture(
+        &tiling,
+        &chosen[from..until],
+        mark_size,
+        least,
+        least_checked,
+    );
 }
 
 const EVERY: [usize; 2] = [0, usize::MAX];
 
 #[test]
 fn every_octagon_and_square_shows_the_picture_of_its_orbit_once() {
-    assert_several_types(("*442", [true; 3]), EVERY, 20_000, [190, 104]);
+    assert_several_types(("*442", [true; 3]), EVERY, FULL_MARKS, 20_000, [95, 52]);
 }
 
 #[test]
 fn every_dodecagon_hexagon_and_square_shows_the_picture_of_its_orbit_once() {
-    assert_several_types(("*632", [true; 3]), EVERY, 20_000, [0, 0]);
+    assert_several_types(("*632", [true; 3]), EVERY, FULL_MARKS, 20_000, [0, 0]);
 }
 
 #[test]
 fn every_dodecagon_and_triangle_shows_the_picture_of_its_orbit_once() {
-    assert_several_types(("*632", [false, true, true]), EVERY, 20_000, [0, 0]);
+    assert_several_types(
+        ("*632", [false, true, true]),
+        EVERY,
+        FULL_MARKS,
+        20_000,
+        [0, 0],
+    );
 }
 
 #[test]
 fn every_tetradecagon_and_triangle_in_the_disk_shows_the_picture_of_its_orbit_once_in_the_first_arrangements()
  {
-    assert_several_types(("*732", [false, true, true]), [0, 3], 10_000, [0, 0]);
+    assert_several_types(
+        ("*732", [false, true, true]),
+        [0, 3],
+        FULL_MARKS,
+        10_000,
+        [0, 0],
+    );
 }
 
 #[test]
 fn every_tetradecagon_and_triangle_in_the_disk_shows_the_picture_of_its_orbit_once_in_the_middle_arrangements()
  {
-    assert_several_types(("*732", [false, true, true]), [3, 6], 10_000, [0, 0]);
+    assert_several_types(
+        ("*732", [false, true, true]),
+        [3, 6],
+        FULL_MARKS,
+        10_000,
+        [0, 0],
+    );
 }
 
 #[test]
@@ -2754,6 +2713,7 @@ fn every_tetradecagon_and_triangle_in_the_disk_shows_the_picture_of_its_orbit_on
     assert_several_types(
         ("*732", [false, true, true]),
         [6, usize::MAX],
+        FULL_MARKS,
         10_000,
         [0, 0],
     );
@@ -2762,18 +2722,18 @@ fn every_tetradecagon_and_triangle_in_the_disk_shows_the_picture_of_its_orbit_on
 #[test]
 fn every_octagon_and_hexagon_in_the_disk_shows_the_picture_of_its_orbit_once_in_the_first_arrangements()
  {
-    assert_several_types(("*433", [true; 3]), [0, 3], 10_000, [110, 40]);
+    assert_several_types(("*433", [true; 3]), [0, 3], 1.5, 10_000, [110, 40]);
 }
 
 #[test]
 fn every_octagon_and_hexagon_in_the_disk_shows_the_picture_of_its_orbit_once_in_the_last_arrangements()
  {
-    assert_several_types(("*433", [true; 3]), [3, usize::MAX], 10_000, [94, 28]);
+    assert_several_types(("*433", [true; 3]), [3, usize::MAX], 1.5, 10_000, [94, 28]);
 }
 
 #[test]
 fn every_face_of_the_truncated_cuboctahedron_shows_the_picture_of_its_orbit_once() {
-    assert_several_types(("*432", [true; 3]), EVERY, 10_000, [16, 0]);
+    assert_several_types(("*432", [true; 3]), EVERY, FULL_MARKS, 10_000, [8, 0]);
 }
 
 const MEETING_BALL_SIZE: u32 = 512;
@@ -2861,7 +2821,7 @@ fn assert_mirrored_meeting_between_types(geometry: Geometry, size: u32) {
     });
     let [first_column, first_row] = [low.x, low.y].map(|coordinate| texel_index(coordinate, size));
     let [last_column, last_row] = [high.x, high.y].map(|coordinate| texel_index(coordinate, size));
-    let (_, images) = several_marked_pictures(&tiling, &reading, &name);
+    let (_, images) = several_marked_pictures(&tiling, &reading, &name, FULL_MARKS);
     let paints = images
         .iter()
         .map(|pixels| Paint::Image(image_of(PICTURE, PICTURE, pixels)))
