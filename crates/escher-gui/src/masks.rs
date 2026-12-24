@@ -764,16 +764,8 @@ mod tests {
             .collect();
         let count = u32::try_from(corners.len()).expect("a polygon has few corners");
         let middle = corners.iter().sum::<DVec2>() / f64::from(count);
-        let along = |index: usize| {
-            let end = corners[(index + 1) % corners.len()];
-            (end - corners[index % corners.len()]).normalize()
-        };
         for (index, &start) in corners.iter().enumerate() {
             let end = corners[(index + 1) % corners.len()];
-            let neighbours = [index + 1, index + corners.len() - 1].map(along);
-            let is_half = neighbours
-                .iter()
-                .any(|neighbour| neighbour.dot(along(index)) > 1.0 - 1e-9);
             let across = (end - start).perp().normalize();
             let inward = across * across.dot(middle - start).signum();
             for fraction in [0.3, 0.7] {
@@ -782,7 +774,7 @@ mod tests {
                     .map(|distance| at(pixels, place + distance * inward));
                 assert_eq!(seen[0], [0; 3], "{name}: outside at {place}");
                 assert!(
-                    seen[1] != [255; 3] && (is_half || seen[1] != [0; 3]),
+                    seen[1] != [255; 3] && seen[1] != [0; 3],
                     "{name}: no border at {place}"
                 );
                 assert_eq!(seen[2], [255; 3], "{name}: inside at {place}");
