@@ -461,6 +461,23 @@ pub(crate) fn check_size(width: u32, height: u32) -> Result<()> {
     Ok(())
 }
 
+pub(crate) fn check_rows(
+    first_row: u32,
+    length: usize,
+    row_bytes: usize,
+    height: u32,
+) -> Result<()> {
+    if length == 0 || !length.is_multiple_of(row_bytes) {
+        return Err(Error::partial_rows(length, row_bytes));
+    }
+    let rows = u64::try_from(length / row_bytes).unwrap_or(u64::MAX);
+    let last = u64::from(first_row).saturating_add(rows - 1);
+    if last >= u64::from(height) {
+        return Err(Error::rows_outside(u64::from(first_row), last, height));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use glam::DVec3;
