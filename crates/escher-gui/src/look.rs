@@ -37,3 +37,53 @@ impl Look {
         self.border * f64::from(width.min(height))
     }
 }
+
+impl From<Look> for escher_project::Look {
+    fn from(look: Look) -> Self {
+        let Look {
+            border,
+            border_colour,
+            background,
+            shading,
+        } = look;
+        Self::new(border, border_colour, background, shading)
+    }
+}
+
+impl TryFrom<escher_project::Look> for Look {
+    type Error = &'static str;
+
+    fn try_from(stored: escher_project::Look) -> Result<Self, Self::Error> {
+        if !(0.0..=WIDEST_BORDER).contains(&stored.border()) {
+            return Err("the width of its border is out of range");
+        }
+        Ok(Self {
+            border: stored.border(),
+            border_colour: stored.border_colour(),
+            background: stored.background(),
+            shading: stored.shading(),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use escher_render::{Colour, Shading};
+
+    use super::Look;
+
+    #[test]
+    fn wider_range_of_the_border_needs_a_new_version_of_the_project_file() {
+        let accepted = |border| {
+            let stored =
+                escher_project::Look::new(border, Colour::BLACK, Colour::WHITE, Shading::Flat);
+            Look::try_from(stored).is_ok()
+        };
+        for border in [0.0, 0.02] {
+            assert!(accepted(border), "{border}");
+        }
+        for border in [-f64::MIN_POSITIVE, 0.02_f64.next_up(), f64::MAX, f64::MIN] {
+            assert!(!accepted(border), "{border}");
+        }
+    }
+}

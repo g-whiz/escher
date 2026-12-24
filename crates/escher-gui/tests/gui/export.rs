@@ -247,8 +247,7 @@ fn blank_path_is_explained_and_opening_a_picture_closes_the_panel() {
     fixture.activate(START);
     fixture.element(message);
     fixture.window().set_dialog_open(true);
-    fixture.press(Key::Control);
-    fixture.press("o");
+    fixture.press_with(&[Key::Control, Key::Shift], "O");
     assert!(!has(fixture.window(), START));
     fixture.element("Path of a picture");
 }

@@ -36,7 +36,7 @@ This document uses the terms of Section 2.1 of `docs/design/architecture.md` and
 | `ColouringChoice`, `ChosenColouring`, `COLOURING_SET`, `colourings_with` | The choice of a colouring, by name or from a list, its resolution by a search, and its fill (Section 5) |
 | `wythoff_fill` | The fill of a Wythoff construction, with one colour for each face type in the order of the corners |
 | `whole_face`, `picture_count`, `Pictures`, `Picture`, `arrangement_indices`, `arrangements_of_index`, `resolve_arrangement`, `whole_face_fill` | The pictures that an arrangement needs, the listing of arrangements, the resolution of an id, and the fill (Sections 6.1 and 6.2) |
-| `PolygonTiling`, `PictureRefusal`, `PolygonArrangement` | The tilings by polygons that a domain offers, the reason why one takes no pictures, and the default and the other arrangements of each with their fills (Section 6.3) |
+| `PolygonTiling`, `PictureRefusal`, `PolygonArrangement` | The tilings by polygons that a domain offers, the reason why one takes no pictures, the default and the other arrangements of each with their fills, and the number of pictures that a stored id needs (Section 6.3) |
 | `table_entries`, `find_by_table` | The coset table of a found colouring or arrangement as a list of numbers to store, and the search for the result that has a stored table (Section 5.2 of `docs/design/project.md`) |
 | `Error`, `ErrorKind`, `Result` | The errors (Section 7) |
 
@@ -146,11 +146,12 @@ Each search can use the whole budget of the caller. The two failures have their 
 - `NoArrangement`: Every search is complete and found nothing, or there was no index to search. The kind holds the largest number of pictures searched.
 - `DefaultArrangementSearchStopped`: A search stopped at a limit. The kind holds the number of pictures of that search. The function searches no further, because a stopped search returns no list, so an arrangement with that number of pictures may exist.
 
-For a front end that lets its user pick an arrangement, three functions list them and take the choice:
+For a front end that lets its user pick an arrangement, these functions list them, take the choice, and find a stored one again:
 
 - `picture_counts` gives the numbers of pictures of the indices that SCN-13 searches, in increasing order and without a search. The list is empty when `takes_pictures` is false, and a number in it can still have no arrangement.
 - `arrangements` runs one search for the arrangements with one of these numbers, and returns `InvalidPictureCount` for any other. A search that stops at a limit is no error, as for `arrangements_of_index`.
 - `arrangement` makes a `PolygonArrangement` from a listed arrangement. It returns the kind `Library` when the whole face refuses an arrangement of another tiling.
+- `pictures_with` gives the number of pictures that a stored id needs, without a search, so that `arrangements` can list the candidates for `find_by_table`. It returns `TooFewDefaultColours` for more than 12 pictures, and otherwise the errors of `picture_count` (Section 6.1).
 
 `PolygonArrangement`, which `default_arrangement` also returns, keeps the arrangement that the search found, so `fill` runs no search, and a front end can build a new fill after each change of a picture. `fill` returns `PaintCount` for a wrong number of paints. `has_mirrored_neighbour` tells what `WholeFace::edges` reports, so that a front end can mark such an arrangement.
 

@@ -15,8 +15,8 @@ use proptest::prelude::*;
 use proptest::sample::select;
 
 use crate::common::{
-    JPEG, PNG, arrangements, coloured_project, colourings, domain, entries_of, opened, picture,
-    placement, polygon_project, symmetry, written,
+    HEXAGONS, JPEG, PNG, arrangements, coloured_project, colourings, domain, entries_of, opened,
+    picture, placement, plain_project, polygon_project, symmetry, written,
 };
 
 static TILES: LazyLock<Vec<Tiles>> = LazyLock::new(|| {
@@ -31,7 +31,13 @@ static TILES: LazyLock<Vec<Tiles>> = LazyLock::new(|| {
     let arrangements = arranged
         .iter()
         .map(|arrangement| StoredArrangement::Found(FoundResult::new(arrangement)))
-        .chain([StoredArrangement::Plain, StoredArrangement::Default]);
+        .chain([
+            StoredArrangement::Plain { kept: None },
+            StoredArrangement::Plain {
+                kept: arranged.last().map(FoundResult::new),
+            },
+            StoredArrangement::Default,
+        ]);
     for (place, arrangement) in arrangements.enumerate() {
         let marks = [1, 2, 4].map(|digit| (place % 7 + 1) & digit != 0);
         tiles.push(Tiles::Polygons { marks, arrangement });
@@ -426,6 +432,22 @@ fn only_a_change_of_the_view_is_no_work() {
     );
     let turned = turned.expect("the project is valid");
     assert!(!turned.has_same_work_as(&first));
+    let plain = plain_project();
+    let forgotten = Tiles::Polygons {
+        marks: HEXAGONS,
+        arrangement: StoredArrangement::Plain { kept: None },
+    };
+    let forgotten = Project::new(
+        plain.symmetry().clone(),
+        forgotten,
+        plain.slots().to_vec(),
+        plain.look(),
+        plain.view(),
+        plain.model(),
+        plain.page(),
+    );
+    let forgotten = forgotten.expect("the project is valid");
+    assert!(!forgotten.has_same_work_as(&plain));
 }
 
 #[test]

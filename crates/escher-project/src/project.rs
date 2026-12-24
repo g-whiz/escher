@@ -327,7 +327,11 @@ pub enum TileColouring {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StoredArrangement {
     /// Each kind of polygon takes one plain colour.
-    Plain,
+    Plain {
+        /// The arrangement that the artist chose before the plain colours, to
+        /// return to when the polygons take pictures again.
+        kept: Option<FoundResult>,
+    },
     /// The polygons take pictures in the arrangement that Escher chooses,
     /// which was not known when the project was saved.
     Default,

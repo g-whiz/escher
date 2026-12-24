@@ -50,7 +50,7 @@ As of 2026-12-24, the proof of concept is complete: milestones `M1` to `M13` and
 
 They support the compact hyperbolic reflection triangles, the reflection polygons with four to eight corners, the rotation signatures of both, all 17 Euclidean groups, and every spherical signature, with corner orders up to 100. Section 4 of `docs/design/domain.md` gives the exact set and limits, and Section 5.22 of `docs/design/render.md` the domains without masks and image fills.
 
-The window application `escher-gui`, which `just gui` starts, shows the tiling of a signature, typed or chosen from thumbnails, for the same signatures, in its default colouring or in one that the user chooses from previews. It fills the tiles, or the polygons of one or several kinds that the tiles form, with plain colours and with PNG and JPEG pictures that the user places by dragging, and offers previews of the arrangements of the pictures on the polygons. Some polygons take plain colours only. Sliders change the shape of the tiles, for the signatures with shape parameters. It also pans, turns, and zooms the view, switches the hyperbolic model, changes the border, the background, and the shading, undoes and redoes changes, and exports the tiling to a PNG file. Section 12 of `docs/design/gui.md` lists the milestones that remain.
+The window application `escher-gui`, which `just gui` starts, shows the tiling of a signature, typed or chosen from thumbnails, for the same signatures, in its default colouring or in one that the user chooses from previews. It fills the tiles, or the polygons of one or several kinds that the tiles form, with plain colours and with PNG and JPEG pictures that the user places by dragging, and offers previews of the arrangements of the pictures on the polygons. Some polygons take plain colours only. Sliders change the shape of the tiles, for the signatures with shape parameters. It also pans, turns, and zooms the view, switches the hyperbolic model, changes the border, the background, and the shading, undoes and redoes changes, saves the work as a project file and opens it again, and exports the tiling to a PNG file. Section 12 of `docs/design/gui.md` lists the milestones that remain.
 
 | Crate | Purpose | Design document in `docs/design/` |
 | --- | --- | --- |
@@ -62,7 +62,7 @@ The window application `escher-gui`, which `just gui` starts, shows the tiling o
 | `escher-domain` | Builds and verifies a fundamental domain with its side pairings | `domain.md` |
 | `escher-render` | Renders a tiling per pixel and encodes it as PNG | `render.md` |
 | `escher-scene` | Chooses default colours, colourings, and arrangements and builds the fills, for every front end | `scene.md` |
-| `escher-project` | Reads and writes project files, which no program uses yet | `project.md` |
+| `escher-project` | Reads and writes the project files of the window application | `project.md` |
 | `escher-reference` | Test support: reference arithmetic and signature strategies | `architecture.md` |
 
 These do not exist yet: the parts of the graphical user interface (GUI) that `docs/design/gui.md` marks with a milestone, rendering on the graphics processing unit (GPU), and a Lean development. The agent MUST NOT assume that a planned crate, recipe, file, or tool exists, because code built on something absent cannot work.

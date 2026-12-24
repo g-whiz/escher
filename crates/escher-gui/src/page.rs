@@ -1,3 +1,4 @@
+use escher_project::PageShape;
 use escher_render::{Colour, Fill, RenderOptions};
 
 use crate::symmetry::{reason, sentence};
@@ -69,6 +70,48 @@ impl Page {
     }
 }
 
+impl From<Page> for escher_project::Page {
+    fn from(page: Page) -> Self {
+        let Page {
+            shape,
+            longer,
+            typed: Size { width, height },
+            samples,
+        } = page;
+        let shape = match shape {
+            Shape::Window => PageShape::Window,
+            Shape::Ratio(width, height) => PageShape::Ratio { width, height },
+            Shape::Typed => PageShape::Typed,
+        };
+        Self::new(shape, longer, [width, height], samples)
+    }
+}
+
+impl TryFrom<escher_project::Page> for Page {
+    type Error = &'static str;
+
+    fn try_from(stored: escher_project::Page) -> Result<Self, Self::Error> {
+        let shape = match stored.shape() {
+            PageShape::Window => Shape::Window,
+            PageShape::Ratio { width, height } => Shape::Ratio(width, height),
+            PageShape::Typed => Shape::Typed,
+        };
+        let [width, height] = stored.typed();
+        let typed = Size { width, height }.accepted();
+        let is_known = SHAPES.iter().any(|&(known, _)| known == shape)
+            && SAMPLES.iter().any(|&(known, _)| known == stored.samples());
+        match typed {
+            Ok(typed) if is_known => Ok(Self {
+                shape,
+                longer: stored.longer(),
+                typed,
+                samples: stored.samples(),
+            }),
+            _ => Err("a setting of its export is out of range"),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Size {
     pub(crate) width: u32,
@@ -124,7 +167,40 @@ pub(crate) fn pixels(text: &str) -> Result<u32, String> {
 
 #[cfg(test)]
 mod tests {
+    use escher_project::PageShape;
+
     use super::{Page, SAMPLES, SHAPES, Shape, Size, pixels};
+
+    #[test]
+    fn wider_range_of_the_export_needs_a_new_version_of_the_project_file() {
+        let stored = |shape, longer, typed, samples| {
+            let stored = escher_project::Page::new(shape, longer, typed, samples);
+            let page = Page::try_from(stored);
+            assert!(page.is_err() || page.map(escher_project::Page::from) == Ok(stored));
+            page.is_ok()
+        };
+        let typed = |width, height| stored(PageShape::Typed, 1, [width, height], 1);
+        for (width, height, accepted) in [
+            (1, 1, true),
+            (0, 1, false),
+            (1, 0, false),
+            (16384, 4096, true),
+            (16385, 1, false),
+            (16384, 4097, false),
+            (u32::MAX, u32::MAX, false),
+        ] {
+            assert_eq!(typed(width, height), accepted, "{width} x {height}");
+        }
+        let samples = (0..=300).chain([u32::MAX]);
+        let samples = samples.filter(|&samples| stored(PageShape::Window, 0, [1, 1], samples));
+        assert_eq!(samples.collect::<Vec<_>>(), [1, 2, 4, 8, 16]);
+        assert!(stored(PageShape::Window, u32::MAX, [1, 1], 1));
+        let ratios = (0..=100).flat_map(|width| (0..=100).map(move |height| (width, height)));
+        let ratios = ratios
+            .filter(|&(width, height)| stored(PageShape::Ratio { width, height }, 1, [1, 1], 1));
+        let known = [(1, 1), (2, 3), (3, 2), (3, 4), (4, 3), (9, 16), (16, 9)];
+        assert_eq!(ratios.collect::<Vec<_>>(), known);
+    }
 
     fn size(width: u32, height: u32) -> Size {
         Size { width, height }

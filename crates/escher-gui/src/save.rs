@@ -1,6 +1,9 @@
 use std::fs::{self, File, Metadata, OpenOptions};
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+use crate::files::{readable, shown_name};
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Stop {
@@ -12,7 +15,48 @@ pub(crate) enum Stop {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Destination {
     pub(crate) path: PathBuf,
-    pub(crate) agreed: Option<PathBuf>,
+    pub(crate) agreement: Agreement,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Agreement {
+    None,
+    File(PathBuf),
+    Unchanged { file: PathBuf, stamp: Stamp },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Stamp {
+    length: u64,
+    modified: Option<SystemTime>,
+    #[cfg(unix)]
+    entry: (u64, u64),
+}
+
+#[cfg(test)]
+impl Stamp {
+    pub(crate) fn of_length(length: u64) -> Self {
+        Self {
+            length,
+            modified: None,
+            #[cfg(unix)]
+            entry: (0, 0),
+        }
+    }
+}
+
+impl From<&Metadata> for Stamp {
+    fn from(file: &Metadata) -> Self {
+        #[cfg(unix)]
+        use std::os::unix::fs::MetadataExt as _;
+
+        Self {
+            length: file.len(),
+            modified: file.modified().ok(),
+            #[cfg(unix)]
+            entry: (file.dev(), file.ino()),
+        }
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -21,15 +65,41 @@ pub(crate) enum Target {
     Existing(PathBuf),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PathKind {
+    File,
+    Link,
+}
+
+impl PathKind {
+    pub(crate) fn of(path: &Path) -> Self {
+        if path.is_symlink() {
+            Self::Link
+        } else {
+            Self::File
+        }
+    }
+}
+
 impl Destination {
-    pub(crate) fn chosen_in_dialog(chosen: &Path) -> Self {
-        let path = with_extension(chosen.to_owned());
+    pub(crate) fn unagreed(path: PathBuf) -> Self {
+        Self {
+            path,
+            agreement: Agreement::None,
+        }
+    }
+
+    pub(crate) fn chosen_in_dialog(chosen: &Path, extension: &str) -> Self {
+        let path = with_extension(chosen.to_owned(), extension);
         let agreed = if path == chosen && !path.is_symlink() {
             path.canonicalize().ok()
         } else {
             None
         };
-        Self { path, agreed }
+        Self {
+            path,
+            agreement: agreed.map_or(Agreement::None, Agreement::File),
+        }
     }
 
     pub(crate) fn check(&self) -> Result<Target, Stop> {
@@ -45,18 +115,18 @@ impl Destination {
         target: &Target,
         write: impl FnOnce(&mut File) -> io::Result<()>,
         is_cancelled: impl Fn() -> bool,
-    ) -> Result<(), Stop> {
+    ) -> Result<Stamp, Stop> {
         let (mut file, temporary) = create_beside(target)?;
-        let saved = write(&mut file)
+        let written = write(&mut file)
             .and_then(|()| file.sync_all())
-            .map_err(|error| failed(&error))
-            .and_then(|()| {
-                if is_cancelled() {
-                    Err(Stop::Cancelled)
-                } else {
-                    self.publish(target, file, &temporary)
-                }
-            });
+            .and_then(|()| file.metadata());
+        let saved = match written {
+            _ if is_cancelled() => Err(Stop::Cancelled),
+            Ok(written) => self
+                .publish(target, file, &temporary)
+                .map(|()| Stamp::from(&written)),
+            Err(error) => Err(failed(&error)),
+        };
         if saved.is_err() {
             remove(&temporary);
         }
@@ -78,7 +148,7 @@ impl Destination {
                 publish_new(temporary, &path, |from, to| fs::hard_link(from, to))
             }
             Target::New(_) => Err(Stop::Failed(
-                "its folder or link has changed during the export".to_owned(),
+                "its folder or link has changed in the meantime".to_owned(),
             )),
         }
     }
@@ -100,7 +170,7 @@ impl Destination {
                     "it is not an ordinary file"
                 } else if existing.permissions().readonly() {
                     "the file is protected against changes"
-                } else if self.agreed.as_ref() == Some(&path) {
+                } else if self.agreement.covers(&path, Stamp::from(&existing)) {
                     return Ok(Target::Existing(path));
                 } else {
                     return Err(Stop::Exists(path));
@@ -125,21 +195,52 @@ impl Destination {
     }
 }
 
+impl Agreement {
+    pub(crate) fn covers(&self, path: &Path, present: Stamp) -> bool {
+        match self {
+            Self::None => false,
+            Self::File(agreed) => agreed == path,
+            Self::Unchanged { file: own, stamp } => own == path && *stamp == present,
+        }
+    }
+}
+
 impl Target {
-    fn path(&self) -> &Path {
+    pub(crate) fn path(&self) -> &Path {
         let (Self::New(path) | Self::Existing(path)) = self;
         path
     }
 }
 
-pub(crate) fn with_extension(path: PathBuf) -> PathBuf {
+pub(crate) fn saved_in(path: &Path) -> String {
+    let name = shown_name(path);
+    let whole = std::path::absolute(path).unwrap_or_else(|_| path.to_owned());
+    let folder = readable(whole.parent().unwrap_or(&whole).as_os_str());
+    format!("Saved {name} in the folder {folder}.")
+}
+
+pub(crate) fn not_saved(path: &Path, reason: &str) -> String {
+    format!("Escher cannot save {}: {reason}.", shown_name(path))
+}
+
+pub(crate) fn question(name: &str, kind: PathKind, file: &Path) -> String {
+    match kind {
+        PathKind::Link => {
+            let file = readable(file.as_os_str());
+            format!("{name} is a link to {file}. Replace that file?")
+        }
+        PathKind::File => format!("{name} exists already. Replace it?"),
+    }
+}
+
+pub(crate) fn with_extension(path: PathBuf, extension: &str) -> PathBuf {
     let has_one = path
         .extension()
         .is_some_and(|extension| !extension.is_empty());
     if has_one || names_a_folder(&path) {
         path
     } else {
-        path.with_extension("png")
+        path.with_extension(extension)
     }
 }
 
@@ -170,7 +271,7 @@ fn remove(temporary: &Path) {
     #[expect(
         clippy::let_underscore_must_use,
         let_underscore_drop,
-        reason = "the artist needs the result of the export and not one for a file left beside it"
+        reason = "the artist needs the result of the save and not one for a file left beside it"
     )]
     let _ = fs::remove_file(temporary);
 }
@@ -229,7 +330,7 @@ mod tests {
     use std::io::{self, ErrorKind, Write as _};
     use std::path::{Path, PathBuf};
 
-    use super::{Destination, Stop, Target, failed, publish_new, with_extension};
+    use super::{Agreement, Destination, Stop, Target, failed, publish_new, with_extension};
 
     struct Folder(PathBuf);
 
@@ -267,7 +368,7 @@ mod tests {
     fn destination(path: &Path, agreed: Option<&Path>) -> Destination {
         Destination {
             path: path.to_owned(),
-            agreed: agreed.map(Path::to_owned),
+            agreement: agreed.map_or(Agreement::None, |path| Agreement::File(path.to_owned())),
         }
     }
 
@@ -277,14 +378,11 @@ mod tests {
         meanwhile: impl FnOnce(),
     ) -> Result<(), Stop> {
         let target = destination.check()?;
-        destination.save(
-            &target,
-            |file| {
-                meanwhile();
-                file.write_all(text.as_bytes())
-            },
-            || false,
-        )
+        let write = |file: &mut std::fs::File| {
+            meanwhile();
+            file.write_all(text.as_bytes())
+        };
+        destination.save(&target, write, || false).map(drop)
     }
 
     fn content(path: &Path) -> String {
@@ -333,6 +431,39 @@ mod tests {
         assert_eq!(saved, Ok(()));
         assert_eq!(content(&path), "new");
         assert_eq!(folder.names(), ["a.png"]);
+    }
+
+    #[test]
+    fn unchanged_file_needs_no_agreement_until_another_program_writes_it() {
+        let folder = Folder::new("unchanged");
+        let path = folder.0.join("a.escher");
+        let new = Destination::unagreed(path.clone());
+        let target = new.check().expect("the file may be written");
+        let write =
+            |text: &'static str| move |file: &mut std::fs::File| file.write_all(text.as_bytes());
+        let stamp = new.save(&target, write("first"), || false);
+        let real = path.canonicalize().expect("the file exists");
+        let own = |stamp| Destination {
+            path: folder.0.join(".").join("a.escher"),
+            agreement: Agreement::Unchanged {
+                file: real.clone(),
+                stamp,
+            },
+        };
+        let first = own(stamp.expect("the file is written"));
+        assert_eq!(save_while(&first, "second!", || {}), Ok(()));
+        assert_eq!(first.check(), Err(Stop::Exists(real.clone())));
+        assert_eq!(content(&path), "second!");
+        let stamp = super::Stamp::from(&path.metadata().expect("the file exists"));
+        let own = own(stamp);
+        let saved = save_while(&own, "third", || {
+            folder.file("a.escher", "from another window");
+        });
+        assert_eq!(saved, Err(Stop::Exists(real.clone())));
+        assert_eq!(content(&path), "from another window");
+        std::fs::remove_file(&path).expect("the file is removed");
+        assert_eq!(save_while(&own, "fourth", || {}), Ok(()));
+        assert_eq!(folder.names(), ["a.escher"]);
     }
 
     #[test]
@@ -406,7 +537,11 @@ mod tests {
             ("/tmp/a/", "/tmp/a/"),
             ("..", ".."),
         ] {
-            assert_eq!(with_extension(path.into()), Path::new(expected), "{path}");
+            assert_eq!(
+                with_extension(path.into(), "png"),
+                Path::new(expected),
+                "{path}"
+            );
         }
     }
 
@@ -422,7 +557,7 @@ mod tests {
             (&bare, &changed, None),
             (&new, &new, None),
         ] {
-            let found = Destination::chosen_in_dialog(chosen);
+            let found = Destination::chosen_in_dialog(chosen, "png");
             assert_eq!(found, destination(path, agreed));
         }
     }
@@ -477,7 +612,7 @@ mod tests {
             symlink(&path, &link).expect("the link is made");
             let asked = destination(&link, None).check();
             assert_eq!(asked, Err(Stop::Exists(path.clone())));
-            let dialog = Destination::chosen_in_dialog(&link);
+            let dialog = Destination::chosen_in_dialog(&link, "png");
             assert_eq!(dialog, destination(&link, None));
             let agreed = destination(&link, Some(&path));
             assert_eq!(save_while(&agreed, "new", || {}), Ok(()));

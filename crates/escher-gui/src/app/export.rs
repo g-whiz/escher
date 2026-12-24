@@ -3,14 +3,14 @@ use std::rc::Rc;
 
 use slint::{ComponentHandle as _, ModelRc, SharedString, VecModel};
 
-use super::Controller;
+use super::{Controller, with_window};
 use crate::error::Result;
-use crate::export::{Export, Exported, Exporter, PathKind};
-use crate::files::{Question, readable, shown_name, typed_path};
+use crate::export::{Export, Exported, Exporter};
+use crate::files::{IMAGE_EXTENSION, Question, readable, shown_name, typed_path};
 use crate::news::NewsSender;
 use crate::page::{Page, SAMPLES, SHAPES, Shape, Size, pixels};
 use crate::panel::shown_text;
-use crate::save::{Destination, Stop, with_extension};
+use crate::save::{Agreement, Destination, Stop, not_saved, question, saved_in, with_extension};
 use crate::session::{Action, Session};
 use crate::ui::{ExportStage, ExportState, MainWindow};
 
@@ -34,20 +34,12 @@ pub(super) fn connect(window: &MainWindow, controller: &Rc<Controller>) {
     };
     state.set_shapes(labels(SHAPES.iter().map(|&(_, name)| name).collect()));
     state.set_sample_grids(labels(SAMPLES.iter().map(|&(_, name)| name).collect()));
-    let with_window = |act: fn(&Controller, &MainWindow)| {
-        let handler = Rc::clone(controller);
-        move || {
-            if let Some(window) = handler.window.upgrade() {
-                act(&handler, &window);
-            }
-        }
-    };
-    state.on_shape_chosen(with_window(|controller, window| {
+    state.on_shape_chosen(with_window(controller, |controller, window| {
         if let Some(shape) = entry(&SHAPES, export_state(window).get_shape()) {
             controller.act(Action::Single, |session| session.choose_shape(shape));
         }
     }));
-    state.on_samples_chosen(with_window(|controller, window| {
+    state.on_samples_chosen(with_window(controller, |controller, window| {
         if let Some(samples) = entry(&SAMPLES, export_state(window).get_samples()) {
             controller.act(Action::Single, |session| {
                 session.set_page(Page {
@@ -57,7 +49,7 @@ pub(super) fn connect(window: &MainWindow, controller: &Rc<Controller>) {
             });
         }
     }));
-    state.on_size_edited(with_window(|controller, window| {
+    state.on_size_edited(with_window(controller, |controller, window| {
         let page = controller.session.borrow().page();
         if page.shape == Shape::Typed {
             controller.change(|_| {});
@@ -65,33 +57,34 @@ pub(super) fn connect(window: &MainWindow, controller: &Rc<Controller>) {
             controller.enter_size(window);
         }
     }));
-    state.on_size_entered(with_window(|controller, window| {
+    state.on_size_entered(with_window(controller, |controller, window| {
         controller.enter_size(window);
         ExportPanel::accept_sizes(window);
     }));
-    state.on_path_entered(with_window(|_, window| {
+    state.on_path_entered(with_window(controller, |_, window| {
         let state = export_state(window);
         state.set_path(shown_text(state.get_path().text));
     }));
-    state.on_path_edited(with_window(|_, window| {
+    state.on_path_edited(with_window(controller, |_, window| {
         let state = export_state(window);
         state.set_note(SharedString::new());
         state.invoke_forget_result();
     }));
-    state.on_choose_file(with_window(Controller::choose_target));
-    state.on_start(with_window(|controller, window| {
-        match controller.export_panel.destination(window) {
+    state.on_choose_file(with_window(controller, Controller::choose_target));
+    state.on_start(with_window(
+        controller,
+        |controller, window| match controller.export_panel.destination(window) {
             Some(destination) => controller.start_export(window, destination),
             None => finish(window, ExportStage::Failed, NO_PATH.into()),
-        }
-    }));
-    state.on_replace(with_window(|controller, window| {
+        },
+    ));
+    state.on_replace(with_window(controller, |controller, window| {
         let question = controller.export_panel.question.borrow().clone();
         if let Some(destination) = question {
             controller.start_export(window, destination);
         }
     }));
-    state.on_cancel(with_window(|controller, window| {
+    state.on_cancel(with_window(controller, |controller, window| {
         controller.export_panel.exporter.cancel();
         export_state(window).set_stage(ExportStage::Cancelling);
     }));
@@ -162,7 +155,7 @@ impl Controller {
         state.set_note(SharedString::new());
         finish(window, ExportStage::Running, SharedString::new());
         if let Some((_, chosen)) = self.export_panel.chosen.borrow_mut().as_mut() {
-            chosen.agreed = None;
+            chosen.agreement = Agreement::None;
         }
         self.export_panel.exporter.give(Export {
             request,
@@ -222,10 +215,8 @@ impl ExportPanel {
         let chosen = self.chosen.borrow().clone();
         match chosen {
             Some((shown, destination)) if shown == text => Some(destination),
-            _ => typed_path(&text).map(|path| Destination {
-                path: with_extension(path),
-                agreed: None,
-            }),
+            _ => typed_path(&text)
+                .map(|path| Destination::unagreed(with_extension(path, IMAGE_EXTENSION))),
         }
     }
 
@@ -255,38 +246,21 @@ impl ExportPanel {
             return;
         };
         let name = shown_name(&path);
-        let whole = std::path::absolute(&path).unwrap_or_else(|_| path.clone());
         let (outcome, message) = match result {
-            Ok(()) => {
-                let folder = whole.parent().unwrap_or(&whole);
-                let folder = readable(folder.as_os_str());
-                (
-                    ExportStage::Saved,
-                    format!("Saved {name} in the folder {folder}."),
-                )
-            }
+            Ok(()) => (ExportStage::Saved, saved_in(&path)),
             Err(Stop::Cancelled) => (
                 ExportStage::Cancelled,
                 format!("Export cancelled. {name} was not written."),
             ),
             Err(Stop::Exists(file)) => {
-                let message = match kind {
-                    PathKind::Link => {
-                        let file = readable(file.as_os_str());
-                        format!("{name} is a link to {file}. Replace that file?")
-                    }
-                    PathKind::File => format!("{name} exists already. Replace it?"),
-                };
+                let message = question(&name, kind, &file);
                 self.question.replace(Some(Destination {
                     path,
-                    agreed: Some(file),
+                    agreement: Agreement::File(file),
                 }));
                 (ExportStage::Asking, message)
             }
-            Err(Stop::Failed(reason)) => (
-                ExportStage::Failed,
-                format!("Escher cannot save {name}: {reason}."),
-            ),
+            Err(Stop::Failed(reason)) => (ExportStage::Failed, not_saved(&path, &reason)),
         };
         finish(window, outcome, message.into());
     }

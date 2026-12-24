@@ -8,9 +8,9 @@
 
 ## 1. Scope
 
-This document specifies the project file, in which an artist saves the work and opens it again later, and the crate `escher-project`, which reads and writes it. What it requires of the program is planned, as milestone G13 of `docs/design/gui.md`, whose Section 3 records the owner's decisions.
+This document specifies the project file, in which an artist saves the work and opens it again later, and the crate `escher-project`, which reads and writes it. "The program" is the window application `escher-gui`.
 
-Section 6.7 of `docs/design/gui.md` specifies the controls, the question about unsaved work, and undo. Exchange with other programs is out of scope.
+Section 3 of `docs/design/gui.md` records the owner's decisions, and its Section 6.7 specifies the controls, the question about unsaved work, and undo. Exchange with other programs is out of scope.
 
 ## 2. Requirements Language
 
@@ -67,7 +67,7 @@ The JSON Schema `crates/escher-project/project.schema.json` is the authoritative
 }
 ```
 
-The signature is stored in its canonical form. The slots include the greyed ones and those whose colour GUI-29 of `docs/design/gui.md` keeps, and a slot between them that keeps nothing has its default colour. The view is stored, because the artist expects the same sight.
+The signature is stored in its canonical form. The slots include the greyed ones and those whose colour GUI-29 of `docs/design/gui.md` keeps, and a slot between them that keeps nothing has its default colour. Hidden slots at the end that have only their default colour are not stored. The view is stored, because the artist expects the same sight.
 
 The undo history, the selection, the open panel, and the path of an export are not stored.
 
@@ -85,11 +85,13 @@ The picture also keeps its file name, for display only. The names of the entries
 
 An id is a rank in the list of a search (GRP-37 and GRP-45 of `docs/design/group.md`), so a later Escher that orders or limits its search differently would give the same id to another result. A table identifies its colouring whatever the order is, because equal subgroups have equal tables. But only a search makes a `Colouring` (GRP-1), and an untrusted table should not reach the renderer.
 
-PRJ-4. The file MUST hold both the id and the table of a found result. The program MUST run the search for the number of the id, MUST take the result whose table equals the stored one (`find_by_table` of `escher-scene`), whatever its id is now, and MUST use the stored table for nothing else.
+PRJ-4. The file MUST hold both the id and the table of each found result. The program MUST run the search for the number of the id, MUST take the result whose table equals the stored one (`find_by_table` of `escher-scene`), whatever its id is now, and MUST use the stored table for nothing else.
 
-The id gives the number of colours or the index to search. The colouring with one colour and the parity colouring are stored as `one` and `parity` without a table, also when the artist chose them as `1a` or `2a`, because a domain has at most one of each (`UNV-36` for the second).
+The id gives the number of colours to search or, through `PolygonTiling::pictures_with` of `escher-scene`, the number of pictures. The colouring with one colour and the parity colouring are stored as `one` and `parity` without a table, also when the artist chose them as `1a` or `2a`, because a domain has at most one of each (`UNV-36` for the second).
 
-When no result has the stored table, or the search stops, the project opens with the default colouring or fill, and a message says so. All slots stay, so no picture is lost, and GUI-33 of `docs/design/gui.md` protects the stored result in the file.
+For polygons in plain colours, `arrangement` is `plain`. The optional field `kept` beside it holds, as a found result, the chosen arrangement to which "Pictures" returns (Section 6.6 of `docs/design/gui.md`). It is absent when that is the default one.
+
+When no result has the stored table, or the search stops, the project opens with the default colouring or fill, or in the plain colours without the kept arrangement, and a message says so. All slots stay, so no picture is lost, and GUI-33 of `docs/design/gui.md` protects the stored result in the file.
 
 The file stores a default colouring as the colouring that it is, because another version could choose another default. For the default arrangement, it does the same once the arrangement is known. While the window still searches for it, or when the search found none, the file says "default", and opening the project searches again.
 
@@ -114,7 +116,7 @@ PRJ-8. The reader MUST make these checks in this order, and MUST refuse the whol
 1. The file starts as a ZIP archive does.
 2. Exactly one entry has the name `project.json`. It is well described, as defined below, and has the right checksum.
 3. The text part has the format and a known version (PRJ-6).
-4. The text part has exactly the fields of that version (PRJ-7). The tiles have either a colouring, or polygons with an arrangement.
+4. The text part has exactly the fields of that version (PRJ-7). The tiles have either a colouring, or polygons with an arrangement, and `kept` only beside `plain`.
 5. The archive has at most 13 entries, which are the text part and one picture for each of 12 slots. Every name has the form that the writer gives, none occurs twice, and no entry has a comment. Every entry is well described, and the parts of the file have the layout below.
 6. The slots number at most 12, and each picture that they name has an entry. There is no other entry.
 7. A found colouring has at least three colours (Section 5.2). The marks of the polygons and each name, such as that of the shading, are among those of the schema. Every other value passes the constructor or the range that the window uses for it: the parser of the signature, the names and ranges of its shape parameters, `ColouringId`, `parse_colour`, `PicturePlacement::new`, and `View::new`.
@@ -135,7 +137,7 @@ The limit of 12 slots fits every document, because the window never has more slo
 
 PRJ-9. Before it allocates memory for an entry, the reader MUST check that its declared size fits in the file, because a size in the file can be a lie. It stores no list of the entries before step 5, which limits their number.
 
-PRJ-10. The program MUST decode each picture through the checks of a picture that the artist opens (Section 14 of `docs/design/gui.md`), and MUST clean its name in the same way.
+PRJ-10. The program MUST decode each picture through the checks of a picture that the artist opens (Section 14 of `docs/design/gui.md`), and MUST clean its name in the same way before showing it. The next save stores the name unchanged.
 
 PRJ-11. The program MUST NOT write an entry to the disk or use a name in the file as a path, because such a name can lead outside the project.
 
@@ -179,7 +181,7 @@ These risks remain:
 - The text part takes memory in proportion to its length, for which the reader has no limit of its own.
 - An ignored extra field can hold bytes that a recovery tool would find, and the reader does not check whether an entry is marked as a directory.
 - Twelve pictures at the limit take 3 GiB of memory after decoding. A small file can cause this, because a picture itself is compressed.
-- A project contains the original picture files with their metadata, such as the place where a photograph was taken, and anyone who gets the project can read it. The artist may not expect this, so `README.md` has to warn about it once the window saves projects.
+- A project contains the original picture files with their metadata, such as the place where a photograph was taken, and anyone who gets the project can read it. The artist may not expect this, so `README.md` warns about it.
 
 ## 11. Unverified Statements
 

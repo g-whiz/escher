@@ -48,14 +48,26 @@
           "additionalProperties": false,
           "required": ["polygons", "arrangement"],
           "properties": {
-            "polygons": {
-              "description": "The marks of the Wythoff construction that makes the polygons, one digit for each side of the triangle.",
-              "type": "string",
-              "pattern": "^[01]{3}$"
-            },
+            "polygons": { "$ref": "#/$defs/marks" },
             "arrangement": {
-              "description": "Plain colours, pictures in the arrangement that Escher chooses, or pictures in a found arrangement.",
-              "oneOf": [{ "enum": ["plain", "default"] }, { "$ref": "#/$defs/arrangement" }]
+              "description": "Pictures in the arrangement that Escher chooses, or in a found arrangement.",
+              "oneOf": [{ "const": "default" }, { "$ref": "#/$defs/arrangement" }]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["polygons", "arrangement"],
+          "properties": {
+            "polygons": { "$ref": "#/$defs/marks" },
+            "arrangement": {
+              "description": "One plain colour for each kind of polygon.",
+              "const": "plain"
+            },
+            "kept": {
+              "description": "The arrangement that the artist chose before the plain colours, to return to when the polygons take pictures again.",
+              "$ref": "#/$defs/arrangement"
             }
           }
         }
@@ -178,6 +190,11 @@
       "description": "An opaque colour in sRGB. Escher writes six lower-case digits.",
       "type": "string",
       "pattern": "^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})$"
+    },
+    "marks": {
+      "description": "The marks of the Wythoff construction that makes the polygons, one digit for each side of the triangle.",
+      "type": "string",
+      "pattern": "^[01]{3}$"
     },
     "colouring": {
       "description": "A colouring that a search found.",

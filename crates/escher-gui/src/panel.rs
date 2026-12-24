@@ -7,6 +7,7 @@ use glam::DVec2;
 use slint::Model as _;
 use slint::{Image, ModelRc, SharedString, VecModel};
 
+use crate::files::shortened;
 use crate::session::{Marked, Session};
 use crate::slots::{Pictures, letter, placement_text};
 use crate::tiles::{Arrangement, Tiles};
@@ -113,7 +114,7 @@ impl Panel {
                         Some(_) if !slots.has_place(index) => placeless.into(),
                         _ if session.problem(index).is_some() => "New picture not opened".into(),
                         None => "Plain colour".into(),
-                        Some(picture) => SharedString::from(&picture.name),
+                        Some(picture) => shortened(&picture.name).into(),
                     },
                 }
             })

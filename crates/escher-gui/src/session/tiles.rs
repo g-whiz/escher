@@ -22,6 +22,10 @@ impl Arrangements {
             .map(|(_, arrangement)| arrangement)
     }
 
+    pub(super) fn learn(&mut self, known: Option<(PolygonTiling, Arrangement)>) {
+        self.known.extend(known);
+    }
+
     pub(super) fn settle(&self, tiles: &mut Tiles) {
         if let Tiles::Polygons {
             tiling,
@@ -148,6 +152,7 @@ impl Session {
     pub(super) fn start_tiles(&mut self) {
         self.at_pan_limit = false;
         self.frame_problem = None;
+        self.missing = None;
         self.follow_tiles();
     }
 
@@ -194,7 +199,7 @@ impl Session {
     fn receive_arrangement(&mut self, tiling: PolygonTiling, arrangement: Arrangement) {
         let is_awaited = self.awaits_arrangement()
             && self.artwork.tiles.tiling().map(Arc::as_ref) == Some(&tiling);
-        self.arrangements.known.push((tiling, arrangement));
+        self.arrangements.learn(Some((tiling, arrangement)));
         if is_awaited {
             self.follow_tiles();
         }

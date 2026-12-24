@@ -735,10 +735,8 @@ fn is_nearest(value: f64, exact: &BigFloat) -> bool {
     let above = div(&add(&num(value), &num(value.next_up())), &int(2));
     if *exact > below && *exact < above {
         true
-    } else if *exact == below || *exact == above {
-        value.to_bits().is_multiple_of(2)
     } else {
-        false
+        (*exact == below || *exact == above) && value.to_bits().is_multiple_of(2)
     }
 }
 

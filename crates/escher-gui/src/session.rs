@@ -1,5 +1,6 @@
 mod artwork;
 mod choices;
+mod document;
 mod history;
 mod pictures;
 mod requests;
@@ -17,7 +18,9 @@ use crate::gallery::Entry;
 use crate::look::Look;
 use crate::outline::Target;
 use crate::page::{Page, Shape, Size};
+use crate::project::Missing;
 use crate::search::Search;
+use crate::setup::Setup;
 use crate::source;
 use crate::symmetry::Symmetry;
 use crate::tiles::{Arrangement, Tiles};
@@ -26,6 +29,7 @@ use crate::ui::{Command, Grip};
 use artwork::Artwork;
 use choices::ChoicePanel;
 pub(crate) use choices::Known;
+pub(crate) use document::Document;
 pub(crate) use history::Action;
 use history::History;
 pub(crate) use pictures::Marked;
@@ -71,6 +75,9 @@ pub(crate) struct Session {
     entry_refused: bool,
     formed: u64,
     shape_problem: Option<String>,
+    missing: Option<Missing>,
+    saved: Option<Document>,
+    document_number: u64,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -132,6 +139,7 @@ pub(crate) enum Message {
     PanLimit,
     Searching,
     Problem(String),
+    Missing(Missing),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -152,6 +160,12 @@ struct Gesture {
 
 impl Session {
     pub(crate) fn new() -> Self {
+        let Setup {
+            look: _,
+            view,
+            model,
+            page,
+        } = Setup::default();
         Self {
             artwork: Artwork::new(),
             history: History::default(),
@@ -160,9 +174,9 @@ impl Session {
             choices: ChoicePanel::default(),
             fits: Fits::default(),
             search: None,
-            model: HyperbolicModel::Disk,
-            view: View::HOME,
-            page: Page::default(),
+            model,
+            view,
+            page,
             canvas: Size {
                 width: 1,
                 height: 1,
@@ -186,6 +200,9 @@ impl Session {
             entry_refused: false,
             formed: 0,
             shape_problem: None,
+            missing: None,
+            saved: None,
+            document_number: 0,
         }
     }
 
@@ -203,6 +220,9 @@ impl Session {
         }
         if let Some(problem) = &self.frame_problem {
             return Message::Problem(problem.clone());
+        }
+        if let Some(missing) = self.missing {
+            return Message::Missing(missing);
         }
         match &self.artwork.tiles {
             Tiles::Basic(chosen) => {
@@ -237,6 +257,15 @@ impl Session {
         latest.is_some()
     }
 
+    pub(crate) fn awaits_picture(&self) -> bool {
+        let picture = |subject| matches!(subject, Subject::Picture(_));
+        self.requests.latest(picture).is_some()
+    }
+
+    pub(crate) fn awaits_artwork(&self) -> bool {
+        self.awaits_picture() || (self.symmetry().is_some() && self.awaits_symmetry())
+    }
+
     pub(crate) fn waits_for(&self, number: u64) -> bool {
         self.requests.waits_for(number)
     }
@@ -253,6 +282,7 @@ impl Session {
         if self.artwork.signature() != Some(&symmetry.signature) {
             self.artwork.slots.start_symmetry();
         }
+        let is_first = self.artwork.symmetry.is_none();
         self.artwork.symmetry = Some(Arc::new(symmetry));
         let polygons = match self.next_tiles {
             NextTiles::Same => self.same_polygons(),
@@ -260,6 +290,9 @@ impl Session {
         };
         self.artwork.tiles = Tiles::of(polygons);
         self.start_symmetry(View::HOME);
+        if is_first {
+            self.start_document();
+        }
     }
 
     fn start_symmetry(&mut self, view: View) {
@@ -583,9 +616,7 @@ mod tests {
     use std::sync::Arc;
 
     use escher_group::SearchBudget;
-    use escher_render::{
-        Colour, Fill, HyperbolicModel, Image, RenderOptions, Renderer, Shading, View, encode_png,
-    };
+    use escher_render::{Colour, Fill, HyperbolicModel, RenderOptions, Renderer, Shading, View};
     use escher_scene::PolygonTiling;
     use escher_signature::Geometry;
     use glam::DVec2;
@@ -637,13 +668,8 @@ mod tests {
     }
 
     pub(super) fn put_picture(session: &mut Session, slot: usize) {
-        let file = encode_png(30, 20, &[90; 1800]).expect("the picture is encoded");
         let opening = session.open_picture(slot).expect("the slot exists");
-        let picture = Picture {
-            name: "grey.png".to_owned(),
-            image: Image::decode_png(file.as_slice()).expect("the picture is decoded"),
-            preview: slint::Image::default(),
-        };
+        let picture = Picture::grey("grey.png");
         session.receive_picture(slot, opening, Ok(picture));
     }
 

@@ -4,6 +4,7 @@ use escher_signature::Signature;
 
 use super::tiles::Arrangements;
 use crate::look::Look;
+use crate::setup::Setup;
 use crate::slots::{Pictures, Slots};
 use crate::symmetry::Symmetry;
 use crate::tiles::{Arrangement, Tiles};
@@ -22,7 +23,7 @@ impl Artwork {
             symmetry: None,
             tiles: Tiles::Basic(None),
             slots: Slots::default(),
-            look: Look::DEFAULT,
+            look: Setup::default().look,
         }
     }
 

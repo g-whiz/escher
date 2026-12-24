@@ -150,6 +150,11 @@ fn a_text_part_with_other_fields_is_refused_and_the_field_is_named() {
             "unknown field `arrangements`",
         ),
         (
+            "\"polygons\":\"010\",",
+            "\"polygons\":\"010\",\"kept\":{\"id\":\"12c\",\"table\":[]},",
+            "surplus field `kept` beside an arrangement other than `plain`",
+        ),
+        (
             "\"table\":[",
             "\"weight\":1,\"table\":[",
             "unknown field `weight`",
@@ -471,6 +476,10 @@ fn the_tiles_lack_a_field_that_the_message_names() {
         (
             "{\"polygons\":\"010\"}",
             "missing field `arrangement` beside `polygons`",
+        ),
+        (
+            "{\"colouring\":\"one\",\"kept\":{\"id\":\"12c\",\"table\":[]}}",
+            "surplus field `kept` beside `colouring`",
         ),
     ] {
         let mut entries = entries(&polygon_project());

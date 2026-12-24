@@ -5,8 +5,12 @@ use slint::platform::{Key, WindowEvent};
 use crate::common::{Fixture, has, select_tile_a, texts};
 
 fn open(text: &str, summary: &str) -> Fixture {
+    open_at([1240.0, 820.0], text, summary)
+}
+
+fn open_at([width, height]: [f32; 2], text: &str, summary: &str) -> Fixture {
     let fixture = Fixture::open();
-    fixture.resize(1240.0, 820.0);
+    fixture.resize(width, height);
     let first = fixture.window().get_canvas();
     fixture.enter(text);
     fixture.wait(summary, |window| window.get_summary() == summary);
@@ -301,12 +305,10 @@ fn larger_preview_is_that_of_the_item_that_scrolls_under_a_resting_pointer() {
 
 #[test]
 fn highlighted_enlarged_and_clicked_preview_are_the_same_after_scrolling() {
-    let fixture = open("*732", "*732, hyperbolic plane, 2 colours");
-    fixture.click(fixture.middle_of("Heptagons and triangles"));
-    fixture.wait("the first previews", |window| {
-        has(window, "Arrangement 42a")
-    });
-    let position = fixture.middle_of("Arrangement 42a");
+    let fixture = open_at([960.0, 820.0], "*442", "*442, plane, 2 colours");
+    fixture.click(fixture.middle_of("Squares {4,4}"));
+    fixture.wait("the first previews", |window| has(window, "Arrangement 8a"));
+    let position = fixture.middle_of("Arrangement 8a");
     move_to(&fixture, position);
     for delta_y in [-130.0, -70.0, -1.0e5] {
         fixture.send(WindowEvent::PointerScrolled {
@@ -325,7 +327,7 @@ fn highlighted_enlarged_and_clicked_preview_are_the_same_after_scrolling() {
         assert!(is_chosen(&fixture, &name), "{name}");
         assert_eq!(under(&fixture, position, "Arrangement "), Some(name));
     }
-    let name = "Arrangement 42l";
+    let name = "Arrangement 8p";
     let button = fixture.element(name);
     let mut between_rows = fixture.middle_of(name);
     between_rows.y = button.absolute_position().y + button.size().height + 1.0;

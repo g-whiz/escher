@@ -24,6 +24,13 @@ impl TileShape {
         Self { parameters, values }
     }
 
+    pub(crate) fn with_values(signature: &Signature, values: &[f64]) -> Self {
+        Self {
+            parameters: parameters(signature).into(),
+            values: values.to_vec(),
+        }
+    }
+
     pub(crate) fn reset(&self) -> Self {
         Self::defaults(Arc::clone(&self.parameters))
     }

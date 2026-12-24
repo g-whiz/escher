@@ -87,7 +87,7 @@ pub(crate) enum Arrangement {
 }
 
 impl Arrangement {
-    fn default_of(tiling: &PolygonTiling) -> Self {
+    pub(crate) fn default_of(tiling: &PolygonTiling) -> Self {
         if tiling.takes_pictures() {
             Self::Awaited
         } else {

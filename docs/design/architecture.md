@@ -66,7 +66,7 @@ The workspace has ten members under `crates/`. Every member inherits the workspa
 | `escher-scene` | Choose the default colours, colourings, and arrangements and build the fills, for every front end | `escher-domain`, `escher-group`, `escher-render` | None |
 | `escher-project` | Read and write project files | `escher-signature`, `escher-domain`, `escher-render`, `escher-group`, `escher-scene` | `glam`, `rawzip`, `serde`, and `serde_json` (Section 8 of `docs/design/project.md`) |
 | `escher-cli` | The binary `escher`, with the commands `info`, `render`, and `render-masks` | `escher-signature`, `escher-domain`, `escher-render`, `escher-group`, `escher-scene` | `clap` with the derive API, `anyhow`, and `rayon` (`DEC-21`) |
-| `escher-gui` | The window application, the binary `escher-gui` | `escher-signature`, `escher-domain`, `escher-render`, `escher-group`, `escher-scene` | `glam`, `rayon`, `rfd`, `slint`, and `slint-build` in the build script (Section 10 of `docs/design/gui.md`) |
+| `escher-gui` | The window application, the binary `escher-gui` | `escher-signature`, `escher-domain`, `escher-render`, `escher-group`, `escher-scene`, `escher-project` | `glam`, `rayon`, `rfd`, `slint`, and `slint-build` in the build script (Section 10 of `docs/design/gui.md`) |
 | `escher-reference` | The shared core of the reference arithmetic and the shared signature strategies of the property tests, for tests only (Section 7.1) | None | `astro-float-num` and `proptest` |
 
 The dev-dependencies are `insta`, `proptest`, `astro-float-num`, the reference-arithmetic crate of `DEC-3`, `i-slint-backend-testing`, and `escher-reference`.

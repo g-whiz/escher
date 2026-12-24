@@ -39,6 +39,7 @@ clap = { version = "4.6", default-features = false, features = [
 escher-domain = { version = "0.1.0", path = "crates/escher-domain" }
 escher-geometry = { version = "0.1.0", path = "crates/escher-geometry" }
 escher-group = { version = "0.1.0", path = "crates/escher-group" }
+escher-project = { version = "0.1.0", path = "crates/escher-project" }
 escher-reference = { version = "0.1.0", path = "crates/escher-reference" }
 escher-render = { version = "0.1.0", path = "crates/escher-render" }
 escher-scene = { version = "0.1.0", path = "crates/escher-scene" }

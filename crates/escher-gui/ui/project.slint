@@ -1,0 +1,275 @@
+import { Button, ScrollView } from "std-widgets.slint";
+import { PanelState } from "panels.slint";
+import { Heading, Link, Note, Problem } from "parts.slint";
+import { FieldText, FocusState, PassingButton, Section, TextField } from "steps.slint";
+
+export enum ProjectQuestion { none, unsaved, replace, leave }
+
+export enum ProjectWork { none, opening, saving, cancelling }
+
+export global ProjectState {
+    in property <string> title: "Untitled";
+    in-out property <FieldText> path;
+    in-out property <ProjectQuestion> question;
+    in property <string> question-text;
+    in property <bool> answers-ready;
+    in-out property <bool> path-refused;
+    in property <ProjectWork> work;
+    in property <string> work-name;
+    in property <string> message;
+    in property <bool> failed;
+    in property <bool> has-file;
+    out property <string> progress: self.work == ProjectWork.opening ? "Opening " + self.work-name : self.work == ProjectWork.saving ? "Saving " + self.work-name : self.work == ProjectWork.cancelling ? "Cancelling the save" : "";
+    out property <string> status: self.question != ProjectQuestion.none ? self.question-text : self.work != ProjectWork.none && self.message == "" ? self.progress : self.message;
+    out property <bool> can-cancel: self.work == ProjectWork.opening || self.work == ProjectWork.saving;
+
+    callback start-new();
+    callback open();
+    callback save();
+    callback save-as();
+    callback discard();
+    callback replace();
+    callback keep();
+    callback withdraw-question();
+    callback cancel-work();
+    callback path-edited();
+    callback path-entered();
+}
+
+export component ProjectBrief inherits HorizontalLayout {
+    spacing: 8px;
+    Text {
+        max-width: 420px;
+        text: ProjectState.status;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+
+    if ProjectState.can-cancel: Link {
+        text: ProjectState.work == ProjectWork.opening ? "Cancel opening" : "Cancel saving";
+        clicked => {
+            ProjectState.cancel-work();
+        }
+    }
+}
+
+export component ProjectPanel inherits ScrollView {
+    in property <bool> dialog-open;
+    private property <ProjectQuestion> question: ProjectState.question;
+    private property <ProjectWork> work: ProjectState.work;
+    private property <bool> answers-without-path: ProjectState.question == ProjectQuestion.replace || ProjectState.question == ProjectQuestion.leave || (ProjectState.question == ProjectQuestion.unsaved && ProjectState.has-file);
+    function lose-buttons() {
+        FocusState.end-control("Path of the project", Section.project);
+        FocusState.end-control("New", Section.project);
+        FocusState.end-control("Open", Section.project);
+        FocusState.end-control("Save", Section.project);
+        FocusState.end-control("Save as", Section.project);
+        FocusState.end-control("Discard", Section.project);
+        FocusState.end-control("Replace", Section.project);
+        FocusState.end-control("Keep", Section.project);
+        FocusState.end-control("Close without saving", Section.project);
+        FocusState.end-control("Wait", Section.project);
+        FocusState.end-control("Cancel", Section.project);
+    }
+    changed question => {
+        self.lose-buttons();
+    }
+    changed work => {
+        FocusState.end-control("Cancel", Section.project);
+    }
+    content-width: 280px;
+    content-height: content.preferred-height;
+    content := VerticalLayout {
+        width: 280px;
+        height: self.preferred-height;
+        padding: 16px;
+        spacing: 8px;
+        alignment: start;
+        HorizontalLayout {
+            Heading {
+                horizontal-stretch: 1;
+                text: "Project";
+            }
+
+            Link {
+                text: "Close";
+                clicked => {
+                    PanelState.close();
+                }
+            }
+        }
+
+        Text {
+            text: ProjectState.title;
+            overflow: elide;
+        }
+
+        if ProjectState.question == ProjectQuestion.none: HorizontalLayout {
+            spacing: 8px;
+            PassingButton {
+                horizontal-stretch: 1;
+                text: "New";
+                section: Section.project;
+                clicked => {
+                    ProjectState.start-new();
+                }
+            }
+
+            PassingButton {
+                horizontal-stretch: 1;
+                text: "Open";
+                section: Section.project;
+                enabled: !root.dialog-open;
+                clicked => {
+                    ProjectState.open();
+                }
+            }
+        }
+
+        if ProjectState.question == ProjectQuestion.none: HorizontalLayout {
+            spacing: 8px;
+            PassingButton {
+                horizontal-stretch: 1;
+                text: "Save";
+                section: Section.project;
+                clicked => {
+                    ProjectState.save();
+                }
+            }
+
+            PassingButton {
+                horizontal-stretch: 1;
+                text: "Save as";
+                section: Section.project;
+                enabled: !root.dialog-open;
+                clicked => {
+                    ProjectState.save-as();
+                }
+            }
+        }
+
+        if ProjectState.question != ProjectQuestion.none: Note {
+            quiet: false;
+            text: ProjectState.question-text;
+        }
+
+        if ProjectState.question == ProjectQuestion.unsaved: HorizontalLayout {
+            spacing: 8px;
+            PassingButton {
+                horizontal-stretch: 1;
+                text: "Save";
+                section: Section.project;
+                enabled: ProjectState.answers-ready;
+                primary: true;
+                clicked => {
+                    ProjectState.save();
+                }
+            }
+
+            PassingButton {
+                horizontal-stretch: 1;
+                text: "Discard";
+                section: Section.project;
+                enabled: ProjectState.answers-ready;
+                clicked => {
+                    ProjectState.discard();
+                }
+            }
+
+            PassingButton {
+                horizontal-stretch: 1;
+                text: "Cancel";
+                section: Section.project;
+                enabled: ProjectState.answers-ready;
+                clicked => {
+                    ProjectState.withdraw-question();
+                }
+            }
+        }
+
+        if ProjectState.question == ProjectQuestion.replace: HorizontalLayout {
+            spacing: 8px;
+            PassingButton {
+                horizontal-stretch: 1;
+                text: "Replace";
+                section: Section.project;
+                enabled: ProjectState.answers-ready;
+                clicked => {
+                    ProjectState.replace();
+                }
+            }
+
+            PassingButton {
+                horizontal-stretch: 1;
+                text: "Keep";
+                section: Section.project;
+                enabled: ProjectState.answers-ready;
+                clicked => {
+                    ProjectState.keep();
+                }
+            }
+        }
+
+        if ProjectState.question == ProjectQuestion.leave: HorizontalLayout {
+            spacing: 8px;
+            PassingButton {
+                horizontal-stretch: 1;
+                text: "Close without saving";
+                section: Section.project;
+                enabled: ProjectState.answers-ready;
+                clicked => {
+                    ProjectState.discard();
+                }
+            }
+
+            PassingButton {
+                horizontal-stretch: 1;
+                text: "Wait";
+                section: Section.project;
+                enabled: ProjectState.answers-ready;
+                clicked => {
+                    ProjectState.withdraw-question();
+                }
+            }
+        }
+
+        if !root.answers-without-path: TextField {
+            name: "Path of the project";
+            section: Section.project;
+            placeholder-text: "Or type the path of a project";
+            content <=> ProjectState.path;
+            edited => {
+                ProjectState.path-edited();
+            }
+            accepted => {
+                ProjectState.path-entered();
+            }
+        }
+
+        if !root.answers-without-path: Note {
+            text: ProjectState.question == ProjectQuestion.unsaved && ProjectState.path-refused ? "Save asks for a file, because this path could not be opened." : ProjectState.question == ProjectQuestion.unsaved ? "Save uses this path. Without one, it asks for a file." : "Open and Save as use this path. Without one, they ask for a file.";
+        }
+
+        if ProjectState.progress != "": Note {
+            quiet: false;
+            text: ProjectState.progress;
+        }
+
+        if ProjectState.can-cancel: PassingButton {
+            text: "Cancel";
+            section: Section.project;
+            clicked => {
+                ProjectState.cancel-work();
+            }
+        }
+
+        if ProjectState.message != "" && ProjectState.failed: Problem {
+            text: ProjectState.message;
+        }
+
+        if ProjectState.message != "" && !ProjectState.failed: Note {
+            quiet: false;
+            text: ProjectState.message;
+        }
+    }
+}

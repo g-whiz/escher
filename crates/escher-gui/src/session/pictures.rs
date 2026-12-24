@@ -1,4 +1,3 @@
-use std::rc::Rc;
 use std::sync::Arc;
 
 use escher_render::{Colour, Location, PicturePlacement, Renderer, Tile};
@@ -118,10 +117,9 @@ impl Session {
         }
         match picture {
             Ok(picture) => self.make_step(|session| {
+                let picture = session.shared(picture);
                 if let Some(target) = session.artwork.slots.get_mut(slot) {
-                    if target.picture.as_deref() != Some(&picture) {
-                        target.picture = Some(Rc::new(picture));
-                    }
+                    target.picture = Some(picture);
                     session.end_drag(slot);
                     session.change_image();
                 }
@@ -506,8 +504,7 @@ mod tests {
     use std::sync::Arc;
 
     use escher_render::{
-        Colour, HyperbolicModel, Image, Location, Paint, PicturePlacement, RenderOptions, Renderer,
-        encode_png,
+        Colour, HyperbolicModel, Location, Paint, PicturePlacement, RenderOptions, Renderer,
     };
     use glam::{DMat2, DVec2};
 
@@ -522,12 +519,7 @@ mod tests {
     const STEP: DVec2 = DVec2::new(7.0, -4.0);
 
     fn picture() -> Picture {
-        let file = encode_png(PICTURE[0], PICTURE[1], &[90; 1800]).expect("the picture is encoded");
-        Picture {
-            name: "grey.png".to_owned(),
-            image: Image::decode_png(file.as_slice()).expect("the picture is decoded"),
-            preview: slint::Image::default(),
-        }
+        Picture::grey("grey.png")
     }
 
     fn put_picture(session: &mut Session, slot: usize) {

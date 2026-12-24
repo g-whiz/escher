@@ -3,10 +3,11 @@ use std::sync::Arc;
 
 use crate::choices::Preview;
 use crate::export::Exported;
-use crate::files::{Chosen, Opened};
+use crate::files::{self, Chosen};
 use crate::mailbox::Mailbox;
 use crate::outline::Trace;
 use crate::painter::Frame;
+use crate::project::{Opened, Saved};
 use crate::search::Finding;
 use crate::session::Failure;
 use crate::symmetry::Symmetry;
@@ -17,13 +18,15 @@ pub(crate) struct News {
     pub(crate) built: Option<(u64, Result<Symmetry, String>)>,
     pub(crate) frame: Option<Result<Frame, Failure>>,
     pub(crate) trace: Option<Trace>,
-    pub(crate) pictures: Vec<Opened>,
+    pub(crate) pictures: Vec<files::Opened>,
     pub(crate) finding: Option<Finding>,
     pub(crate) thumbnails: Vec<Thumbnail>,
     pub(crate) previews: Vec<Preview>,
     pub(crate) chosen: Option<Chosen>,
     pub(crate) progress: Option<u32>,
     pub(crate) exported: Option<Exported>,
+    pub(crate) saved: Option<Saved>,
+    pub(crate) opened: Option<Opened>,
 }
 
 #[derive(Clone)]

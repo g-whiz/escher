@@ -6,7 +6,8 @@ use regex::Regex;
 use serde_json::{Map, Value, json};
 
 use crate::common::{
-    Entry, TEXT, archive, coloured_project, entries, opened, polygon_project, text_of, written,
+    Entry, TEXT, archive, coloured_project, entries, opened, plain_project, polygon_project,
+    text_of, written,
 };
 use crate::round_trips::projects;
 
@@ -142,9 +143,9 @@ fn add_names(schema: &Value, names: &mut BTreeSet<String>) {
 }
 
 #[test]
-fn two_written_projects_use_every_field_of_the_schema() {
+fn the_written_projects_use_every_field_of_the_schema() {
     let mut schema = Schema::new();
-    for project in [coloured_project(), polygon_project()] {
+    for project in [coloured_project(), polygon_project(), plain_project()] {
         assert!(schema.accepts(&value(&text_of(&written(&project)))));
     }
     let mut names = BTreeSet::new();
@@ -170,7 +171,7 @@ fn the_schema_refuses_a_missing_and_an_unknown_field_everywhere() {
             _ => {}
         }
     }
-    for project in [coloured_project(), polygon_project()] {
+    for project in [coloured_project(), polygon_project(), plain_project()] {
         let whole = value(&text_of(&written(&project)));
         let mut paths = Vec::new();
         objects(&whole, "", &mut paths);
@@ -185,7 +186,7 @@ fn the_schema_refuses_a_missing_and_an_unknown_field_everywhere() {
                 let mut changed = whole.clone();
                 let object = changed.pointer_mut(&path).and_then(Value::as_object_mut);
                 object.expect("the object exists").remove(&name);
-                let is_free = path == "/symmetry/shape" || name == "picture";
+                let is_free = path == "/symmetry/shape" || name == "picture" || name == "kept";
                 assert_eq!(Schema::new().accepts(&changed), is_free, "{path}/{name}");
             }
         }
@@ -324,6 +325,7 @@ fn the_limits_of_the_schema_are_those_of_the_reader() {
 #[test]
 fn the_schema_and_the_reader_agree_on_single_values() {
     let (coloured, polygons) = (coloured_project(), polygon_project());
+    let plain = plain_project();
     let colouring = "/tiles/colouring/id";
     let arrangement = "/tiles/arrangement/id";
     for (project, path, texts, accepted) in [
@@ -351,6 +353,14 @@ fn the_schema_and_the_reader_agree_on_single_values() {
             &polygons,
             arrangement,
             vec!["0a", "01a", "85a", "100a", "12C", ""],
+            false,
+        ),
+        (&plain, "/tiles/kept/id", vec!["1a", "84a"], true),
+        (&plain, "/tiles/kept/id", vec!["0a", "85a", "12C"], false),
+        (
+            &plain,
+            "/tiles/arrangement",
+            vec!["default", "other"],
             false,
         ),
         (&polygons, "/tiles/polygons", vec!["100", "111"], true),
@@ -430,6 +440,20 @@ fn the_schema_and_the_reader_refuse_values_of_other_types() {
             assert_eq!(Schema::new().accepts(&whole), is_shape, "{path} {wrong}");
             assert!(!reader_accepts(&polygons, &whole), "{path} {wrong}");
         }
+    }
+    let plain = plain_project();
+    for wrong in [json!(null), json!("12c"), json!([]), json!({"id": "12c"})] {
+        assert_verdict(&plain, "/tiles/kept", &wrong, false);
+    }
+    let kept = value(&text_of(&written(&plain)))["tiles"]["kept"].clone();
+    for (project, name) in [
+        (coloured_project(), "colouring"),
+        (polygons.clone(), "polygons"),
+    ] {
+        let mut whole = value(&text_of(&written(&project)));
+        whole["tiles"]["kept"] = kept.clone();
+        assert!(!Schema::new().accepts(&whole), "{name}");
+        assert!(!reader_accepts(&project, &whole), "{name}");
     }
     for path in ["/version", "/page/longer", "/page/samples"] {
         assert_verdict(&polygons, path, &json!(1.0), false);

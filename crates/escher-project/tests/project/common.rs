@@ -297,6 +297,24 @@ pub(crate) fn coloured_project() -> Project {
     .expect("the project is valid")
 }
 
+pub(crate) fn plain_project() -> Project {
+    let polygons = polygon_project();
+    let kept = Some(FoundResult::new(&arrangements(12)[2]));
+    Project::new(
+        polygons.symmetry().clone(),
+        Tiles::Polygons {
+            marks: HEXAGONS,
+            arrangement: StoredArrangement::Plain { kept },
+        },
+        polygons.slots().to_vec(),
+        polygons.look(),
+        polygons.view(),
+        polygons.model(),
+        polygons.page(),
+    )
+    .expect("the project is valid")
+}
+
 pub(crate) fn polygon_project() -> Project {
     let fish = picture("fish \u{1f41f}.png", PNG);
     let bird = picture("../bird.jpg", JPEG);

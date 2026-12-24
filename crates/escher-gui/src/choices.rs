@@ -2,7 +2,7 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 
 use escher_domain::FundamentalDomain;
-use escher_group::{ColouringsOfIndex, SearchBudget};
+use escher_group::{Colouring, ColouringsOfIndex, SearchBudget};
 use escher_render::{HyperbolicModel, View};
 use escher_scene::{ChosenColouring, PolygonTiling, colourings_with, default_colours};
 use escher_signature::{Geometry, Signature};
@@ -74,13 +74,8 @@ impl ChoiceSearch {
 
 pub(crate) fn chosen(
     tiling: Option<&Arc<PolygonTiling>>,
-    list: &ColouringsOfIndex,
-    index: usize,
+    found: &Colouring,
 ) -> Result<Tiles, String> {
-    let found = list
-        .list()
-        .get(index)
-        .ok_or("The list has no such place.")?;
     let tiles = match tiling {
         Some(tiling) => tiling
             .arrangement(found.clone())
@@ -89,7 +84,7 @@ pub(crate) fn chosen(
                 tiling: Arc::clone(tiling),
                 arrangement,
             }),
-        None => default_colours(list.colours()).map(|colours| {
+        None => default_colours(found.colours()).map(|colours| {
             let chosen = ChosenColouring::from(found.clone());
             Tiles::Basic(Some(Arc::new(ColouredTiles::new(chosen, colours))))
         }),
@@ -151,7 +146,10 @@ impl Previews {
         place: Place,
         stops: impl Fn() -> bool + Sync,
     ) -> Option<Preview> {
-        let tiles = chosen(self.of.tiling.as_ref(), &self.of.list, place.index);
+        let found = self.of.list.list().get(place.index);
+        let tiles = found
+            .ok_or_else(|| "The list has no such place.".to_owned())
+            .and_then(|found| chosen(self.of.tiling.as_ref(), found));
         let is_mirrored = tiles.as_ref().is_ok_and(Tiles::has_mirrored_neighbour);
         let pixels = tiles.and_then(|tiles| self.pixels(pool, tiles, place.side, stops));
         Some(Preview {

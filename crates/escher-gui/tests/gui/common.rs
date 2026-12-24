@@ -18,6 +18,10 @@ pub(crate) struct Fixture {
 impl Fixture {
     pub(crate) fn open() -> Self {
         init_no_event_loop();
+        Self::open_another()
+    }
+
+    pub(crate) fn open_another() -> Self {
         let fixture = Self {
             app: App::new().expect("the window opens"),
         };

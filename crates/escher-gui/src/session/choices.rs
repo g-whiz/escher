@@ -152,7 +152,10 @@ impl Session {
         let (Some(symmetry), Some(list)) = (&self.artwork.symmetry, self.selected_list()) else {
             return;
         };
-        let Ok(mut tiles) = chosen(self.artwork.tiles.tiling(), list, index) else {
+        let Some(found) = list.list().get(index) else {
+            return;
+        };
+        let Ok(mut tiles) = chosen(self.artwork.tiles.tiling(), found) else {
             return;
         };
         if let Tiles::Basic(coloured) = &mut tiles {

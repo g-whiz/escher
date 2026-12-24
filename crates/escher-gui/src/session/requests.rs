@@ -22,6 +22,10 @@ impl Requests {
         self.waiting.retain(|&(other, _)| other != subject);
     }
 
+    pub(super) fn forget_all(&mut self) {
+        self.waiting.clear();
+    }
+
     pub(super) fn take(&mut self, number: u64) -> bool {
         let place = self.waiting.iter().position(|&(_, other)| other == number);
         if let Some(place) = place {

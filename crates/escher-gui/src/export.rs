@@ -2,7 +2,7 @@ use std::cell::RefCell;
 use std::io::Write as _;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::thread::JoinHandle;
 
 use escher_render::encode_png;
@@ -12,10 +12,10 @@ use crate::error::{Error, Result};
 use crate::mailbox::{Delivery, Mailbox};
 use crate::news::NewsSender;
 use crate::painter::{Quality, draw_rows, renderer};
-use crate::save::{Destination, Stop};
+use crate::save::{Destination, PathKind, Stop};
 use crate::session::Request;
 use crate::symmetry::explained;
-use crate::threads::spawn;
+use crate::threads::{Cancel, spawn};
 
 #[derive(Debug)]
 pub(crate) struct Export {
@@ -31,21 +31,15 @@ pub(crate) struct Exported {
     pub(crate) result: core::result::Result<(), Stop>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum PathKind {
-    File,
-    Link,
-}
-
 #[derive(Debug, Default)]
 struct Job {
-    waiting: Option<(Export, Arc<AtomicBool>)>,
+    waiting: Option<(Export, Cancel)>,
 }
 
 #[derive(Debug)]
 pub(crate) struct Exporter {
     jobs: Arc<Mailbox<Job>>,
-    cancelled: RefCell<Arc<AtomicBool>>,
+    cancel: RefCell<Cancel>,
     thread: RefCell<Option<JoinHandle<()>>>,
 }
 
@@ -59,25 +53,21 @@ impl Exporter {
             .map_err(Error::threads)?;
         let exporter = Self {
             jobs: Arc::default(),
-            cancelled: RefCell::default(),
+            cancel: RefCell::default(),
             thread: RefCell::default(),
         };
         let jobs = Arc::clone(&exporter.jobs);
         let thread = spawn("export", move || {
             while let Delivery::Content(job) = jobs.wait(None) {
-                let Some((export, cancelled)) = job.waiting else {
+                let Some((export, cancel)) = job.waiting else {
                     continue;
                 };
                 let tell = |percent| {
                     sender.tell(|news| news.progress = news.progress.max(Some(percent)));
                 };
-                let result = export.run(&pool, &cancelled, tell);
+                let result = export.run(&pool, &cancel, tell);
                 let path = export.destination.path;
-                let kind = if path.is_symlink() {
-                    PathKind::Link
-                } else {
-                    PathKind::File
-                };
+                let kind = PathKind::of(&path);
                 let done = Exported { path, kind, result };
                 sender.tell(|news| news.exported = Some(done));
             }
@@ -87,13 +77,13 @@ impl Exporter {
     }
 
     pub(crate) fn give(&self, export: Export) {
-        let cancelled = Arc::<AtomicBool>::default();
-        self.cancelled.replace(Arc::clone(&cancelled));
-        self.jobs.put(|job| job.waiting = Some((export, cancelled)));
+        let cancel = Cancel::default();
+        self.cancel.replace(cancel.clone());
+        self.jobs.put(|job| job.waiting = Some((export, cancel)));
     }
 
     pub(crate) fn cancel(&self) {
-        self.cancelled.borrow().store(true, Ordering::Relaxed);
+        self.cancel.borrow().cancel();
     }
 
     pub(crate) fn close(&self) {
@@ -119,10 +109,10 @@ impl Export {
     fn run(
         &self,
         pool: &ThreadPool,
-        cancelled: &AtomicBool,
+        cancel: &Cancel,
         progress: impl Fn(u32) + Sync,
     ) -> core::result::Result<(), Stop> {
-        let is_cancelled = || cancelled.load(Ordering::Relaxed);
+        let is_cancelled = || cancel.is_cancelled();
         let target = self.destination.check()?;
         let pixels = self.draw(pool, is_cancelled, progress)?;
         let Request { width, height, .. } = self.request;
@@ -133,7 +123,9 @@ impl Export {
             return Err(Stop::Cancelled);
         }
         let write = |part: &mut std::fs::File| part.write_all(&file);
-        self.destination.save(&target, write, is_cancelled)
+        self.destination
+            .save(&target, write, is_cancelled)
+            .map(drop)
     }
 
     fn draw(
@@ -188,13 +180,13 @@ mod tests {
     use glam::{DVec2, DVec3};
     use rayon::{ThreadPool, ThreadPoolBuilder};
 
-    use super::{Export, Exporter, PathKind};
+    use super::{Export, Exporter};
     use crate::look::Look;
     use crate::news::NewsSender;
-    use crate::save::{Destination, Stop};
+    use crate::save::{Agreement, Destination, PathKind, Stop};
     use crate::session::Request;
     use crate::symmetry::Symmetry;
-    use crate::threads::PATIENCE;
+    use crate::threads::{Cancel, PATIENCE};
     use crate::tiles::Tiles;
 
     fn pool(threads: usize) -> ThreadPool {
@@ -255,7 +247,7 @@ mod tests {
             samples: 2,
             destination: Destination {
                 path: folder.join("a.png"),
-                agreed: None,
+                agreement: Agreement::None,
             },
         }
     }
@@ -265,10 +257,10 @@ mod tests {
         let folder = folder("pixels");
         let export = export(&folder, 150, 100);
         let percents = Mutex::new(Vec::new());
-        let result = export.run(&pool(2), &AtomicBool::new(false), |percent| {
+        let result = export.run(&pool(2), &Cancel::default(), |percent| {
             percents.lock().expect("no test panicked").push(percent);
         });
-        let again = export.run(&pool(2), &AtomicBool::new(false), |_| {});
+        let again = export.run(&pool(2), &Cancel::default(), |_| {});
         let file = std::fs::File::open(&export.destination.path);
         let written = Image::decode_png(file.expect("the file exists"));
         let real = export.destination.path.canonicalize();
@@ -306,11 +298,12 @@ mod tests {
         let mut export = export(&folder, 60, 400);
         let path = export.destination.path.clone();
         std::fs::write(&path, "old").expect("the file is written");
-        export.destination.agreed = path.canonicalize().ok();
-        let cancelled = AtomicBool::new(false);
+        let agreed = path.canonicalize().expect("the file exists");
+        export.destination.agreement = Agreement::File(agreed);
+        let cancelled = Cancel::default();
         let whole = AtomicBool::new(false);
         let cancel = |percent| {
-            cancelled.store(true, Ordering::Relaxed);
+            cancelled.cancel();
             whole.fetch_or(percent == 100, Ordering::Relaxed);
         };
         let result = export.run(&pool(1), &cancelled, cancel);
@@ -372,7 +365,7 @@ mod tests {
     fn run_draws_nothing_for_a_missing_folder() {
         let folder = std::env::temp_dir().join("escher-no-such-folder");
         let export = export(&folder, 60, 40);
-        let result = export.run(&pool(2), &AtomicBool::new(false), |percent| {
+        let result = export.run(&pool(2), &Cancel::default(), |percent| {
             panic!("{percent} percent is drawn");
         });
         let expected = Stop::Failed("there is no such folder".to_owned());

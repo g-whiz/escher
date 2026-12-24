@@ -1,7 +1,7 @@
 use core::error::Error as _;
 use std::ffi::OsStr;
 use std::fs::File;
-use std::io::{ErrorKind, Read, Seek};
+use std::io::{Cursor, ErrorKind, Read};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -15,12 +15,18 @@ use crate::news::NewsSender;
 use crate::save::Destination;
 use crate::threads::spawn;
 
+pub(crate) const IMAGE_EXTENSION: &str = "png";
+pub(crate) const PROJECT_EXTENSION: &str = "escher";
 const FIRST_NAME: &str = "escher.png";
+const FIRST_PROJECT: &str = "untitled.escher";
+const PROJECT_EXTENSIONS: [&str; 2] = ["escher", "ESCHER"];
 const LONGEST_PREVIEW_SIDE: u32 = 512;
 const PNG_START: &[u8] = b"\x89PNG\r\n\x1a\n";
 const JPEG_START: &[u8] = b"\xff\xd8\xff";
 const PNG_EXTENSIONS: [&str; 2] = ["png", "PNG"];
 const PICTURE_EXTENSIONS: [&str; 6] = ["png", "PNG", "jpg", "JPG", "jpeg", "JPEG"];
+const FOREIGN: &str = "it is not a PNG or JPEG picture";
+const LONGEST_SHOWN_NAME: usize = 200;
 const DECODING_ERROR_PREFIX: &str = "cannot decode image: ";
 
 #[derive(Debug)]
@@ -30,23 +36,32 @@ pub(crate) struct Opened {
     pub(crate) picture: core::result::Result<Loaded, String>,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Loaded {
     pub(crate) name: String,
+    pub(crate) file: Arc<[u8]>,
     pub(crate) image: Image,
     pub(crate) preview: SharedPixelBuffer<Rgba8Pixel>,
 }
 
 #[derive(Debug)]
 pub(crate) enum Question {
-    Picture(usize),
+    Picture { slot: usize, document: u64 },
     Target(Option<PathBuf>),
+    Project(Option<PathBuf>),
+    ProjectTarget(Option<PathBuf>),
 }
 
 #[derive(Debug)]
 pub(crate) enum Chosen {
-    Picture(usize, Option<PathBuf>),
+    Picture {
+        slot: usize,
+        document: u64,
+        path: Option<PathBuf>,
+    },
     Target(Option<Destination>),
+    Project(Option<PathBuf>),
+    ProjectTarget(Option<Destination>),
 }
 
 #[derive(Debug)]
@@ -101,6 +116,9 @@ impl Files {
     }
 
     pub(crate) fn ask(&self, question: Question) {
+        if cfg!(test) {
+            return;
+        }
         self.dialogs.put(|waiting| *waiting = Some(question));
     }
 }
@@ -108,31 +126,56 @@ impl Files {
 impl Question {
     fn ask(self) -> Chosen {
         match self {
-            Self::Picture(slot) => Chosen::Picture(
+            Self::Picture { slot, document } => Chosen::Picture {
                 slot,
-                FileDialog::new()
+                document,
+                path: FileDialog::new()
                     .add_filter("PNG and JPEG files", &PICTURE_EXTENSIONS)
                     .set_title("Open a picture")
                     .pick_file(),
-            ),
+            },
             Self::Target(last) => {
-                let last = last.unwrap_or_else(|| PathBuf::from(FIRST_NAME));
-                let name = last.file_name().unwrap_or(OsStr::new(FIRST_NAME));
-                let mut dialog = FileDialog::new()
+                let dialog = FileDialog::new()
                     .add_filter("PNG files", &PNG_EXTENSIONS)
-                    .set_title("Export the image")
-                    .set_file_name(name.to_string_lossy());
-                if let Some(folder) = last.parent() {
-                    dialog = dialog.set_directory(folder);
-                }
-                Chosen::Target(
-                    dialog
-                        .save_file()
-                        .map(|path| Destination::chosen_in_dialog(&path)),
-                )
+                    .set_title("Export the image");
+                Chosen::Target(ask_for_target(dialog, last, FIRST_NAME, IMAGE_EXTENSION))
+            }
+            Self::Project(last) => {
+                let dialog = FileDialog::new()
+                    .add_filter("Escher projects", &PROJECT_EXTENSIONS)
+                    .set_title("Open a project");
+                Chosen::Project(beside(dialog, last.as_deref()).pick_file())
+            }
+            Self::ProjectTarget(last) => {
+                let dialog = FileDialog::new()
+                    .add_filter("Escher projects", &PROJECT_EXTENSIONS)
+                    .set_title("Save the project");
+                let target = ask_for_target(dialog, last, FIRST_PROJECT, PROJECT_EXTENSION);
+                Chosen::ProjectTarget(target)
             }
         }
     }
+}
+
+fn beside(dialog: FileDialog, last: Option<&Path>) -> FileDialog {
+    match last.and_then(Path::parent) {
+        Some(folder) => dialog.set_directory(folder),
+        None => dialog,
+    }
+}
+
+fn ask_for_target(
+    dialog: FileDialog,
+    last: Option<PathBuf>,
+    first_name: &str,
+    extension: &str,
+) -> Option<Destination> {
+    let last = last.unwrap_or_else(|| PathBuf::from(first_name));
+    let name = last.file_name().unwrap_or(OsStr::new(first_name));
+    beside(dialog, Some(&last))
+        .set_file_name(name.to_string_lossy())
+        .save_file()
+        .map(|path| Destination::chosen_in_dialog(&path, extension))
 }
 
 impl Drop for Files {
@@ -153,20 +196,36 @@ pub(crate) fn typed_path(text: &str) -> Option<PathBuf> {
     Some(home.unwrap_or_else(|| PathBuf::from(text)))
 }
 
-fn read(path: &Path) -> core::result::Result<Loaded, String> {
-    let name = shown_name(path);
-    match open(path).and_then(decode) {
-        Ok(image) => Ok(Loaded {
+impl Loaded {
+    pub(crate) fn from_file(name: String, file: Arc<[u8]>) -> core::result::Result<Self, String> {
+        let image = decode(&file)?;
+        Ok(Self {
             name,
+            file,
             preview: preview(&image, LONGEST_PREVIEW_SIDE),
             image,
-        }),
-        Err(reason) => Err(format!("Escher cannot open {name}: {reason}.")),
+        })
     }
+}
+
+fn read(path: &Path) -> core::result::Result<Loaded, String> {
+    let name = path.file_name().unwrap_or(path.as_os_str());
+    open(path)
+        .and_then(picture_bytes)
+        .and_then(|file| Loaded::from_file(name.to_string_lossy().into_owned(), file))
+        .map_err(|reason| format!("Escher cannot open {}: {reason}.", shown_name(path)))
 }
 
 pub(crate) fn shown_name(path: &Path) -> String {
     readable(path.file_name().unwrap_or(path.as_os_str()))
+}
+
+pub(crate) fn shortened(name: &str) -> String {
+    let mut start: String = name.chars().take(LONGEST_SHOWN_NAME).collect();
+    if start.len() < name.len() {
+        start.push_str("...");
+    }
+    readable(start.as_ref())
 }
 
 pub(crate) fn readable(name: &OsStr) -> String {
@@ -186,7 +245,7 @@ pub(crate) fn readable(name: &OsStr) -> String {
         .collect()
 }
 
-fn open(path: &Path) -> core::result::Result<File, String> {
+pub(crate) fn open(path: &Path) -> core::result::Result<File, String> {
     if path
         .metadata()
         .map_err(|error| unreadable(&error))?
@@ -198,7 +257,7 @@ fn open(path: &Path) -> core::result::Result<File, String> {
     }
 }
 
-fn unreadable(error: &std::io::Error) -> String {
+pub(crate) fn unreadable(error: &std::io::Error) -> String {
     match error.kind() {
         ErrorKind::NotFound => "there is no such file".to_owned(),
         ErrorKind::PermissionDenied => "the file may not be read".to_owned(),
@@ -206,25 +265,31 @@ fn unreadable(error: &std::io::Error) -> String {
     }
 }
 
-fn decode(mut file: impl Read + Seek) -> core::result::Result<Image, String> {
-    let mut start = Vec::new();
+fn picture_bytes(file: impl Read) -> core::result::Result<Arc<[u8]>, String> {
+    let mut bytes = Vec::new();
+    let mut file = file.take(u64::MAX);
     file.by_ref()
         .take(8)
-        .read_to_end(&mut start)
-        .and_then(|_| file.rewind())
+        .read_to_end(&mut bytes)
         .map_err(|error| unreadable(&error))?;
-    let decoded = if start == PNG_START {
+    if !bytes.starts_with(PNG_START) && !bytes.starts_with(JPEG_START) {
+        return Err(FOREIGN.to_owned());
+    }
+    file.read_to_end(&mut bytes)
+        .map_err(|error| unreadable(&error))?;
+    Ok(bytes.into())
+}
+
+fn decode(file: &[u8]) -> core::result::Result<Image, String> {
+    let decoded = if file.starts_with(PNG_START) {
         Image::decode_png(file)
-    } else if start.starts_with(JPEG_START) {
-        Image::decode_jpeg(file)
+    } else if file.starts_with(JPEG_START) {
+        Image::decode_jpeg(Cursor::new(file))
     } else {
-        return Err("it is not a PNG or JPEG picture".to_owned());
+        return Err(FOREIGN.to_owned());
     };
     decoded.map_err(|error| {
-        let cause = error.source();
-        if let Some(cause) = cause.and_then(|cause| cause.downcast_ref()) {
-            unreadable(cause)
-        } else if cause.is_some() && error.kind() == escher_render::ErrorKind::Decoding {
+        if error.source().is_some() && error.kind() == escher_render::ErrorKind::Decoding {
             "the file is damaged or incomplete".to_owned()
         } else {
             let text = error.to_string();
@@ -290,13 +355,13 @@ fn scaled(value: u32, by: u32, over: u32) -> u32 {
 
 #[cfg(test)]
 mod tests {
-    use std::io::{Cursor, Read, Seek, SeekFrom};
+    use std::io::{Cursor, Read};
     use std::path::PathBuf;
 
     use escher_render::{Image, encode_png};
     use slint::Rgba8Pixel;
 
-    use super::{decode, mean_colour, preview, read, shown_name, typed_path};
+    use super::{mean_colour, picture_bytes, preview, read, shortened, shown_name, typed_path};
 
     const TURNED: &[u8] = include_bytes!("../tests/pictures/turned.jpg");
 
@@ -401,18 +466,12 @@ mod tests {
         }
     }
 
-    impl Seek for Failing {
-        fn seek(&mut self, position: SeekFrom) -> std::io::Result<u64> {
-            self.0.seek(position)
-        }
-    }
-
     #[test]
-    fn decode_tells_why_a_file_stops_in_the_middle() {
+    fn reading_tells_why_a_file_stops_in_the_middle() {
         let good = encode_png(30, 20, &[90; 1800]).expect("the picture is encoded");
         for file in [good.as_slice(), TURNED] {
             for length in [0, 4, 8, 40] {
-                let reason = decode(Failing(Cursor::new(file[..length].to_vec()))).err();
+                let reason = picture_bytes(Failing(Cursor::new(file[..length].to_vec()))).err();
                 assert_eq!(
                     reason.as_deref(),
                     Some("the file cannot be read: the disk is gone")
@@ -422,7 +481,7 @@ mod tests {
     }
 
     #[test]
-    fn decode_goes_by_the_content_and_turns_a_photo_upright() {
+    fn read_goes_by_the_content_and_turns_a_photo_upright() {
         let folder = std::env::temp_dir().join(format!("escher-formats-{}", std::process::id()));
         std::fs::create_dir_all(&folder).expect("the folder is made");
         let png = encode_png(2, 1, &[90; 6]).expect("the picture is encoded");
@@ -444,6 +503,17 @@ mod tests {
         let photo = Ok((32, 48, Some(Rgba8Pixel::new(240, 200, 40, 255))));
         let drawing = Ok((2, 1, Some(Rgba8Pixel::new(90, 90, 90, 255))));
         assert_eq!(sizes, [photo.clone(), photo.clone(), photo, drawing]);
+    }
+
+    #[test]
+    fn shortened_cuts_a_name_only_when_it_is_too_long_to_show() {
+        assert_eq!(shortened("fish\n.png"), "fish?.png");
+        let longest = "\u{e9}".repeat(200);
+        assert_eq!(shortened(&longest), longest);
+        assert_eq!(
+            shortened(&format!("{longest}.png")),
+            format!("{longest}...")
+        );
     }
 
     #[test]

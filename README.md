@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/g-whiz/escher/actions/workflows/ci.yml/badge.svg)](https://github.com/g-whiz/escher/actions/workflows/ci.yml)
 
-Escher is a command-line tool that renders symmetric tilings, like those in some works of M. C. Escher, into PNG images. You name a symmetry in Conway's orbifold notation, such as `*632`, and Escher draws its tiling in the Euclidean plane, on a shaded ball for a spherical symmetry, or in the Poincare disk or another model of the hyperbolic plane for a hyperbolic one. It also counts and lists the colourings of a tiling that respect its symmetry and give neighbouring tiles different colours, and draws any of them in colours that you choose. A second program, `escher-gui`, shows a tiling in a window, where you can pick a symmetry and a colouring from small images, put your own pictures on the tiles or on whole polygons, change the shape of the tiles, the view, the borders, and the background, and save the result as a PNG image.
+Escher is a command-line tool that renders symmetric tilings, like those in some works of M. C. Escher, into PNG images. You name a symmetry in Conway's orbifold notation, such as `*632`, and Escher draws its tiling in the Euclidean plane, on a shaded ball for a spherical symmetry, or in the Poincare disk or another model of the hyperbolic plane for a hyperbolic one. It also counts and lists the colourings of a tiling that respect its symmetry and give neighbouring tiles different colours, and draws any of them in colours that you choose. A second program, `escher-gui`, shows a tiling in a window, where you can pick a symmetry and a colouring from small images, put your own pictures on the tiles or on whole polygons, change the shape of the tiles, the view, the borders, and the background, save your work to continue it later, and export the tiling as a PNG image.
 
 ## Status
 
@@ -16,8 +16,8 @@ The workspace holds the command-line tool, the window application, seven librari
 | Crate | Use it to |
 | --- | --- |
 | [escher-cli](https://github.com/g-whiz/escher/tree/main/crates/escher-cli) | Run the command-line tool `escher`, with its commands `info`, `render`, and `render-masks`. |
-| [escher-gui](https://github.com/g-whiz/escher/tree/main/crates/escher-gui) | Fill the tiles of a signature, or the polygons that they form, with pictures and colours in a window, choose a colouring or an arrangement of the pictures, change the shape of the tiles, the view, the borders, and the background, undo and redo changes, and export the tiling as a PNG file. |
-| [escher-project](https://github.com/g-whiz/escher/tree/main/crates/escher-project) | Save the symmetry, colours, pictures, and view of a tiling in a project file and read them back, which neither `escher` nor `escher-gui` does yet. |
+| [escher-gui](https://github.com/g-whiz/escher/tree/main/crates/escher-gui) | Fill the tiles of a signature, or the polygons that they form, with pictures and colours in a window, choose a colouring or an arrangement of the pictures, change the shape of the tiles, the view, the borders, and the background, undo and redo changes, save the work as a project file and open it again, and export the tiling as a PNG file. |
+| [escher-project](https://github.com/g-whiz/escher/tree/main/crates/escher-project) | Save the symmetry, colours, pictures, and view of a tiling in a project file and read them back, as `escher-gui` does. |
 | [escher-scene](https://github.com/g-whiz/escher/tree/main/crates/escher-scene) | Choose the default colours, colourings, and arrangements of a tiling and build its fills, in a program that lets a user pick them. |
 | [escher-render](https://github.com/g-whiz/escher/tree/main/crates/escher-render) | Render the tiling of a fundamental domain into an image and encode it as a PNG file. |
 | [escher-domain](https://github.com/g-whiz/escher/tree/main/crates/escher-domain) | Build and verify the fundamental domain of a signature and the side pairings of its group. |
@@ -115,7 +115,22 @@ To change the width and the colour of the borders, the background, or the shadin
 
 To take back a change, click `Undo` above the tiling or press Ctrl+Z. `Redo` or Ctrl+Shift+Z restores it.
 
-To save the tiling as a PNG file, click `Export` above the tiling. In the panel that opens, you can change the shape and the size of the image, whose longer side has 4096 pixels by default. Type the path of the file, such as `/tmp/tiling.png`, or click `Choose file`. A name without an extension gets `.png`. Then click `Export image`.
+To continue your work another day, save it as a project:
+
+1. Click `Project` above the tiling, and then `Save as`, or press Ctrl+Shift+S.
+2. Choose a folder and a name in the dialog. A name without an extension gets `.escher`. If no dialog appears, type the path in the field of the panel, such as `/home/me/fish.escher`, and click `Save as` again.
+3. After more changes, press Ctrl+S or click `Save` to update the same file.
+
+The title of the window shows the name of the project. A star before it, as in `*fish.escher`, means that some changes are not saved yet. If you then close the window or go to another project, Escher first asks whether to save or discard them.
+
+To open the project again, press Ctrl+O, or click `Project` and then `Open`, and choose the file. `New` or Ctrl+N starts a new project.
+
+A project is a single file that includes your pictures. You can move it or send it to someone else who has Escher, and it opens without the original picture files. Until the first release, a new version of Escher may refuse a project that an older version saved.
+
+> [!NOTE]
+> The pictures in a project are exact copies of your files. A photo can contain hidden data, such as the place where it was taken, and anyone who gets the project can read that data.
+
+To export the tiling as a PNG file, click `Export` above the tiling. In the panel that opens, you can change the shape and the size of the image, whose longer side has 4096 pixels by default. Type the path of the file, such as `/tmp/tiling.png`, or click `Choose file`. A name without an extension gets `.png`. Then click `Export image`.
 
 ## Examples
 

@@ -211,9 +211,7 @@ mod tests {
     use std::rc::Rc;
 
     use escher_group::SearchBudget;
-    use escher_render::{
-        Colour, HyperbolicModel, Image, PicturePlacement, Shading, View, encode_png,
-    };
+    use escher_render::{Colour, HyperbolicModel, PicturePlacement, Shading, View};
     use escher_scene::PolygonTiling;
     use glam::DVec2;
 
@@ -238,12 +236,7 @@ mod tests {
     }
 
     fn picture(name: &str) -> Picture {
-        let file = encode_png(30, 20, &[90; 1800]).expect("the picture is encoded");
-        Picture {
-            name: name.to_owned(),
-            image: Image::decode_png(file.as_slice()).expect("the picture is decoded"),
-            preview: slint::Image::default(),
-        }
+        Picture::grey(name)
     }
 
     fn ask(session: &mut Session, slot: usize) -> u64 {

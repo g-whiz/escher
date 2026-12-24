@@ -225,6 +225,7 @@ fn values() -> impl Strategy<Value = Value> {
         "one",
         "parity",
         "plain",
+        "kept",
         "default",
         "window",
         "typed",

@@ -1,5 +1,6 @@
 mod export;
 mod look;
+mod project;
 mod shape;
 mod symmetry;
 mod tiles;
@@ -17,10 +18,11 @@ use glam::DVec2;
 use slint::{BackendSelector, ComponentHandle as _, Image, ModelRc, SharedString, VecModel, Weak};
 
 use crate::error::{Error, Result};
-use crate::files::{Chosen, Files, Loaded, Opened, Question, typed_path};
+use crate::files::{Chosen, Files, Opened, Question, typed_path};
 use crate::news::{News, NewsSender};
 use crate::painter::Painter;
 use crate::panel::{Panel, picked_colour, shown_text, source_size};
+use crate::project::Missing;
 use crate::search::Searcher;
 use crate::session::{Action, Area, DragPath, Message, NextTiles, Session};
 use crate::slots::Picture;
@@ -29,12 +31,21 @@ use crate::tiles::{Arrangement, Tiles, summary};
 use crate::ui::{Command, FieldText, MainWindow, StepState, Wheel};
 use export::ExportPanel;
 use look::LookPanel;
+use project::ProjectPanel;
 use shape::ShapePanel;
 use symmetry::SymmetryPanel;
 use tiles::TilesPanel;
 
 const FIRST_SIGNATURE: &str = "*642";
 const NOTHING_CHOSEN: &str = "No picture was chosen. If no dialog appeared, type the path of the picture above and press Enter.";
+const OTHER_PROJECT: &str =
+    "The picture was not opened, because another project was opened after the dialog.";
+const NO_COLOURING: &str =
+    "Escher did not find the colouring of the project and shows the default one.";
+const NO_ARRANGEMENT: &str =
+    "Escher did not find the arrangement of the project and shows the default one.";
+const NO_KEPT_ARRANGEMENT: &str =
+    "Escher did not find the arrangement that the project keeps for its pictures.";
 const BACKEND_VARIABLE: &str = "SLINT_BACKEND";
 
 const MODELS: [(HyperbolicModel, &str); 4] = [
@@ -81,7 +92,11 @@ impl fmt::Debug for App {
 impl App {
     /// Creates the window, without showing it, and starts the threads that
     /// draw the tiling, open the pictures, search the colourings and the
-    /// arrangements, and export the tiling.
+    /// arrangements, export the tiling, and open and save the projects.
+    ///
+    /// The window asks the artist before it closes with unsaved work, and it
+    /// stays open until a running save has ended or the artist chooses to
+    /// close without it.
     ///
     /// Uses the Slint platform of the process, and the default one of Slint
     /// when none is set.
@@ -100,10 +115,14 @@ impl App {
     }
 
     /// Cancels a running export and waits until it has ended, so that no
-    /// temporary file stays beside the file that it was to write.
+    /// temporary file stays beside the file that it was to write. A running
+    /// save of a project is not cancelled, and this waits until the file is
+    /// complete. When the artist chose to close without it, this waits about a
+    /// second at most, so that the save can remove its temporary file.
     ///
     /// Call it after the event loop ends. The threads end without it as well,
-    /// but a process that ends first can leave the temporary file.
+    /// but a process that ends first can leave the temporary file or lose the
+    /// save.
     ///
     /// # Examples
     ///
@@ -117,6 +136,7 @@ impl App {
     /// ```
     pub fn close(self) {
         self.controller.export_panel.close();
+        self.controller.project_panel.close();
     }
 
     /// Returns the window, to show it or to run the event loop with it.
@@ -133,6 +153,7 @@ fn assemble() -> Result<(MainWindow, Rc<Controller>)> {
     let painter = Painter::start(sender.clone())?;
     let files = Files::start(&sender)?;
     let export_panel = ExportPanel::start(sender.clone())?;
+    let project_panel = ProjectPanel::start(sender.clone())?;
     let searcher = Searcher::start(sender.clone())?;
     let controller = Rc::new(Controller {
         window: window.as_weak(),
@@ -140,6 +161,7 @@ fn assemble() -> Result<(MainWindow, Rc<Controller>)> {
         painter,
         files,
         export_panel,
+        project_panel,
         look_panel: LookPanel::default(),
         shape_panel: ShapePanel::new(&window),
         symmetry_panel: SymmetryPanel::new(&window),
@@ -202,6 +224,7 @@ struct Controller {
     painter: Painter,
     files: Files,
     export_panel: ExportPanel,
+    project_panel: ProjectPanel,
     look_panel: LookPanel,
     shape_panel: ShapePanel,
     symmetry_panel: SymmetryPanel,
@@ -216,6 +239,18 @@ fn index(place: Option<usize>) -> i32 {
     place
         .and_then(|place| i32::try_from(place).ok())
         .unwrap_or(-1)
+}
+
+fn with_window(
+    controller: &Rc<Controller>,
+    act: fn(&Controller, &MainWindow),
+) -> impl Fn() + 'static {
+    let handler = Rc::clone(controller);
+    move || {
+        if let Some(window) = handler.window.upgrade() {
+            act(&handler, &window);
+        }
+    }
 }
 
 fn announce(window: &Weak<MainWindow>) {
@@ -281,6 +316,7 @@ fn connect(window: &MainWindow, controller: &Rc<Controller>) {
     connect_steps(window, controller);
     export::connect(window, controller);
     look::connect(window, controller);
+    project::connect(window, controller);
     shape::connect(window, controller);
     symmetry::connect(window, controller);
     tiles::connect(window, controller);
@@ -399,22 +435,27 @@ impl Controller {
         if !go(&mut self.session.borrow_mut()) {
             return;
         }
-        self.panel.forget();
-        self.look_panel.forget();
-        self.shape_panel.forget();
         if let Some(window) = self.window.upgrade() {
-            if !self.session.borrow().awaits_symmetry() {
-                window.set_signature(shown_text(self.present_signature()));
-            }
-            window.set_signature_error(SharedString::new());
-            window.set_picture_note(SharedString::new());
+            self.forget_texts(&window);
         }
         self.change(|_| {});
     }
 
+    fn forget_texts(&self, window: &MainWindow) {
+        self.panel.forget();
+        self.look_panel.forget();
+        self.shape_panel.forget();
+        if !self.session.borrow().awaits_symmetry() {
+            window.set_signature(shown_text(self.present_signature()));
+        }
+        window.set_signature_error(SharedString::new());
+        window.set_picture_note(SharedString::new());
+    }
+
     fn change(&self, change: impl FnOnce(&mut Session)) {
+        change(&mut self.session.borrow_mut());
+        self.withdraw_needless_question();
         let mut session = self.session.borrow_mut();
-        change(&mut session);
         let window = self.window.upgrade();
         if let Some(window) = &window {
             session.watch_tiles_panel(window.get_tiles_shown());
@@ -430,6 +471,7 @@ impl Controller {
             self.panel.show(&session, &window);
             self.export_panel.show(&session, &window);
             self.look_panel.show(&session, &window);
+            self.project_panel.show(&session, &window);
             self.shape_panel.show(&session, &window);
             self.symmetry_panel.show(&session, &window);
             if let Some(order) = self.tiles_panel.show(&session, &window) {
@@ -476,7 +518,8 @@ impl Controller {
         {
             window.set_dialog_open(true);
             window.set_picture_note(SharedString::new());
-            self.files.ask(Question::Picture(slot));
+            let document = self.session.borrow().document_number();
+            self.files.ask(Question::Picture { slot, document });
         }
     }
 
@@ -565,6 +608,8 @@ impl Controller {
             chosen,
             progress,
             exported,
+            saved,
+            opened,
         } = self.sender.take();
         if let Some((number, built)) = built {
             self.receive(&window, number, built);
@@ -592,17 +637,7 @@ impl Controller {
             picture,
         } in pictures
         {
-            let picture = picture.map(
-                |Loaded {
-                     name,
-                     image,
-                     preview,
-                 }| Picture {
-                    name,
-                    image,
-                    preview: Image::from_rgba8(preview),
-                },
-            );
+            let picture = picture.map(Picture::from);
             if picture.is_ok() && self.session.borrow().waits_for(number) {
                 self.typed_opening
                     .set(self.typed_opening.get().filter(|&typed| typed != number));
@@ -618,14 +653,32 @@ impl Controller {
         if let Some(chosen) = chosen {
             window.set_dialog_open(false);
             match chosen {
-                Chosen::Picture(slot, Some(path)) => {
-                    self.open(slot, path);
+                Chosen::Picture { path: None, .. } => {
+                    window.set_picture_note(NOTHING_CHOSEN.into());
                 }
-                Chosen::Picture(_, None) => window.set_picture_note(NOTHING_CHOSEN.into()),
+                Chosen::Picture {
+                    slot,
+                    document,
+                    path: Some(path),
+                } => {
+                    if document == self.session.borrow().document_number() {
+                        self.open(slot, path);
+                    } else {
+                        window.set_picture_note(OTHER_PROJECT.into());
+                    }
+                }
                 Chosen::Target(target) => self.export_panel.receive_target(&window, target),
+                Chosen::Project(path) => self.receive_project_path(path),
+                Chosen::ProjectTarget(target) => self.receive_project_target(target),
             }
         }
         self.export_panel.receive(&window, progress, exported);
+        if let Some(saved) = saved {
+            self.receive_saved(saved);
+        }
+        if let Some(opened) = opened {
+            self.receive_opened(opened);
+        }
     }
 
     fn receive(
@@ -714,6 +767,9 @@ fn describe(session: &Session, window: &MainWindow) {
         Message::PanLimit => "The view cannot move further.".into(),
         Message::Searching => "Finding the arrangement".into(),
         Message::Problem(problem) => problem.into(),
+        Message::Missing(Missing::Colouring) => NO_COLOURING.into(),
+        Message::Missing(Missing::Arrangement) => NO_ARRANGEMENT.into(),
+        Message::Missing(Missing::KeptArrangement) => NO_KEPT_ARRANGEMENT.into(),
     };
     window.set_message(message);
     window.set_message_offers_home(offers_home);
@@ -726,22 +782,27 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use escher_group::SearchBudget;
-    use escher_render::{Image, encode_png};
+    use escher_render::Colour;
     use glam::DVec2;
-    use i_slint_backend_testing::{ElementHandle, init_no_event_loop};
-    use slint::platform::{Key, WindowEvent};
-    use slint::{ComponentHandle as _, Model as _, SharedString};
+    use i_slint_backend_testing::{ElementHandle, init_no_event_loop, mock_elapsed_time};
+    use slint::platform::{Key, PointerEventButton, WindowEvent};
+    use slint::{ComponentHandle as _, LogicalPosition, Model as _, SharedString};
 
-    use super::assemble;
+    use super::{Controller, MainWindow, assemble};
+    use crate::files::Chosen;
     use crate::panel::shown_text;
-    use crate::save::Destination;
+    use crate::project::Saved;
+    use crate::save::{Destination, PathKind, Stop};
     use crate::search::Finding;
-    use crate::session::NextTiles;
+    use crate::session::{Action, NextTiles};
     use crate::slots::Picture;
     use crate::symmetry::Symmetry;
-    use crate::threads::PATIENCE;
+    use crate::threads::{Cancel, PATIENCE};
     use crate::tiles::Arrangement;
-    use crate::ui::{ExportStage, ExportState, Panel, PanelState, SymmetryState, TilesState};
+    use crate::ui::{
+        ExportStage, ExportState, Panel, PanelState, ProjectQuestion, ProjectState, ProjectWork,
+        SymmetryState, TilesState,
+    };
 
     #[test]
     fn result_of_an_older_signature_changes_nothing() {
@@ -829,7 +890,7 @@ mod tests {
         };
         let panel = &controller.export_panel;
         let choose = |path: &PathBuf| {
-            panel.receive_target(&window, Some(Destination::chosen_in_dialog(path)));
+            panel.receive_target(&window, Some(Destination::chosen_in_dialog(path, "png")));
         };
         panel.receive_target(&window, None);
         assert_ne!(state.get_note(), "");
@@ -850,6 +911,241 @@ mod tests {
     }
 
     #[test]
+    fn answers_of_the_dialogs_reach_only_the_project_that_asked() {
+        init_no_event_loop();
+        let (window, controller) = assemble().expect("the window opens");
+        let folder = format!("escher-answers-{}", std::process::id());
+        let folder = std::env::temp_dir().join(folder);
+        std::fs::create_dir_all(&folder).expect("the folder is made");
+        let (project, picture) = (folder.join("a.escher"), folder.join("b.png"));
+        let bytes = Arc::clone(&Picture::grey("b.png").file);
+        std::fs::write(&picture, bytes).expect("the file is written");
+        let start = Instant::now();
+        let wait = |done: &dyn Fn() -> bool| {
+            while !done() {
+                assert!(start.elapsed() < PATIENCE, "no answer");
+                std::thread::sleep(Duration::from_millis(1));
+                window.invoke_news_arrived();
+            }
+        };
+        let answer = |chosen| {
+            controller.sender.tell(|news| news.chosen = Some(chosen));
+            window.invoke_news_arrived();
+        };
+        let state = window.global::<ProjectState<'_>>();
+        let number = || controller.session.borrow().document_number();
+        let target = || Chosen::ProjectTarget(Some(Destination::unagreed(project.clone())));
+        let rest = || state.get_work() == ProjectWork::None;
+        let text = || window.get_slots().row_data(0).map(|row| row.text);
+        wait(&|| controller.session.borrow().symmetry().is_some());
+
+        controller.act(Action::Single, |session| session.paint(Colour::BLACK));
+        window.invoke_open_picture();
+        let late = Chosen::Picture {
+            slot: 0,
+            document: number(),
+            path: Some(picture.clone()),
+        };
+        state.invoke_start_new();
+        wait(&|| state.get_question() == ProjectQuestion::Unsaved);
+        state.invoke_save();
+        assert_eq!(state.get_question(), ProjectQuestion::Unsaved);
+        assert_ne!(state.get_message(), "");
+        state.invoke_discard();
+        answer(late);
+        assert_ne!(window.get_picture_note(), "");
+        assert!(!controller.session.borrow().awaits_picture());
+        assert_eq!(text().as_deref(), Some("Plain colour"));
+        window.invoke_open_picture();
+        answer(Chosen::Picture {
+            slot: 0,
+            document: number(),
+            path: Some(picture.clone()),
+        });
+        wait(&|| text().as_deref() == Some("b.png"));
+
+        state.invoke_start_new();
+        wait(&|| state.get_question() == ProjectQuestion::Unsaved);
+        state.invoke_save();
+        assert!(window.get_dialog_open());
+        answer(Chosen::ProjectTarget(None));
+        assert_eq!(state.get_question(), ProjectQuestion::Unsaved);
+        assert_ne!(state.get_message(), "");
+        state.invoke_save();
+        state.invoke_start_new();
+        wait(&|| state.get_question() == ProjectQuestion::Unsaved);
+        state.invoke_discard();
+        answer(target());
+        assert!(rest() && !project.exists());
+        assert_ne!(state.get_message(), "");
+        state.invoke_save_as();
+        answer(target());
+        assert!(!rest());
+        wait(&rest);
+        assert_eq!(state.get_title(), "a.escher");
+        assert!(project.exists());
+        state.invoke_save();
+        state.invoke_cancel_work();
+        assert_eq!(state.get_work(), ProjectWork::Cancelling);
+        controller.project_panel.close();
+        controller.sender.tell(|news| {
+            news.saved = Some(Saved {
+                kind: PathKind::File,
+                result: Err(Stop::Cancelled),
+            });
+        });
+        window.invoke_news_arrived();
+        assert!(rest());
+        assert_eq!(
+            state.get_message(),
+            "Saving cancelled. a.escher was not written."
+        );
+        state.invoke_open();
+        answer(Chosen::Project(None));
+        assert_ne!(state.get_message(), "");
+        state.invoke_open();
+        answer(Chosen::Project(Some(project.clone())));
+        let cancel = Cancel::default();
+        cancel.cancel();
+        controller.receive_opened(crate::project::Opened {
+            cancel,
+            result: Err("The first opening failed late.".to_owned()),
+        });
+        assert_eq!(state.get_work(), ProjectWork::Opening);
+        assert_eq!(state.get_message(), "");
+        std::fs::remove_dir_all(&folder).expect("the folder is removed");
+    }
+
+    #[test]
+    fn window_closes_without_a_save_that_does_not_end() {
+        init_no_event_loop();
+        let (window, controller) = assemble().expect("the window opens");
+        window.show().expect("the window is shown");
+        let start = Instant::now();
+        while controller.session.borrow().symmetry().is_none() {
+            assert!(start.elapsed() < PATIENCE, "no answer");
+            std::thread::sleep(Duration::from_millis(1));
+            window.invoke_news_arrived();
+        }
+        let state = window.global::<ProjectState<'_>>();
+        let close = || {
+            let request = WindowEvent::CloseRequested;
+            window.window().dispatch_event(request);
+        };
+        let shows = |label| {
+            ElementHandle::find_by_accessible_label(&window, label)
+                .next()
+                .is_some()
+        };
+        controller.project_panel.close();
+        window.invoke_show_project();
+        state.set_path(shown_text("/tmp/never.escher"));
+        state.invoke_save_as();
+        close();
+        assert_eq!(state.get_question(), ProjectQuestion::None);
+        state.invoke_cancel_work();
+        close();
+        close();
+        assert_eq!(state.get_question(), ProjectQuestion::Leave);
+        assert_eq!(state.get_work(), ProjectWork::Cancelling);
+        assert!(shows("Close without saving"));
+        state.invoke_withdraw_question();
+        assert!(!shows("Close without saving"));
+        close();
+        assert!(window.window().is_visible());
+        state.invoke_discard();
+        assert!(!window.window().is_visible());
+        controller.project_panel.close();
+    }
+
+    fn ask_to_leave_a_save(window: &MainWindow, controller: &Controller) {
+        window.show().expect("the window is shown");
+        let start = Instant::now();
+        while controller.session.borrow().symmetry().is_none() {
+            assert!(start.elapsed() < PATIENCE, "no answer");
+            std::thread::sleep(Duration::from_millis(1));
+            window.invoke_news_arrived();
+        }
+        controller.project_panel.close();
+        window.invoke_show_project();
+        let state = window.global::<ProjectState<'_>>();
+        state.set_path(shown_text("/tmp/never.escher"));
+        state.invoke_save_as();
+        for _ in 0..2 {
+            window.window().dispatch_event(WindowEvent::CloseRequested);
+        }
+        assert_eq!(state.get_question(), ProjectQuestion::Leave);
+        assert!(!state.get_answers_ready());
+        mock_elapsed_time(Duration::from_millis(500));
+        assert!(state.get_answers_ready());
+    }
+
+    #[test]
+    fn answer_meant_for_one_question_does_not_reach_the_next() {
+        init_no_event_loop();
+        let button = PointerEventButton::Left;
+        for changes in [false, true] {
+            for uses_key in [false, true] {
+                let (window, controller) = assemble().expect("the window opens");
+                ask_to_leave_a_save(&window, &controller);
+                let state = window.global::<ProjectState<'_>>();
+                let send = |event| window.window().dispatch_event(event);
+                let middle = |label| {
+                    let mut found = ElementHandle::find_by_accessible_label(&window, label);
+                    let found = found.next().expect("the button exists");
+                    let (corner, size) = (found.absolute_position(), found.size());
+                    LogicalPosition::new(corner.x + size.width / 2.0, corner.y + size.height / 2.0)
+                };
+                let position = middle("Close without saving");
+                if uses_key {
+                    for _ in 0..8 {
+                        let text = SharedString::from(Key::Backtab);
+                        send(WindowEvent::KeyPressed { text: text.clone() });
+                        send(WindowEvent::KeyReleased { text });
+                        mock_elapsed_time(Duration::from_millis(1));
+                    }
+                    assert!(window.window().is_visible());
+                }
+                if changes {
+                    controller.sender.tell(|news| {
+                        news.saved = Some(Saved {
+                            kind: PathKind::File,
+                            result: Err(Stop::Exists("/tmp/never.escher".into())),
+                        });
+                    });
+                    window.invoke_news_arrived();
+                    assert_eq!(state.get_question(), ProjectQuestion::Replace);
+                }
+                let text = SharedString::from(Key::Return);
+                if uses_key {
+                    send(WindowEvent::KeyPressed { text: text.clone() });
+                    send(WindowEvent::KeyReleased { text });
+                } else {
+                    let mut positions = vec![position];
+                    if changes {
+                        positions.push(middle("Replace"));
+                    }
+                    for position in positions {
+                        send(WindowEvent::PointerPressed { position, button });
+                        send(WindowEvent::PointerReleased { position, button });
+                    }
+                }
+                assert_eq!(window.window().is_visible(), changes);
+                if changes {
+                    assert_eq!(state.get_question(), ProjectQuestion::Replace);
+                    mock_elapsed_time(Duration::from_millis(500));
+                    let position = middle("Replace");
+                    send(WindowEvent::PointerPressed { position, button });
+                    send(WindowEvent::PointerReleased { position, button });
+                    assert_eq!(state.get_question(), ProjectQuestion::None);
+                    assert_eq!(state.get_work(), ProjectWork::Saving);
+                    controller.project_panel.close();
+                }
+            }
+        }
+    }
+
+    #[test]
     fn missing_arrangement_is_explained_until_the_basic_tiles_return() {
         init_no_event_loop();
         let (window, controller) = assemble().expect("the window opens");
@@ -859,12 +1155,7 @@ mod tests {
             .ask_symmetry(NextTiles::Same);
         let built = Symmetry::build("*732".parse().expect("the signature is valid"));
         controller.receive(&window, number, built);
-        let file = encode_png(1, 1, &[90; 3]).expect("the picture is encoded");
-        let picture = Picture {
-            name: "grey.png".to_owned(),
-            image: Image::decode_png(file.as_slice()).expect("the picture is decoded"),
-            preview: slint::Image::default(),
-        };
+        let picture = Picture::grey("grey.png");
         controller.change(|session| {
             let opening = session.open_picture(0).expect("the slot exists");
             session.receive_picture(0, opening, Ok(picture));
@@ -914,12 +1205,7 @@ mod tests {
         let state = window.global::<TilesState<'_>>();
         state.invoke_choose(3);
         assert_eq!(window.get_summary(), "*632, plane, hexagons and triangles");
-        let file = encode_png(1, 1, &[90; 3]).expect("the picture is encoded");
-        let picture = Picture {
-            name: "grey.png".to_owned(),
-            image: Image::decode_png(file.as_slice()).expect("the picture is decoded"),
-            preview: slint::Image::default(),
-        };
+        let picture = Picture::grey("grey.png");
         let tiling = controller.session.borrow().tiles().tiling().cloned();
         let tiling = Arc::unwrap_or_clone(tiling.expect("the polygons are chosen"));
         let found = Arrangement::search(&tiling, SearchBudget::DEFAULT);

@@ -75,6 +75,8 @@ enum TilesText {
     Polygons {
         polygons: String,
         arrangement: NameOr<FoundText>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        kept: Option<Object<FoundText>>,
     },
 }
 
@@ -87,17 +89,32 @@ struct TilesFields {
     polygons: Option<String>,
     #[serde(default, deserialize_with = "present")]
     arrangement: Option<NameOr<FoundText>>,
+    #[serde(default, deserialize_with = "present")]
+    kept: Option<Object<FoundText>>,
 }
 
 impl TryFrom<TilesFields> for TilesText {
     type Error = &'static str;
 
     fn try_from(fields: TilesFields) -> core::result::Result<Self, Self::Error> {
-        match (fields.colouring, fields.polygons, fields.arrangement) {
+        let TilesFields {
+            colouring,
+            polygons,
+            arrangement,
+            kept,
+        } = fields;
+        match (colouring, polygons, arrangement) {
+            (Some(_), None, None) if kept.is_some() => {
+                Err("surplus field `kept` beside `colouring`")
+            }
             (Some(colouring), None, None) => Ok(Self::Colouring { colouring }),
+            (None, Some(_), Some(arrangement)) if kept.is_some() && !is_plain(&arrangement) => {
+                Err("surplus field `kept` beside an arrangement other than `plain`")
+            }
             (None, Some(polygons), Some(arrangement)) => Ok(Self::Polygons {
                 polygons,
                 arrangement,
+                kept,
             }),
             (Some(_), Some(_), _) => Err("surplus field `polygons` beside `colouring`"),
             (Some(_), None, Some(_)) => Err("surplus field `arrangement` beside `colouring`"),
@@ -106,6 +123,10 @@ impl TryFrom<TilesFields> for TilesText {
             (None, None, None) => Err("missing field `colouring`"),
         }
     }
+}
+
+fn is_plain(arrangement: &NameOr<FoundText>) -> bool {
+    matches!(arrangement, NameOr::Name(name) if name == PLAIN)
 }
 
 #[derive(Serialize, Deserialize)]
@@ -332,11 +353,11 @@ fn symmetry(text: &SymmetryText) -> Result<Symmetry> {
     Symmetry::new(signature, shape)
 }
 
-fn found_text(found: &FoundResult) -> NameOr<FoundText> {
-    NameOr::Object(FoundText {
+fn found_text(found: &FoundResult) -> FoundText {
+    FoundText {
         id: found.id().to_string(),
         table: found.table().to_vec(),
-    })
+    }
 }
 
 fn tiles_text(tiles: &Tiles) -> TilesText {
@@ -346,7 +367,7 @@ fn tiles_text(tiles: &Tiles) -> TilesText {
             colouring: match colouring {
                 TileColouring::One => name(ONE),
                 TileColouring::Parity => name(PARITY),
-                TileColouring::Found(found) => found_text(found),
+                TileColouring::Found(found) => NameOr::Object(found_text(found)),
             },
         },
         Tiles::Polygons { marks, arrangement } => TilesText::Polygons {
@@ -355,9 +376,13 @@ fn tiles_text(tiles: &Tiles) -> TilesText {
                 .iter()
                 .collect(),
             arrangement: match arrangement {
-                StoredArrangement::Plain => name(PLAIN),
+                StoredArrangement::Plain { .. } => name(PLAIN),
                 StoredArrangement::Default => name(DEFAULT),
-                StoredArrangement::Found(found) => found_text(found),
+                StoredArrangement::Found(found) => NameOr::Object(found_text(found)),
+            },
+            kept: match arrangement {
+                StoredArrangement::Plain { kept } => kept.as_ref().map(found_text).map(Object),
+                StoredArrangement::Default | StoredArrangement::Found(_) => None,
             },
         },
     }
@@ -369,10 +394,11 @@ fn tiles(text: &TilesText) -> Result<Tiles> {
         TilesText::Polygons {
             polygons,
             arrangement,
+            kept,
         } => Ok(Tiles::Polygons {
             marks: marks(polygons)
                 .ok_or_else(|| Error::invalid("the marks of the polygons are not valid"))?,
-            arrangement: polygon_arrangement(arrangement)?,
+            arrangement: polygon_arrangement(arrangement, kept.as_ref())?,
         }),
     }
 }
@@ -399,15 +425,26 @@ fn tile_colouring(text: &NameOr<FoundText>) -> Result<TileColouring> {
     }
 }
 
-fn polygon_arrangement(text: &NameOr<FoundText>) -> Result<StoredArrangement> {
+fn polygon_arrangement(
+    text: &NameOr<FoundText>,
+    kept: Option<&Object<FoundText>>,
+) -> Result<StoredArrangement> {
     match text {
-        NameOr::Name(name) if name == PLAIN => Ok(StoredArrangement::Plain),
+        NameOr::Name(name) if name == PLAIN => Ok(StoredArrangement::Plain {
+            kept: kept
+                .map(|Object(kept)| found_arrangement(kept))
+                .transpose()?,
+        }),
         NameOr::Name(name) if name == DEFAULT => Ok(StoredArrangement::Default),
         NameOr::Name(_) => Err(unknown_name("arrangement")),
-        NameOr::Object(FoundText { id, table }) => ColouringId::parse_arrangement(id)
-            .map(|id| StoredArrangement::Found(FoundResult::from_parts(id, table.clone())))
-            .map_err(|error| Error::invalid("the arrangement is not valid").because(error)),
+        NameOr::Object(found) => found_arrangement(found).map(StoredArrangement::Found),
     }
+}
+
+fn found_arrangement(FoundText { id, table }: &FoundText) -> Result<FoundResult> {
+    ColouringId::parse_arrangement(id)
+        .map(|id| FoundResult::from_parts(id, table.clone()))
+        .map_err(|error| Error::invalid("the arrangement is not valid").because(error))
 }
 
 fn marks(text: &str) -> Option<[bool; 3]> {

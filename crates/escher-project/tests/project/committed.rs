@@ -13,6 +13,7 @@ use crate::common::{
 
 const COLOURING: &[u8] = include_bytes!("files/colouring-1.escher");
 const POLYGONS: &[u8] = include_bytes!("files/polygons-1.escher");
+const PLAIN: &[u8] = include_bytes!("files/plain-1.escher");
 
 const COLOURING_TABLE: [u32; 36] = [
     1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 1, 0, 0, 0, 0, 2, 0, 1, 1, 1, 1, 0, 2, 2, 2, 2, 2, 0, 1, 0, 0,
@@ -103,6 +104,22 @@ fn the_committed_project_with_polygons_opens() {
     assert_written_alike(POLYGONS, &project);
 }
 
+#[test]
+fn the_committed_project_with_plain_colours_keeps_its_arrangement() {
+    let project = opened(PLAIN).expect("the project opens");
+    let Tiles::Polygons {
+        marks: HEXAGONS,
+        arrangement: StoredArrangement::Plain { kept: Some(kept) },
+    } = project.tiles()
+    else {
+        panic!("the project has plain colours and an arrangement");
+    };
+    assert_found(kept, "12c", &POLYGONS_TABLE);
+    let polygons = opened(POLYGONS).expect("the project opens");
+    assert_eq!(project.slots(), polygons.slots());
+    assert_written_alike(PLAIN, &project);
+}
+
 fn opened_with(file: &[u8], changes: &[(&str, &str)]) -> Project {
     let mut entries: Vec<Entry> = entries_of(file)
         .iter()
@@ -138,7 +155,7 @@ fn every_name_in_the_text_has_its_value() {
     }
     let found = found_text(POLYGONS);
     for (name, arrangement) in [
-        ("\"plain\"", StoredArrangement::Plain),
+        ("\"plain\"", StoredArrangement::Plain { kept: None }),
         ("\"default\"", StoredArrangement::Default),
     ] {
         for (digits, marks) in [

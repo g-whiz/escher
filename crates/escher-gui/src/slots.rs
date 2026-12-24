@@ -1,7 +1,10 @@
 use std::rc::Rc;
+use std::sync::Arc;
 
 use escher_render::{Colour, Image, Paint, PicturePlacement};
+use escher_scene::{MOST_DEFAULT_COLOURS, default_colours};
 
+use crate::files::Loaded;
 use crate::fit::{Fits, fitted};
 use crate::ui::PlacementField;
 
@@ -41,18 +44,47 @@ impl PartialEq for Slot {
 #[derive(Clone, Debug)]
 pub(crate) struct Picture {
     pub(crate) name: String,
+    pub(crate) file: Arc<[u8]>,
     pub(crate) image: Image,
     pub(crate) preview: slint::Image,
+}
+
+impl From<Loaded> for Picture {
+    fn from(loaded: Loaded) -> Self {
+        let Loaded {
+            name,
+            file,
+            image,
+            preview,
+        } = loaded;
+        Self {
+            name,
+            file,
+            image,
+            preview: slint::Image::from_rgba8(preview),
+        }
+    }
+}
+
+#[cfg(test)]
+impl Picture {
+    pub(crate) fn grey(name: &str) -> Self {
+        let file = escher_render::encode_png(30, 20, &[90; 1800]);
+        let file = file.expect("the picture is encoded").into();
+        let loaded = Loaded::from_file(name.to_owned(), file);
+        loaded.expect("the picture is decoded").into()
+    }
 }
 
 impl PartialEq for Picture {
     fn eq(&self, other: &Self) -> bool {
         let Self {
             name,
-            image,
+            file,
+            image: _,
             preview: _,
         } = self;
-        (name, image) == (&other.name, &other.image)
+        *name == other.name && (Arc::ptr_eq(file, &other.file) || *file == other.file)
     }
 }
 
@@ -74,7 +106,44 @@ pub(crate) struct Slots {
     pictures: Pictures,
 }
 
+impl From<Vec<Slot>> for Slots {
+    fn from(list: Vec<Slot>) -> Self {
+        Self {
+            kept: list.len(),
+            list,
+            ..Self::default()
+        }
+    }
+}
+
 impl Slots {
+    pub(crate) fn all(&self) -> impl Iterator<Item = &Slot> {
+        self.list.iter()
+    }
+
+    pub(crate) fn stored(&self) -> Vec<Slot> {
+        let defaults = default_colours(MOST_DEFAULT_COLOURS.into()).unwrap_or_default();
+        let defaults = defaults.into_iter().map(Slot::plain);
+        let slots = self.list.iter().zip(defaults).enumerate();
+        let holds_work = |index: usize, slot: &Slot, default: &Slot| {
+            index < self.active || (self.keeps(index) && slot != default)
+        };
+        let count = slots
+            .clone()
+            .rfind(|(index, (slot, default))| holds_work(*index, slot, default))
+            .map_or(0, |(index, _)| index + 1);
+        slots
+            .take(count)
+            .map(|(index, (slot, default))| {
+                if self.keeps(index) {
+                    slot.clone()
+                } else {
+                    default
+                }
+            })
+            .collect()
+    }
+
     pub(crate) fn carry_over(&mut self, defaults: &[Colour], pictures: Pictures) {
         self.show(defaults, pictures);
         self.carried = self.active;

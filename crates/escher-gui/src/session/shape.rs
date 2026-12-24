@@ -78,7 +78,7 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use escher_domain::{FundamentalDomain, ShapeParameters};
-    use escher_render::{Colour, Image, RenderOptions, Renderer, View, encode_png};
+    use escher_render::{Colour, RenderOptions, Renderer, View};
     use glam::DVec2;
 
     use super::NOT_A_NUMBER;
@@ -135,14 +135,9 @@ mod tests {
 
     fn with_pictures(text: &str) -> Session {
         let mut session = session(text);
-        let file = encode_png(30, 20, &[90; 1800]).expect("the picture is encoded");
         for slot in 0..session.slots().active() {
             let opening = session.open_picture(slot).expect("the slot exists");
-            let picture = Picture {
-                name: "grey.png".to_owned(),
-                image: Image::decode_png(file.as_slice()).expect("the picture is decoded"),
-                preview: slint::Image::default(),
-            };
+            let picture = Picture::grey("grey.png");
             session.receive_picture(slot, opening, Ok(picture));
         }
         session

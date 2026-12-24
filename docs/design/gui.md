@@ -8,7 +8,7 @@
 
 ## 1. Scope
 
-This document specifies the first iteration of the graphical user interface (GUI) of Escher, which runs on Linux and renders on the central processing unit (CPU). A part marked with a milestone of Section 12, such as (G13), is planned. When the mark is on a heading, it covers the whole section. Every other part exists.
+This document specifies the first iteration of the graphical user interface (GUI) of Escher, which runs on Linux and renders on the central processing unit (CPU). A part marked with a milestone of Section 12, such as (G17), is planned. Every other part exists.
 
 The core has these parts, and Section 12 lists the later steps:
 
@@ -18,6 +18,7 @@ The core has these parts, and Section 12 lists the later steps:
 - Placing pictures by dragging.
 - The shape of the tiles, by sliders.
 - The look: the border, the background, and the shading of the ball.
+- Project files, to save the work and open it again.
 - PNG export.
 
 Painting in Escher, dragging tile edges, animation, and rendering on the graphics processing unit (GPU) belong to later phases of `docs/design/roadmap.md`.
@@ -66,10 +67,10 @@ The terms view, home view, screen map, pan limit, picture placement, mask polygo
 | At most 12 colours or pictures in the window (Section 6.6) | Owner |
 | Previews in the default colours, and a larger one for the preview under the pointer (Section 6.6) | Owner |
 | In the window, a picture on one of several kinds of polygon starts fitted to its own polygon, and not at the one scale of `DEC-144` (Section 6.3) | Owner |
-| `Ctrl+O` opens a project, and `Ctrl+Shift+O` a picture (G13) | Owner |
-| A project holds the original picture files with their metadata, and `README.md` will warn about it (G13) | Owner |
-| Moving, turning, or zooming the view does not make a project unsaved (G13) | Owner |
-| Which older projects a new version opens (Section 6 of `docs/design/project.md`, G13) | Owner |
+| `Ctrl+O` opens a project, and `Ctrl+Shift+O` a picture | Owner |
+| A project holds the original picture files with their metadata, and `README.md` warns about it | Owner |
+| Moving, turning, or zooming the view does not make a project unsaved | Owner |
+| Which older projects a new version opens (Section 6 of `docs/design/project.md`) | Owner |
 | Automatic saving is a later step of its own (G16) | Owner |
 | Smoother pictures on the basic tiles of the hyperbolic plane are the step directly after project files. The owner compares images of the present and the new way before anything changes (G17) | Owner |
 | Everything else in this document, and the default arrangement of SCN-13 of `docs/design/scene.md` | Proposal |
@@ -82,7 +83,7 @@ When the window cannot open, a thread cannot start, or the event loop fails late
 
 `escher-scene` lists the tilings by polygons, chooses their default arrangement, lists the colourings and the arrangements, and makes fills from one that a search has already found (Sections 5.1 and 6.3 of `docs/design/scene.md`). Only the GUI needs these, but that crate holds the rules for colours, colourings, and arrangements.
 
-The crate `escher-project` reads and writes project files, as `docs/design/project.md` specifies. The window does not use it yet (G13).
+The crate `escher-project` reads and writes project files, as `docs/design/project.md` specifies. The window opens the file, decodes the pictures, and finds the colouring or the arrangement.
 
 ## 6. State
 
@@ -123,7 +124,7 @@ On a change of symmetry:
 
 A change of tiles within one symmetry follows steps 3 and 4 and keeps the view. A picture that finishes decoding after such a change goes to the slot letter that it was opened for, greyed when that slot is gone.
 
-GUI-10. A change of symmetry or tiles MUST NOT discard a picture or its placement, because the artist tries many symmetries with one picture and would otherwise have to open and place it again. Only removing or replacing a picture, or undoing its opening, takes it out of the slot list.
+GUI-10. A change of symmetry or tiles MUST NOT discard a picture or its placement, because the artist tries many symmetries with one picture and would otherwise have to open and place it again. Only removing or replacing a picture, undoing its opening, or another project (Section 6.7) takes it out of the slot list.
 
 ### 6.3. Default Fill of Polygons
 
@@ -174,7 +175,7 @@ GUI-23. While the text in the focused field is not applied, the keys of undo and
 
 The applied text is the last one that the window put there or accepted on Enter. An entered signature or path counts as applied while its request runs, so that undo can withdraw it. When the request is refused, or a path is withdrawn, the text in the field is no longer applied.
 
-A field keeps the focus after Enter, so that the artist can try several values in it. When the focused field disappears or is disabled, the canvas takes the focus, so that the keys still work. The same holds for a slider, the box "Shaded ball", the Model list, the button "Shape", the buttons that start, answer, or cancel an export, and those of the project panel (G13). The buttons that open a panel, and the link "Close" in it, always give the canvas the focus.
+A field keeps the focus after Enter, so that the artist can try several values in it. When the focused field disappears or is disabled, the canvas takes the focus, so that the keys still work. The same holds for a slider, the box "Shaded ball", the Model list, the button "Shape", the buttons that start, answer, or cancel an export, and those of the project panel. The buttons that open a panel, and the link "Close" in it, always give the canvas the focus.
 
 ### 6.5. Shape
 
@@ -231,25 +232,59 @@ GUI-29. Within one symmetry, a slot beyond the present number MUST keep its plai
 
 The colouring, the arrangement, or the choice of plain colours is part of the tiles, so each choice is one step (GUI-20), and a step holds the result of the search. The choice keeps the view and the shape. A tiling chosen in the first part takes its default colouring or fill, as does a new symmetry (Section 6.2). The present tiling, chosen again there or by its thumbnail, keeps the choice, but the present signature, entered again, returns to the default as its shape does (Section 6.5).
 
-### 6.7. Projects (G13)
+### 6.7. Projects
 
 A project is the document in a file (`docs/design/project.md`). "New" returns to the state at the start of the application, without a name. "Open" replaces the document by that of a file. "Save" writes the document to the file of the project, and works as "Save as" while there is none. "Save as" writes it to a chosen file, which becomes the file of the project once the save is complete.
 
 GUI-31. The window MUST treat a project as unsaved when its contents, as a file would hold them, differ from those last saved, opened, or started, without counting the centre, turn, and zoom of the view. Each movement of the view would otherwise ask the artist to save. A default arrangement counts as the same before and after its search, because the result is no action of the artist.
 
-The window compares with a copy of the saved document, so undo back to the saved state clears the mark, and undo behind it sets the mark again. The copy shares the pictures with the document. The hyperbolic model and the page count although undo does not restore them.
+The window compares with a copy of the saved document, so undo back to the saved state clears the mark, and undo past it sets the mark again. A change of the hyperbolic model or the page also sets the mark, although undo does not take it back.
 
-GUI-32. Before New, Open, or the closing of the window discards an unsaved project, the window MUST ask "Save", "Discard", or "Cancel", because the work cannot be recovered. For Open, it asks when the new project is ready to replace the document, so a file that cannot be opened causes no question.
+GUI-32. Before New, Open, or the closing of the window discards an unsaved project, the window MUST ask "Save", "Discard", or "Cancel", because the work cannot be recovered. For New and Open, it asks when the new document is ready, so a file that cannot be opened causes no question.
 
-"Save" goes on only after the file is complete, and the window asks again when the artist has changed the document during the save. A failed or cancelled save leaves the document and the window open. While another save runs, New, Open, and the closing wait for its end before they look for unsaved work.
+For this question, though not for the `*` in the title, a picture still being read and a symmetry still being built also count as unsaved work, except the first symmetry after the start. When nothing is unsaved any more, for example after an undo or when a picture cannot be read, the question goes away, and so does the action that asked it.
 
-GUI-33. An opened project MUST replace the whole document at once, after the file is read, its pictures are decoded, its domain is built, and its search has ended. A project that is refused changes nothing (GUI-11). A project whose stored colouring or arrangement is not found opens without a file, so that "Save" works as "Save as", because a save to the same file would destroy the stored one (Section 5.2 of `docs/design/project.md`).
+The window does one thing with project files at a time. It is always in exactly one of these stages:
 
-The artist can cancel an opening. Until the project is ready, New, Save, and another Open also cancel it, so a save waits at most for the step in progress. Undo does not withdraw an opening, because the question of GUI-32 already protects the work. New and an opened project withdraw the openings of pictures and the symmetry that still run. The file keeps its version until the artist saves it.
+- idle
+- choosing a project, in the dialog of Open
+- opening a project, or building the new one for New
+- choosing a file, in the dialog of a save
+- saving, also while it asks whether to close without waiting
+- asking about unsaved work (GUI-32)
+- asking to replace a file (GUI-18)
 
-GUI-34. New and Open MUST start a new undo history, because a step back into another project would need its name and its file too, and the question of GUI-32 has already protected that work. Saving makes no step and keeps the history.
+The actions are New, Open, the closing of the window, "Save", and "Save as". The last two are the saves. These rules hold for them:
 
-GUI-35. A save MUST write the document as it is when the artist starts it, and MUST write the file by the rules of an export: the agreement of GUI-18, the temporary file of GUI-15, and steps 1 and 4 of Section 9. "Save" needs no new agreement while the file of the project has the length and the time of change that it had when the window last opened or saved it. Otherwise, another window or program has changed the file, and the question of GUI-18 comes first. Changes during the save stay unsaved. Unlike an export, a save can start during a search, because the file can say that the default arrangement is chosen.
+- A save takes the document at the click, and with it the typed path where Section 7.1 allows it. A "Save" without a typed path goes to the file that the project has when the save starts, or opens the file dialog when there is none.
+- While a save runs, at most one more waits, with the newest document. A newer "Save" without a typed path keeps the target of the waiting save, and any other newer save replaces the waiting one.
+- A "Save" that waits behind a "Save as" means the new file, so it never writes the old file of the project when the "Save as" does not complete.
+- At most one New, Open, or closing waits for the saves, and the newest wins. A second closing asks "Close without saving" or "Wait". "Close without saving" cancels the save and hides the window at once. The program then waits at most one second for the project thread, so that a working save can remove its temporary file and a stalled disk cannot keep the program running. The file at the path stays whole.
+- In any stage other than saving, a new action replaces the present one. A save keeps the New, Open, or closing that waits behind a question or behind the dialog of a save, so during the question of GUI-32 it is the answer "Save".
+- While a file dialog is open, an action that would open another changes nothing, except that a save during the dialog of another save gives that save the newest document.
+- An answer counts only in the stage that asked for it, and a late one changes nothing. The buttons of a question are disabled for the first half second, so that a click meant for something else cannot answer it. `Ctrl+S` works at once. A picture dialog carries the number of its document, so its file never reaches another project.
+- Closing the project panel, or opening another panel in its place, withdraws a question and drops what waits behind it. The question of a second closing is the exception: this counts as "Wait", and the closing still follows the save. Hiding the side panels withdraws no question, and the toolbar then shows it.
+
+What follows a save depends on its end:
+
+| End | A save that waits | A New, Open, or closing that waits, once no save does |
+| --- | --- | --- |
+| Complete | Starts | Goes on, with the question of GUI-32 if work is unsaved |
+| The file needs an agreement | A "Save" without a typed path gives the question of GUI-18 its document. Any other save starts without that question | Waits for the answer. After "Keep", it goes on as after a complete save |
+| Failure, or no answer from the save dialog | Starts, except a "Save" behind a "Save as" to another file | The question of GUI-32 returns when the closing or a project that is ready waits and work is unsaved. Otherwise, the waiting action is dropped |
+| "Cancel" | Is dropped | Is dropped |
+
+- When a save failed or was skipped and nothing is unsaved, a closing does not go on. The window stays open with the reason, which the artist would otherwise never see.
+- A project that was read before a save is read again after it, because the save can have changed its file.
+- "Cancel" takes effect when the writing ends, and comes too late once the last check before the renaming is over. A cancelled save asks no question about replacing a file. An action clicked after "Cancel" waits as usual, and the cancelled end counts as a failure for it.
+
+GUI-33. An opened project MUST replace the whole document at once, after the file is read, its pictures are decoded, its domain is built, and its search has ended. A project that is refused changes nothing (GUI-11). When its stored colouring or arrangement is not found, also an arrangement kept behind plain colours (Section 6.6), the project opens without a file. "Save" then works as "Save as", because a save to the same file would destroy the stored one (Section 5.2 of `docs/design/project.md`).
+
+The artist can cancel an opening until the project is ready. A note then says so, as it does when a save or the closing of the window replaces the opening. Undo does not withdraw an opening, because the question of GUI-32 already protects the work. When a new or an opened project appears, it withdraws the openings of pictures and the symmetry that still run, so that nothing from the old project arrives in the new one.
+
+GUI-34. New and Open MUST start a new undo history, because a step back into another project would need its name and its file too. Saving makes no step and keeps the history.
+
+GUI-35. A save MUST follow the rules of an export for the file: the agreement of GUI-18, the temporary file of GUI-15, and steps 1 and 4 of Section 9. "Save" needs no new agreement while the file is the one that the window last opened or saved, with the same real path, length, and time of change, and on Unix also the same device and inode. Otherwise, another window or program has changed the file, and the question of GUI-18 comes first, unless the file is gone. "Save as" needs an agreement for every existing file, also for that of the project. Unlike an export, a save can start during a search, because the file can say that the default arrangement is chosen.
 
 To save a picture, the window keeps the bytes of its file beside the pixels, from its opening until no slot, step, or saved copy holds it.
 
@@ -258,9 +293,9 @@ To save a picture, the window keeps the bytes of its file beside the pixels, fro
 The window has the canvas in the middle and these parts around it:
 
 - Left panel: the signature field, the symmetry thumbnails, and a short list of pointer and key actions. Until the artist shows or hides this list, it is hidden while the window is low, to leave room for the thumbnails.
-- Right panel: the slot list, and for the selected slot the controls that open and remove a picture, the source panel, and the colour editor. The panel scrolls when they do not fit. The look panel, the export panel (Section 9), the shape panel, the tiles panel, or the project panel (G13) takes its place while it is open, and opening one closes the others. Five rows of the shape panel then fit in the lowest window without scrolling.
-- Title: the name of the project file, or "Untitled", with `*` before it while the project is unsaved (G13).
-- Toolbar above: Project (G13), Undo, Redo, Home, Model, Tiles, Shape, Look, and Export.
+- Right panel: the slot list, and for the selected slot the controls that open and remove a picture, the source panel, and the colour editor. The panel scrolls when they do not fit. The look panel, the export panel (Section 9), the shape panel, the tiles panel, or the project panel takes its place while it is open, and opening one closes the others. Five rows of the shape panel then fit in the lowest window without scrolling.
+- Title: the name of the project file, or "Untitled", with `*` before it while the project is unsaved.
+- Toolbar above: Project, Undo, Redo, Home, Model, Tiles, Shape, Look, and Export.
 - Status line below: the signature, the geometry, the number of colours, the zoom, and messages. For polygons, the tiling and, once it is known, the number of pictures replace the number of colours. Several kinds of polygon in plain colours show the number of colours after the tiling, except during a search.
 
 The side panels have a fixed width.
@@ -272,7 +307,7 @@ At the start, the canvas shows the default symmetry in its default colours, and 
 | Control | Behaviour |
 | --- | --- |
 | Signature field | Takes any supported signature in orbifold notation, ignores spaces around it, and applies it on Enter. Once the symmetry applies, the field shows the canonical form, unless the artist has typed something else |
-| Project (G13) | Opens the project panel, and shows the side panels when they are hidden. The panel has New, Open, Save, and Save as, a path field as that of an export, because a file dialog can fail (Section 10), and the questions of GUI-18 and GUI-32. A name without an extension gets `.escher` |
+| Project | Opens the project panel, and shows the side panels when they are hidden. The panel has New, Open, Save, and Save as, a path field, because a file dialog can fail (Section 10), and the questions of Section 6.7. A name to save that has no extension gets `.escher` |
 | Undo, Redo | Take back the last step, and restore it (Section 6.4). Each is disabled during a drag and when it has nothing to do. Undo also counts a running action that has changed something and a request that it can withdraw (GUI-24) |
 | Home | Returns to the home view. Disabled while the view is the home view |
 | Model | Poincare disk, half-plane, band, or Klein disk. Shown for a hyperbolic symmetry only |
@@ -287,6 +322,10 @@ At the start, the canvas shows the default symmetry in its default colours, and 
 | Colour editor | The twelve default colours, and behind the link "More", sliders for hue, saturation, and brightness and a field that takes the colours of SCN-1 of `docs/design/scene.md` and ignores spaces around them |
 | Look | Opens the look panel, and shows the side panels when they are hidden. The panel sets the border width from 0, which draws no border, to 20 thousandths, the border colour, the background colour, and for a spherical symmetry the shading, on or off. Its colour editors work as the one above, but also offer neutral colours, in place of six of the default ones |
 | Export | Opens the export panel (Section 9), and shows the side panels when they are hidden |
+
+While the project panel is shown, Open, Save as, and a Save of a project without a file take the typed path out of the field. When there is none, or the panel is not shown, they open the file dialog.
+
+When the action fails, the path returns to the field if the panel is shown, the field is still empty, and no other action has opened or saved that path in the meantime. After a failed opening, a Save does not take the returned path and opens the file dialog, until the artist edits the path or a Save as takes it.
 
 Each tab has the tilings, which fill the polygons, and below them the signatures, which fill the basic tiles. The plane has all three regular tilings and all 17 groups, and the sphere has all five regular tilings. The other entries are a selection.
 
@@ -316,14 +355,13 @@ The editing ends with `Escape`, with a click in the picture area outside the til
 | Arrow keys, when the slot of the edited tile has a picture | Move the picture by a hundredth of its shorter side |
 | `Ctrl+Z` | Undo |
 | `Ctrl+Shift+Z`, `Ctrl+Y` | Redo |
-| `Ctrl+O` | Closes the look panel, the export panel, the shape panel, or the tiles panel, which would hide the messages about the picture, and opens a picture |
+| `Ctrl+N`, `Ctrl+O`, `Ctrl+S`, `Ctrl+Shift+S` | New, Open, Save, and Save as, for projects |
+| `Ctrl+Shift+O` | Closes the panel that has taken the place of the slot list, which would hide the messages about the picture, and opens a picture |
 | `Ctrl+E` | Opens the export panel |
-| `Ctrl+N`, `Ctrl+S`, `Ctrl+Shift+S` (G13) | New, Save, and Save as |
-| `Ctrl+O` (G13) | Opens a project, as in other programs. The present action of this key, opening a picture, moves to `Ctrl+Shift+O` and also closes the project panel |
 
 The wheel scales and turns a picture about the middle of the part that the tile takes from it, which is the mean of the corners of its polygon. The visible part then stays in place, while about the centre of the picture, which can lie far outside the tile, it would move away.
 
-The keys act while the canvas has the focus, which a press on it or on the source panel gives. `Ctrl+O`, `Ctrl+E`, and the keys marked (G13) belong to the whole window, and so do the keys of undo and redo, except while the focused field holds text that is not applied (GUI-23). A press becomes a drag after 4 logical pixels of movement. Until then it is a click. A second button pressed during a drag starts no other drag. The release of any button ends the drag, because Slint may not report the release of the others after it.
+The keys act while the canvas has the focus, which a press on it or on the source panel gives. The keys of projects, `Ctrl+Shift+O`, and `Ctrl+E` belong to the whole window, and so do the keys of undo and redo, except while the focused field holds text that is not applied (GUI-23). A press becomes a drag after 4 logical pixels of movement. Until then it is a click. A second button pressed during a drag starts no other drag. The release of any button ends the drag, because Slint may not report the release of the others after it.
 
 The GUI moves the view through `dragged`, `zoomed`, and `turned` of `Renderer` (Section 5.38 of `docs/design/render.md`), and keeps the last view when one of them returns `None`. A pan starts from the view and the pointer position at the start of the gesture. A turn, the wheel, and the keys start from the view in the document, so that quick steps add up before the next frame appears. The home action also undoes the turn that a drag along a loop can leave.
 
@@ -354,7 +392,9 @@ The panel applies the inverse of these movements to the picture placement. The n
 | The view reaches a pan limit | "The view cannot move further." in the status line, with a link to the home view, until the view next changes or the artist chooses Home |
 | A frame cannot be drawn | A message in the status line with the reason, until a frame succeeds |
 | The picture cannot be read, is not a PNG or JPEG file, is of a kind that Escher does not support, or is over a limit | A message below the path field with the file name and the reason, shown while the slot of the picture is selected, until the artist opens or removes a picture there, or uses undo or redo. A slot without a picture also loses the message when a change of symmetry removes the slot |
-| A file dialog returns nothing | A note that nothing was chosen, and that a path can be typed if no dialog appeared. It appears below the path field of the right panel, or below the button that opened the dialog in the export panel and the project panel (G13) |
+| A file dialog returns nothing to the action that opened it | A note that nothing was chosen, and that a path can be typed if no dialog appeared. It appears below the path field of the right panel, below the button that opened the dialog in the export panel, or, for a project, in the project panel or the toolbar |
+| A file dialog returns a file after its action was replaced (Section 6.7) | A note that the file was not used, in the same place |
+| An action on a project is refused because a file dialog is open (Section 6.7) | A note in the project panel or the toolbar that asks the artist to answer the open dialog or to type a path |
 | The symmetry or the polygons take no pictures, or the artist chose plain colours for the polygons | A note below the slot list |
 | The chosen tiles wait for a search | The canvas of Section 8.2, and "Finding the arrangement" in the status line. The controls stay active, but no export can start (GUI-14), as a note in the export panel explains |
 | Such a search fails, finds nothing, or stops at its limit | The polygons in one plain colour for each kind, with the pictures greyed. The status line gives the reason, and so does the tiles panel for several kinds. After a stopped search, it says that an arrangement may exist. This lasts until the artist chooses an arrangement or other tiles |
@@ -363,11 +403,14 @@ The panel applies the inverse of these movements to the picture placement. The n
 | The size of an export is not accepted | A message in the export panel with the reason. The export cannot start, and a refused width or height does not change the picture area |
 | An export starts with a blank path | A message in the export panel that asks for the path |
 | An export fails | A message with the file name and the reason, where Section 9 puts the messages of an export |
-| A project cannot be read or written (G13) | A message with the file name and the reason in the project panel, or in the toolbar while the panel is closed. For a file of a newer version, it says that a newer Escher is needed |
-| A project opens without its colouring or arrangement (G13) | The default one, and a message in the status line, until the tiles next change. The title is "Untitled" (GUI-33) |
-| New, Open, or the closing of the window would discard an unsaved project (G13) | The question of GUI-32 in the project panel, which opens for it and shows hidden side panels. The window stays open until the answer |
+| A project cannot be read or written | A message with the file name and the reason in the project panel, or in the toolbar while the panel is closed or hidden. For a file of a newer version, it says that a newer Escher is needed |
+| A project opens without its colouring or arrangement | The default one, or the plain colours when only the arrangement kept behind them is missing, and a message in the status line, until the tiles next change. The title is "Untitled", and a note in the project panel or the toolbar says that the file stays as it was and that Save asks for a new one (GUI-33) |
+| New, Open, or the closing of the window would discard an unsaved project | The question of GUI-32 in the project panel, which opens for it and shows hidden side panels. The window stays open until the answer |
+| The question of GUI-32 goes away without an answer | A note in the project panel or the toolbar with the reason, which asks the artist to click again |
+| The artist closes the window again while it waits for a save | The question "Close without saving" or "Wait" (Section 6.7) in the project panel, which opens as for GUI-32 |
+| A save is dropped, skipped, or cancelled, or "Keep" leaves work unsaved | A message in the project panel or the toolbar that says so |
 
-The pan limit message appears when `dragged` returns `None` and `shows` is `true` for both positions, so a pointer that leaves the disk or the ball during a drag causes no message. The status line shows one message at a time: the pan limit first, then a failed frame, then a project without its colouring or arrangement (G13), then the message on the colouring of the basic tiles or on the arrangement of the polygons. A change of symmetry or tiles clears the first two.
+The pan limit message appears when `dragged` returns `None` and `shows` is `true` for both positions, so a pointer that leaves the disk or the ball during a drag causes no message. The status line shows one message at a time: the pan limit first, then a failed frame, then a project without its colouring or arrangement, then the message on the colouring of the basic tiles or on the arrangement of the polygons. A change of symmetry or tiles clears the first three.
 
 GUI-11. The GUI MUST leave the document as it was after an error, because the artist would otherwise lose work to a typing mistake. Messages appear beside the control, in the toolbar, or in the status line, and no error opens a dialog that blocks the window.
 
@@ -383,7 +426,7 @@ The application has these threads:
 | File thread | Reads and decodes the pictures, in the order in which they were opened, and shrinks a copy of each for the panels. A newer opening for the same slot replaces one that the thread has not taken yet |
 | Dialog thread | The file dialogs, one at a time |
 | Export thread | One export at a time, from the check of the path to the finished file. It renders on a second pool with half the threads of the machine, and at least one |
-| Project thread (G13) | One opening or save at a time. An opening includes the pictures, the domain, and the search, so the document gets a complete result |
+| Project thread | One opening, New, or save at a time. An opening includes the pictures, the domain, and the search, so the document gets a complete result. A panic in an opening or a save counts as its failure, and the thread goes on, because the artist must still be able to save |
 
 The search for the default colouring is short, so it needs no thread of its own. Domains are not built on the search thread, because a new symmetry would otherwise wait behind a search. File dialogs and exports have threads of their own, so that neither an open dialog nor a long export blocks a typed path. The libraries start no threads, so the pools belong to `escher-gui` (RND-2).
 
@@ -467,13 +510,13 @@ An export takes these steps:
 3. Encode the image in memory.
 4. Write the temporary file of GUI-15 and sync it, then check the path again and give the file its name. When the path now leads to an existing file that step 1 did not accept, the export asks the question of GUI-18, and "Replace" starts a new export from step 1. When it leads to a different place without a file, the export fails.
 
-GUI-15. An export MUST write a hidden temporary file, which ends in `.part`, in the target directory and give it the chosen name only when the image is complete, because a failed or cancelled export would otherwise destroy the file that it replaces.
+GUI-15. An export MUST write a hidden temporary file in the target directory, named `.escher-PID-N.part` with the process number and a counter, and give it the chosen name only when the image is complete, because a failed or cancelled export would otherwise destroy the file that it replaces.
 
 A rename puts the image in the place of an agreed file. A new file gets its name through a hard link instead, because a rename would replace a file that has taken the name in the meantime. Where hard links do not work, the export checks the name once more and renames.
 
 An export through a symbolic link replaces the file behind it and keeps the link. While an export replaces a file, only the artist can read the temporary file, because the old file may be private. Before the rename, the temporary file takes the read, write, and execute bits of the old file, but not its special bits, owner, or access control list.
 
-A cancel takes effect after the rows in progress, and during the encoding or the writing only when that step ends. Closing the window cancels a running export and waits for it, because the export could otherwise not remove its temporary file. GUI-32 covers a running save (G13).
+A cancel takes effect after the rows in progress, and during the encoding or the writing only when that step ends. Closing the window cancels a running export and waits for it, because the export could otherwise not remove its temporary file. Section 6.7 covers a running save.
 
 ## 10. Dependencies
 
@@ -485,6 +528,7 @@ A cancel takes effect after the rows in progress, and during the encoding or the
 | `rayon` | As in the workspace | Default | The render pool and the export pool |
 | `glam` | As in the workspace | As in the workspace | Positions and the view of `escher-render` |
 | `i-slint-backend-testing` | Exactly the version of `slint` | Default | Tests only |
+| `proptest`, `rawzip` | As in the workspace | As in the workspace | Tests only |
 
 The tilde pins Slint to 1.19, because the unreleased version after it moves `renderer-femtovg-wgpu` from wgpu 30, which slang-rust uses, to wgpu 31 (Section 16.3 of `docs/research/rust-ecosystem.md`).
 
@@ -519,24 +563,22 @@ The development container lacks `libXcursor`, so the application runs there on W
 | Every thumbnail, without a window | The geometry of its tab, its default colours with the ball drawn without shading, and a list of the signatures without pictures written by hand | A signature in the wrong tab, a tiling without an arrangement, and a missing mark |
 | Window tests with `i-slint-backend-testing` | The canvas and the texts of the window after simulated input, and the keys of undo and redo in each field, before and after Enter | A control that is connected wrongly, a frame that never reaches the event loop, and a key that changes the artwork in place of the text |
 | Export | The pixels of the renderer and of the canvas for the same document, and the files in the folder after a cancel, a failure, and each answer about an existing file | A different view, a file that is damaged or replaced without agreement, and a temporary file that is left behind |
-| Projects, without a window (G13) | The document before the save and after the opening, the unsaved mark after each kind of change, undo, and redo, and the rules of Section 6.7, with changes that arrive during an opening or a save | A part that a project loses, a wrong mark, a project that applies in part, and a step into another project |
-| Projects, in window tests (G13) | The title, and the document and the files after each answer to the questions, also when the window closes | Work that is lost without a question, and a file that is replaced without agreement, also after another window has changed it |
+| Projects, without a window | The document before the save and after the opening, the unsaved mark after each kind of change, undo, and redo, and the rules of Section 6.7, with changes that arrive during an opening or a save | A part that a project loses, a wrong mark, a project that applies in part, and a step into another project |
+| The stages of Section 6.7, without a window | A simulated disk, after every short sequence of events and random longer ones | Lost work, a save or closing that is dropped without a message, and an old state of the file that counts as saved |
+| Projects, in window tests | The title, and the document and the files after each answer to the questions, also when the window closes | Work that is lost without a question, and a file that is replaced without agreement, also after another window has changed it |
 
 The owner judges the look and the feel of dragging at the end of each milestone.
 
 ## 12. Milestones
 
-Each milestone merges on its own. The table lists them in their order: G17 follows G13 directly, and G15 stays last. The order of G14 and G16 is a proposal.
+Each milestone merges on its own. The table lists them in their order: G17 comes first, and G15 stays last. The order of G14 and G16 is a proposal.
 
 | Milestone | Result | Needs |
 | --- | --- | --- |
-| G13 | Project files in the window (Section 6.7) | None |
-| G17 | Smoother pictures on the basic tiles of the hyperbolic plane, such as those of `*22222`. It is not designed yet, and its design has to settle whether `escher render` changes too | G13, and the owner's judgement of the images (Section 3) |
+| G17 | Smoother pictures on the basic tiles of the hyperbolic plane, such as those of `*22222`. It is not designed yet, and its design has to settle whether `escher render` changes too | The owner's judgement of the images (Section 3) |
 | G14 | Mask export | None |
-| G16 | Automatic saving, so that a crash does not cost all the work since the last save. It is not designed yet | G13 |
+| G16 | Automatic saving, so that a crash does not cost all the work since the last save. It is not designed yet | None |
 | G15 | Panning without a limit | A source or proof for its colour rule (Section 13) |
-
-G13 covers the kept bytes of the pictures, the project thread, the controls with the question about unsaved work, and the warning in `README.md` (Section 10 of `docs/design/project.md`). Opening without that question would lose work, so they come together.
 
 ## 13. Unverified Statements
 
@@ -547,16 +589,16 @@ G13 covers the kept bytes of the pictures, the project thread, the controls with
 
 ## 14. Security Considerations
 
-A picture is an untrusted file. The GUI decodes it only through `Image::decode_png` and `Image::decode_jpeg`, which bound its size before they allocate memory for the pixels (RND-62 and RND-95 of `docs/design/render.md`). Before that, it refuses a path that is not a regular file, and a file whose first bytes belong to neither format. The first bytes also choose the function, because an extension can be wrong or missing. A path on a stalled network mount, or a file that is swapped between the check and the opening, can still block all later openings. The window shows each control character and each character that changes the text direction in a file name as `?`, because such a name could mislead the artist. A picture at the limit takes 256 MiB of memory, and up to about 1.3 GiB while a JPEG file is decoded (Section 13 of `docs/design/render.md`). The GUI sets no bound on the total over all slots or over all steps, whose number has no limit. With the kept bytes of Section 6.7 (G13), a picture also takes the length of its file, for which there is no limit, so the window allocates only as the bytes arrive.
+A picture is an untrusted file. The GUI decodes it only through `Image::decode_png` and `Image::decode_jpeg`, which bound its size before they allocate memory for the pixels (RND-62 and RND-95 of `docs/design/render.md`). Before that, it refuses a path that is not a regular file, and a file whose first bytes belong to neither format. The first bytes also choose the function, because an extension can be wrong or missing. A path on a stalled network mount, or a file that is swapped between the check and the opening, can still block all later openings. The window shows each control character and each character that changes the text direction in a file name as `?`, because such a name could mislead the artist. It also cuts the name of a picture after 200 characters, but keeps the whole name in the project. A picture at the limit takes 256 MiB of memory, and up to about 1.3 GiB while a JPEG file is decoded (Section 13 of `docs/design/render.md`). The GUI sets no bound on the total over all slots or over all steps, whose number has no limit. With the kept bytes of Section 6.7, a picture also takes the length of its file, for which there is no limit, so the window allocates only as the bytes arrive.
 
-A project is an untrusted file too, and Sections 7 and 10 of `docs/design/project.md` cover its contents (G13). As for a picture, the window refuses a path that is not a regular file.
+A project is an untrusted file too, and Sections 7 and 10 of `docs/design/project.md` cover its contents. As for a picture, the window refuses a path that is not a regular file.
 
-An export always creates its temporary file (`OpenOptions` with `create_new`), so it never writes to a file or through a link that is already there. These limits remain:
+An export always creates its temporary file (`OpenOptions` with `create_new`), so it never writes to a file or through a link that is already there. These limits remain, and a save of a project shares all of them:
 
 - Whether the save dialog of the desktop portal asks before it accepts an existing file depends on the desktop, and an export trusts that answer.
-- An export recognizes the agreed file by its path, so it also replaces a file that another program has put there since the agreement.
+- An export recognizes the agreed file by its path, so it also replaces a file that another program has put there since the agreement. A "Save" without a new agreement makes the comparison of GUI-35 instead, which is weaker on systems other than Unix.
 - Where hard links do not work, an export replaces a file that another program creates at a new name between the last check and the rename.
-- A crash, a kill, or a failed deletion can leave the temporary file in the folder.
+- A crash, a panic, a kill, a failed deletion, or "Close without saving" during a save that takes more than a second to end (Section 6.7) can leave the temporary file in the folder.
 
 ## 15. References
 

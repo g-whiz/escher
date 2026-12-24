@@ -4,11 +4,11 @@ use escher_domain::FundamentalDomain;
 use escher_group::{Colouring, ColouringId, ColouringsOfIndex, IndexLimit, SearchBudget};
 use escher_render::{FaceType, Fill, Paint, WholeFace};
 
-use crate::colour::MOST_DEFAULT_COLOURS;
+use crate::colour::{MOST_DEFAULT_COLOURS, default_colours};
 use crate::error::{Error, ErrorKind, Result};
 use crate::faces::{
     Pictures, arrangement_indices, arrangements_of_index, build_whole_face, is_regular,
-    is_within_limit, picture_fill,
+    is_within_limit, picture_count, picture_fill,
 };
 
 const LIST_TILINGS: &str = "list tilings by polygons";
@@ -253,6 +253,47 @@ impl PolygonTiling {
             is_within_limit(index)
                 && Pictures::unchecked(&self.face, index).count() <= MOST_DEFAULT_COLOURS.into()
         })
+    }
+
+    /// Returns the number of pictures that the arrangement with the given id
+    /// needs on the tiling.
+    ///
+    /// Use this to find a stored arrangement again: search the arrangements
+    /// with this number through [`PolygonTiling::arrangements`], and give the
+    /// result to [`find_by_table`](crate::find_by_table). The id only counts
+    /// here, so it can come from an untrusted file, and an arrangement with
+    /// this id need not exist.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use escher_domain::FundamentalDomain;
+    /// use escher_group::{ColouringId, SearchBudget};
+    /// use escher_scene::{PolygonTiling, find_by_table, table_entries};
+    ///
+    /// let domain = FundamentalDomain::build(&"*632".parse()?)?;
+    /// let tilings = PolygonTiling::all(&domain)?;
+    /// let hexagons = tilings.first().ok_or("no tiling")?;
+    /// let chosen = hexagons.default_arrangement(SearchBudget::DEFAULT)?;
+    /// let stored = (chosen.id(), table_entries(chosen.colouring()));
+    ///
+    /// let pictures = hexagons.pictures_with(stored.0)?;
+    /// let found = hexagons.arrangements(pictures, SearchBudget::DEFAULT)?;
+    /// assert_eq!(find_by_table(&found, &stored.1), Some(chosen.colouring()));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`] of kind
+    ///
+    /// - [`ErrorKind::TooFewDefaultColours`] when the number is above
+    ///   [`MOST_DEFAULT_COLOURS`],
+    /// - [`ErrorKind::Library`] when the tiling has one kind of polygon and the
+    ///   number in the id is above [`IndexLimit::MAX`].
+    pub fn pictures_with(&self, id: ColouringId) -> Result<u32> {
+        let pictures = picture_count(&self.face, id)?;
+        default_colours(pictures).map(|_| pictures)
     }
 
     /// Returns the numbers of pictures that the arrangements of the tiling can
