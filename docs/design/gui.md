@@ -46,6 +46,7 @@ The labels GUI-1 to GUI-8 and GUI-17 are withdrawn and are not reused.
 - artwork: The part of the document that undo restores: the symmetry, the tiles, all slots with the greyed ones, and the look.
 - step: One action of the artist that changed the artwork (GUI-20).
 - edited tile: The one tile, chosen by a click, on which a drag moves the picture of its slot.
+- recovery copy (G16): A project file that the window writes by itself while work is unsaved, so that the work survives a crash. The recovery folder holds these copies (Section 6.8).
 - fast pass: The rendering of a frame with one sample for each pixel.
 - full pass: The rendering of a frame with a grid of 4 by 4 samples for each pixel.
 
@@ -253,6 +254,7 @@ The window does one thing with project files at a time. It is always in exactly 
 - saving, also while it asks whether to close without waiting
 - asking about unsaved work (GUI-32)
 - asking to replace a file (GUI-18)
+- asking about a recovery copy (G16, Section 6.8.3)
 
 The actions are New, Open, the closing of the window, "Save", and "Save as". The last two are the saves. These rules hold for them:
 
@@ -287,6 +289,85 @@ GUI-34. New and Open MUST start a new undo history, because a step back into ano
 GUI-35. A save MUST follow the rules of an export for the file: the agreement of GUI-18, the temporary file of GUI-15, and steps 1 and 4 of Section 9. "Save" needs no new agreement while the file is the one that the window last opened or saved, with the same real path, length, and time of change, and on Unix also the same device and inode. Otherwise, another window or program has changed the file, and the question of GUI-18 comes first, unless the file is gone. "Save as" needs an agreement for every existing file, also for that of the project. Unlike an export, a save can start during a search, because the file can say that the default arrangement is chosen.
 
 To save a picture, the window keeps the bytes of its file beside the pixels, from its opening until no slot, step, or saved copy holds it.
+
+### 6.8. Recovery Copies (G16)
+
+GUI-39. An automatic copy MUST go only to the recovery folder, because the file of the project changes only when the artist saves. An untitled project gets a copy too.
+
+The copy is a whole project file in the format of `docs/design/project.md`, so one rename replaces it, the reader of project files checks it, and the artist can also open it by hand. Each copy writes all pictures again. Pictures in separate files would save that work, but would need a second format and a rule for deleting unused pictures.
+
+#### 6.8.1. Folder
+
+| Platform | Recovery folder |
+| --- | --- |
+| Linux | `escher/recovery` in `$XDG_STATE_HOME`, or in `~/.local/state` when the variable is unset, empty, or a relative path [XDG-BASEDIR] |
+| macOS | `Escher/Recovery` in `~/Library/Application Support` [APPLE-FILES] |
+| Windows | `Escher\Recovery` in `%LOCALAPPDATA%` [WIN-KNOWNFOLDER] |
+
+GUI-40. On Unix, the window MUST create the recovery folder with mode 0700 and each file in it with mode 0600, because the photos in a copy can hold private data. On Windows, the files take the permissions of the folder of the user (Section 13).
+
+`std::env` gives these folders, so no new crate is needed. The application takes the folder as a parameter, so that no test touches the folder of the user.
+
+Each window has a number N of its own, and these files in the folder:
+
+| File | Contents |
+| --- | --- |
+| `N.lock` | Nothing. The window holds an exclusive lock on it (`File::try_lock`) as long as it uses the number |
+| `N.escher` | The recovery copy |
+| `N.path` | The absolute path of the file of the project. It is missing for an untitled project |
+| `N.part` | The copy while it is written |
+
+GUI-41. A window MUST use the files of a number only while it holds the lock of that number, because it would otherwise take the copy of another open window for that of a crash. The system releases the lock when the file is closed [RUST-FILE], and so also when the program ends in a crash (Section 13). A window takes the lowest number whose lock is free and which has no copy. Lock files are never deleted, because two windows could then hold locks on different files of the same name.
+
+The holder of the lock can safely remove a leftover `N.part`. The window writes or removes `N.path` only while `N.escher` does not exist, and always before the first copy. When a copy is due while `N.escher` stands beside another path than that of the project, the window takes another number, writes the path and the new copy there, and only then removes the old copy. A copy therefore never stands beside the path of another project, even when a removal fails.
+
+#### 6.8.2. Writing and Removing
+
+In this section, work is unsaved in the sense of GUI-31. A movement of the view or a picture still being read therefore causes no copy.
+
+- While work is unsaved, the first change that the last copy does not hold starts a wait of one minute. At its end, the window copies the document as it then is, also during a drag or a slide.
+- The UI thread makes the contents of the file from the document, as for a save, and shares the bytes of the pictures. The recovery thread writes them to `N.part`, syncs the file, and renames it to `N.escher`. Only the newest contents wait for the thread.
+- When newer work is unsaved at the end of a save, a new copy replaces the old one at once, without a wait.
+- The copy is removed when nothing is unsaved any more, for example after a save or an undo, and after "Discard", when the new document appears or the window closes.
+- A removal also ends a running wait, and the next unsaved change starts a new one, also when a redo brings it back. It drops the contents that wait for the thread, and follows a write that already runs, so a late write never brings a removed copy back.
+- "Close without saving" (Section 6.7) keeps the copy, and its question then says that the changes since the last recovery copy would be lost.
+
+Only these cases, a change of the number (Sections 6.8.1 and 6.8.3), and the answer "Delete" remove a copy. A panic that ends the program leaves it in place.
+
+GUI-42. Automatic copies MUST NOT be a stage of Section 6.7 or use the project thread, because they would then delay a save or an answer. At the closing, the window hides at once, and the program waits at most one second for the recovery thread. A copy that is left behind because of this limit only causes a needless question at the next start.
+
+GUI-43. When a copy cannot be written, the window MUST say so once, with the reason, in the project panel or the toolbar, because the artist would otherwise rely on a copy that does not exist. The last complete copy stays, and the window tries again after each further wait while work is unsaved. The message goes away after the first success, and a later failure shows it again. These are such failures too: a folder that cannot be found or created, a lock that fails with an error, a document from which no project can be made, and an old copy that cannot be removed.
+
+#### 6.8.3. Recovery
+
+At the start, the recovery thread looks for copies whose lock it can take, and keeps those locks until the artist has answered. The project panel then opens and asks about one copy at a time, the newest first. The question gives the file name of the project, or "Untitled", and the age of the copy. The canvas stays usable.
+
+| Answer | Effect |
+| --- | --- |
+| "Recover" | Opens the copy, and asks about no further copy until the next start |
+| "Delete" | Deletes the copy, then asks about the next one |
+| "Not now" | Keeps the copy for the next start, then asks about the next one |
+
+The question is a stage of Section 6.7 and follows its rules. It appears only when the window is idle, so it waits for a running dialog, opening, or save. A new action, or closing the panel, counts as "Not now" for every copy that is left.
+
+"Recover" is an opening (GUI-33), so work that the artist has already begun brings the question of GUI-32 first. These rules hold for the recovered project:
+
+- It is unsaved until a save completes, whatever undo does. This is an exception to GUI-31, which counts an opened project as saved.
+- It keeps the path in `N.path`. The window has not opened or saved that file itself, so "Save" asks the question of GUI-18 when the file exists (GUI-35). A path that is not valid text is not kept, and the project is then untitled.
+- The window goes on under the number of the copy, which now counts as its last copy. It then removes any copy under its earlier number and gives that number up.
+- When the stored colouring or arrangement is not found, the project has no file (GUI-33). The window then keeps its own number, writes a copy there at once, and leaves the recovered copy as it is.
+
+GUI-44. A copy that cannot be read MUST NOT stop the start and MUST stay until the artist deletes it, because another version of Escher may be able to read it. The window reads a copy only after "Recover". When that fails, the question returns with the reason. A cancelled opening keeps the copy too.
+
+#### 6.8.4. Limits
+
+These limits remain:
+
+- A crash costs the work since the last copy, which is about a minute, or more while copies fail.
+- The locks are advisory on Linux [FLOCK], so they work only among windows of Escher. On a network folder, a lock may hold for one machine only, so a window on another machine could offer the copy of a window that is still open.
+- After "Not now", "Close without saving", or a crash, the copy with its pictures stays in the folder without a time limit, until the artist deletes it, or recovers it and then saves or discards the project.
+
+The note on hidden data in `README.md` must also say that Escher keeps such a copy while work is unsaved, and after a crash until the artist has answered, and must name the recovery folder.
 
 ## 7. Window
 
@@ -427,6 +508,7 @@ The application has these threads:
 | Dialog thread | The file dialogs, one at a time |
 | Export thread | One export at a time, from the check of the path to the finished file. It renders on a second pool with half the threads of the machine, and at least one |
 | Project thread | One opening, New, or save at a time. An opening includes the pictures, the domain, and the search, so the document gets a complete result. A panic in an opening or a save counts as its failure, and the thread goes on, because the artist must still be able to save |
+| Recovery thread (G16) | Looks for recovery copies at the start, then writes and removes the copy of this window (Section 6.8) |
 
 The search for the default colouring is short, so it needs no thread of its own. Domains are not built on the search thread, because a new symmetry would otherwise wait behind a search. File dialogs and exports have threads of their own, so that neither an open dialog nor a long export blocks a typed path. The libraries start no threads, so the pools belong to `escher-gui` (RND-2).
 
@@ -604,6 +686,9 @@ The development container lacks `libXcursor`, so the application runs there on W
 | Projects, without a window | The document before the save and after the opening, the unsaved mark after each kind of change, undo, and redo, and the rules of Section 6.7, with changes that arrive during an opening or a save | A part that a project loses, a wrong mark, a project that applies in part, and a step into another project |
 | The stages of Section 6.7, without a window | A simulated disk, after every short sequence of events and random longer ones | Lost work, a save or closing that is dropped without a message, and an old state of the file that counts as saved |
 | Projects, in window tests | The title, and the document and the files after each answer to the questions, also when the window closes | Work that is lost without a question, and a file that is replaced without agreement, also after another window has changed it |
+| Recovery copies in the stages, without a window (G16) | The simulated disk of the stages, with the end of the wait, a failed copy, and a crash as further events, and the rules of Section 6.8 | Unsaved work without a copy after the end of a wait, a copy that outlives a save or "Discard", a save that a copy delays, and a file of the project that a copy changes |
+| Recovery folder, without a window (G16) | A folder of the test, two holders of locks in one process, and a holder that drops its lock without removing its copy, as a crash does | A copy taken from an open window, a wrong mode of a file, a path that belongs to another project, and a deleted copy after "Not now" |
+| Recovery, in window tests (G16) | The document, the title, and the files after each answer, with the simulated clock of the test backend | A question that is missing or stops the start, a recovered project that counts as saved, and a failure without a message or with several |
 
 The owner judges the look and the feel of dragging at the end of each milestone.
 
@@ -614,7 +699,7 @@ Each milestone merges on its own. The table lists them in their order: G17 comes
 | Milestone | Result | Needs |
 | --- | --- | --- |
 | G17 | Smoother pictures on the basic tiles of the hyperbolic plane, such as those of `*22222`. It is not designed yet, and its design has to settle whether `escher render` changes too | The owner's judgement of the images (Section 3) |
-| G16 | Automatic saving, so that a crash does not cost all the work since the last save. It is not designed yet | None |
+| G16 | Automatic saving, so that a crash does not cost all the work since the last save (Section 6.8) | None |
 | G15 | Panning without a limit | A source or proof for its colour rule (Section 13) |
 
 ## 13. Unverified Statements
@@ -622,6 +707,8 @@ Each milestone merges on its own. The table lists them in their order: G17 comes
 | Statement | Used in | Handling |
 | --- | --- | --- |
 | Panning without a limit: the view is moved back near the origin by a group element, whose word is then put before the side sequence of each sample so that the colour stays right. SymmHub does the first part (Section 4.8 of `rendering.md`), and no source read states the rule for the colour (`UNV-17`) | G15 | Not built until a source or a Lean proof covers it |
+| That the system closes the files of a program that ends in a crash, and so releases its locks. No source read states it | GUI-41 | The design relies on it. The test of the recovery folder only drops a lock inside one process |
+| That new files in `%LOCALAPPDATA%` take the permissions of the folder of the user. No source read states it | GUI-40 | Not relied on until Escher runs on Windows |
 | Whether `renderer-femtovg-wgpu` stalls while the window is hidden | Section 10 | A test by hand before the GPU phase uses that renderer |
 
 ## 14. Security Considerations
@@ -635,7 +722,7 @@ An export always creates its temporary file (`OpenOptions` with `create_new`), s
 - Whether the save dialog of the desktop portal asks before it accepts an existing file depends on the desktop, and an export trusts that answer.
 - An export recognizes the agreed file by its path, so it also replaces a file that another program has put there since the agreement. A "Save" without a new agreement makes the comparison of GUI-35 instead, which is weaker on systems other than Unix.
 - Where hard links do not work, an export replaces a file that another program creates at a new name between the last check and the rename.
-- A crash, a panic, a kill, or a failed deletion can leave the temporary file in the folder. So can closing the window during an export, or "Close without saving" during a save, when the export or the save takes more than a second to end (Sections 9 and 6.7).
+- A crash, a panic, a kill, or a failed deletion can leave the temporary file in the folder. So can closing the window during an export, or "Close without saving" during a save, when the export or the save takes more than a second to end (Sections 9 and 6.7). The window never removes such a file later, because it could belong to a save that still runs: the system uses process numbers again, and on a shared folder the process can run on another machine.
 
 ## 15. References
 
@@ -646,4 +733,9 @@ An export always creates its temporary file (`OpenOptions` with `create_new`), s
 
 ### 15.2. Informative References
 
+- [APPLE-FILES] Apple, "File System Programming Guide", updated 2018-04-09, <https://developer.apple.com/library/archive/documentation/FileManagement/Conceptual/FileSystemProgrammingGuide/FileSystemOverview/FileSystemOverview.html>, accessed 2026-12-24.
+- [FLOCK] Linux man-pages 6.20, "flock(2)", 2026-02-08, <https://man7.org/linux/man-pages/man2/flock.2.html>, accessed 2026-12-24.
+- [RUST-FILE] The Rust standard library 1.101.0, "Struct `std::fs::File`", <https://doc.rust-lang.org/std/fs/struct.File.html>, accessed 2026-12-24.
 - [SLINT-API] docs.rs, "slint 1.19.1", <https://docs.rs/slint/1.19.1/slint/>, accessed 2026-12-22.
+- [WIN-KNOWNFOLDER] Microsoft, "KNOWNFOLDERID", updated 2022-04-07, <https://learn.microsoft.com/en-us/windows/win32/shell/knownfolderid>, accessed 2026-12-24.
+- [XDG-BASEDIR] freedesktop.org, "XDG Base Directory Specification", version 0.8, 2021-05-08, <https://specifications.freedesktop.org/basedir/latest/>, accessed 2026-12-24.
