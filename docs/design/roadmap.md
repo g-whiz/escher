@@ -41,7 +41,7 @@ The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "S
 
 ## 3. Phases
 
-On 2026-12-22 the owner decided that the development application with a graphical user interface (GUI) is the next phase, and that its first iteration renders on the central processing unit (CPU). Live rendering on the graphics processing unit (GPU) follows once the GUI works. The first release follows the GUI, and the later release follows the first release. Results come as PNG stills first, then as video.
+On 2026-12-22 the owner decided that the development application with a graphical user interface (GUI) is the next phase, and that its first iteration renders on the central processing unit (CPU). Live rendering on the graphics processing unit (GPU) follows once the GUI works. The first release follows the GUI and does not wait for rendering on the GPU, and the later release follows the first release. Results come as PNG stills first, then as video.
 
 Every other position, and every dependency that the owner did not state, is a proposal.
 
@@ -52,7 +52,7 @@ Every other position, and every dependency that the owner did not state, is a pr
 | 3 | Motif authoring: the colour sampler and its first media | As released | Phase 1 | Owner for the phase, proposal for its position and dependency |
 | 4 | Interactive tile reshaping by orbifold deformations | As released | Phase 1 and the deformation reference (Section 5) | Owner for the phase, proposal for its position and dependencies |
 | 5 | Truncated tilings by adjustable parameters | As released | Phase 1 and the truncation reference (Section 5) | Owner for the phase, proposal for its reading, position, and dependencies |
-| 6 | First release | Linux, macOS, and Windows | Phase 1 | Owner for the phase and for its order after phase 1, proposal for its order after phases 2 to 5 |
+| 6 | First release | Linux, macOS, and Windows | Phase 1 | Owner for the phase, for its order after phase 1, and for not waiting for phase 2, proposal for its order after phases 3 to 5 |
 | 7 | Animation with keyframes and Slang expressions of time | As released | Phase 2 and the animation reference (Section 5) | Owner for the phase and for its order "later down the roadmap", proposal for its position among phases 3 to 6 and its dependencies |
 | 8 | Video input and video output | As released | Phases 3 and 7 | Owner for video output after stills and for video as a medium, proposal for one phase and its dependencies |
 | 9 | Other outputs | As released | Phase 8 and the shader export reference (Section 5) | Owner for the phase as a possibility after video, proposal for its dependencies |
@@ -62,7 +62,7 @@ A phase whose dependency is missing waits, and no phase works around a missing d
 
 These points are open for the owner:
 
-- Where the first release sits relative to phases 2 to 5. The table lists it after them, and its only dependency is phase 1.
+- Where the first release sits relative to phases 3 to 5. The table lists it after them, and its only dependency is phase 1.
 - What "truncated versions of tilings" means (Section 3.5).
 - The order of the media of a motif (Section 3.3).
 - Where the milestones of Section 4.1 sit relative to the phases.

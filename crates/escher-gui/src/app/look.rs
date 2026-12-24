@@ -2,13 +2,13 @@ use core::cell::Cell;
 use std::rc::Rc;
 
 use escher_render::{Colour, Shading};
-use escher_scene::parse_colour;
+use escher_scene::{colour_text, parse_colour};
 use escher_signature::Geometry;
 use slint::{ComponentHandle as _, Model as _, ModelRc, SharedString, VecModel};
 
 use super::{Controller, choice};
 use crate::look::Look;
-use crate::panel::{colour_text, picked_colour, shown_colour, shown_text};
+use crate::panel::{picked_colour, shown_colour, shown_text};
 use crate::session::{Action, Session};
 use crate::ui::{LookState, MainWindow};
 

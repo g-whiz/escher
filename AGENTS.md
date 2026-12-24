@@ -62,6 +62,7 @@ The window application `escher-gui`, which `just gui` starts, shows the tiling o
 | `escher-domain` | Builds and verifies a fundamental domain with its side pairings | `domain.md` |
 | `escher-render` | Renders a tiling per pixel and encodes it as PNG | `render.md` |
 | `escher-scene` | Chooses default colours, colourings, and arrangements and builds the fills, for every front end | `scene.md` |
+| `escher-project` | Reads and writes project files, which no program uses yet | `project.md` |
 | `escher-reference` | Test support: reference arithmetic and signature strategies | `architecture.md` |
 
 These do not exist yet: the parts of the graphical user interface (GUI) that `docs/design/gui.md` marks with a milestone, rendering on the graphics processing unit (GPU), and a Lean development. The agent MUST NOT assume that a planned crate, recipe, file, or tool exists, because code built on something absent cannot work.

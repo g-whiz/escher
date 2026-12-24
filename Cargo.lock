@@ -48,6 +48,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "allocation-counter"
+version = "0.8.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "beb9e990c0a33699f1984d85a6abead615ccc72dd8130bf3e15dcabe2ca149c9"
+
+[[package]]
 name = "allocator-api2"
 version = "0.2.22"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1091,6 +1097,24 @@ dependencies = [
  "rfd",
  "slint",
  "slint-build",
+]
+
+[[package]]
+name = "escher-project"
+version = "0.1.0"
+dependencies = [
+ "allocation-counter",
+ "escher-domain",
+ "escher-group",
+ "escher-render",
+ "escher-scene",
+ "escher-signature",
+ "glam",
+ "proptest",
+ "rawzip",
+ "regex",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -3517,6 +3541,12 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "objc2-quartz-core 0.3.2",
 ]
+
+[[package]]
+name = "rawzip"
+version = "0.5.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ebe3170012078772481d436f07d89252ed3334a1173de1ea99247459a2931313"
 
 [[package]]
 name = "rayon"

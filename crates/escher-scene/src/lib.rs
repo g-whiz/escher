@@ -10,7 +10,8 @@
 //! reads an id in the same way. Use `escher-render` directly when the program
 //! already has a [`Fill`](escher_render::Fill).
 //!
-//! [`parse_colour`] and [`default_colours`] give colours.
+//! [`parse_colour`] and [`default_colours`] give colours, and [`colour_text`]
+//! writes one.
 //! [`ChosenColouring`] picks a colouring and turns it into a fill, and
 //! [`colourings_with`] lists the colourings to pick from. For the polygons of
 //! a Wythoff construction, a tiling made by reflecting one point in the sides
@@ -19,7 +20,8 @@
 //! the polygons, and [`arrangement_indices`] and [`arrangements_of_index`]
 //! list the ways to do so. [`PolygonTiling`] lists the tilings by
 //! polygons that a domain offers and finds the arrangement to use when the
-//! user has chosen none.
+//! user has chosen none. [`table_entries`] and [`find_by_table`] store a found
+//! colouring or arrangement and find it again.
 //!
 //! The crate starts no threads and opens no files. Its [`Error`] holds the
 //! values involved and names no control of a program, so each program can tell
@@ -57,8 +59,9 @@ mod colouring;
 mod error;
 mod faces;
 mod polygons;
+mod table;
 
-pub use colour::{MOST_DEFAULT_COLOURS, default_colours, parse_colour};
+pub use colour::{MOST_DEFAULT_COLOURS, colour_text, default_colours, parse_colour};
 pub use colouring::{COLOURING_SET, ChosenColouring, ColouringChoice, colourings_with};
 pub use error::{Error, ErrorKind, Result};
 pub use faces::{
@@ -66,6 +69,7 @@ pub use faces::{
     resolve_arrangement, whole_face, whole_face_fill, wythoff_fill,
 };
 pub use polygons::{DefaultArrangement, PictureRefusal, PolygonTiling};
+pub use table::{find_by_table, table_entries};
 
 #[cfg(test)]
 mod tests {

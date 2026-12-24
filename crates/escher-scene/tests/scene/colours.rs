@@ -1,5 +1,5 @@
 use escher_render::Colour;
-use escher_scene::{ErrorKind, default_colours, parse_colour};
+use escher_scene::{ErrorKind, colour_text, default_colours, parse_colour};
 
 use crate::common::kind_of;
 
@@ -42,6 +42,18 @@ fn parse_colour_rejects_other_forms() {
             Err(ErrorKind::InvalidColour),
             "{text:?}"
         );
+    }
+}
+
+#[test]
+fn colour_text_is_the_form_that_parse_colour_reads() {
+    for (bytes, text) in [
+        ([0xe9, 0xc4, 0x6a], "#e9c46a"),
+        ([0, 0x0a, 0xff], "#000aff"),
+    ] {
+        let colour = Colour::from_srgb8(bytes[0], bytes[1], bytes[2]);
+        assert_eq!(colour_text(colour), text);
+        assert_eq!(kind_of(parse_colour(text)), Ok(colour));
     }
 }
 

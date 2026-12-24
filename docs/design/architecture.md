@@ -12,7 +12,7 @@ This document fixes, once, what the crate design documents share: the crate boun
 
 These documents own the rest:
 
-- `docs/design/signature.md`, `geometry.md`, `group.md`, `domain.md`, `render.md`, `scene.md`, `cli.md`, and `gui.md` specify one crate each (`DEC-1`).
+- `docs/design/signature.md`, `geometry.md`, `group.md`, `domain.md`, `render.md`, `scene.md`, `project.md`, `cli.md`, and `gui.md` specify one crate each (`DEC-1`).
 - `docs/design/poc-plan.md` defines the milestone labels `M<n>` and the unverified statements `UNV-n`, and `docs/design/roadmap.md` the later phases.
 - `docs/design/tooling.md` specifies the recipes, the continuous integration (CI) workflow, and the dependency policy.
 - The subject-matter references under `docs/research/` state the mathematics.
@@ -54,7 +54,7 @@ This document adds these terms to those of Section 2.2 of `docs/writing-document
 
 ### 3.1. Crate Table
 
-The workspace has nine members under `crates/`. Every member inherits the workspace package fields and lints, sets `publish = false` (`DEC-22`), and declares no Cargo feature.
+The workspace has ten members under `crates/`. Every member inherits the workspace package fields and lints, sets `publish = false` (`DEC-22`), and declares no Cargo feature.
 
 | Crate | Responsibility | Internal dependencies | External dependencies |
 | --- | --- | --- | --- |
@@ -64,13 +64,14 @@ The workspace has nine members under `crates/`. Every member inherits the worksp
 | `escher-domain` | Build the fundamental domain of a signature with its shape parameters | `escher-signature`, `escher-geometry`, `escher-group` | `glam` and `thiserror` |
 | `escher-render` | Turn a domain, a fill, and a view into pixels and a PNG file, and draw the masks of a colouring or an arrangement | `escher-geometry`, `escher-domain`, `escher-signature`, `escher-group` | `glam`, `png`, `zune-jpeg`, and `thiserror` (`DEC-39`, `DEC-146`) |
 | `escher-scene` | Choose the default colours, colourings, and arrangements and build the fills, for every front end | `escher-domain`, `escher-group`, `escher-render` | None |
+| `escher-project` | Read and write project files | `escher-signature`, `escher-domain`, `escher-render`, `escher-group`, `escher-scene` | `glam`, `rawzip`, `serde`, and `serde_json` (Section 8 of `docs/design/project.md`) |
 | `escher-cli` | The binary `escher`, with the commands `info`, `render`, and `render-masks` | `escher-signature`, `escher-domain`, `escher-render`, `escher-group`, `escher-scene` | `clap` with the derive API, `anyhow`, and `rayon` (`DEC-21`) |
 | `escher-gui` | The window application, the binary `escher-gui` | `escher-signature`, `escher-domain`, `escher-render`, `escher-group`, `escher-scene` | `glam`, `rayon`, `rfd`, `slint`, and `slint-build` in the build script (Section 10 of `docs/design/gui.md`) |
 | `escher-reference` | The shared core of the reference arithmetic and the shared signature strategies of the property tests, for tests only (Section 7.1) | None | `astro-float-num` and `proptest` |
 
 The dev-dependencies are `insta`, `proptest`, `astro-float-num`, the reference-arithmetic crate of `DEC-3`, `i-slint-backend-testing`, and `escher-reference`.
 
-`escher-domain`, `escher-render`, and `escher-gui` compute with the `glam` types that `escher-geometry` exposes, so each declares `glam` itself, from the one entry in `[workspace.dependencies]` that DEP-2 of `docs/rust-coding-standards.md` requires.
+`escher-domain`, `escher-render`, `escher-project`, and `escher-gui` use the `glam` types that other crates of the workspace expose, so each declares `glam` itself, from the one entry in `[workspace.dependencies]` that DEP-2 of `docs/rust-coding-standards.md` requires.
 
 ### 3.2. Public Surface
 
@@ -316,7 +317,7 @@ Each label `DEC-n` has one entry, in Section 10.1 when the owner decided it and 
 
 ### 10.1. Decisions of the Owner
 
-These decisions bind every design document until the owner changes them. Section 3 of `docs/design/roadmap.md` records those for the later phases.
+These decisions bind every design document until the owner changes them. Section 3 of `docs/design/roadmap.md` records those for the later phases, and Section 3 of `docs/design/gui.md` those for the window and its project files.
 
 Goals of the proof of concept:
 

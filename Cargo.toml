@@ -6,6 +6,7 @@ members = [
     "crates/escher-geometry",
     "crates/escher-group",
     "crates/escher-gui",
+    "crates/escher-project",
     "crates/escher-reference",
     "crates/escher-render",
     "crates/escher-scene",
@@ -22,6 +23,7 @@ repository = "https://github.com/g-whiz/escher"
 readme = "README.md"
 
 [workspace.dependencies]
+allocation-counter = "0.8.1"
 anyhow = "1.0.103"
 astro-float-num = { version = "0.3.7", default-features = false, features = [
     "std",
@@ -52,9 +54,20 @@ num-complex = { version = "0.4.6", default-features = false, features = [
 ] }
 png = "0.18.1"
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }
+rawzip = "0.5.3"
 rayon = "1.12.0"
+regex = { version = "1.13.2", default-features = false, features = ["std"] }
 rfd = { version = "0.18.0", default-features = false, features = [
     "xdg-portal",
+] }
+serde = { version = "1.0.230", default-features = false, features = [
+    "derive",
+    "std",
+] }
+serde_json = { version = "1.0.157", default-features = false, features = [
+    "float_roundtrip",
+    "raw_value",
+    "std",
 ] }
 slint = { version = "~1.19", default-features = false, features = [
     "backend-winit",

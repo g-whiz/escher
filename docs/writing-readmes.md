@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Status | Living document |
-| Date | 2026-12-23 |
+| Date | 2026-12-24 |
 | Applies to | The root `README.md`, and the `README.md` of each crate once a crate has its own |
 
 ## 1. Scope
@@ -121,7 +121,7 @@ From the first publication of a crate, the alert also states that the published 
 
 RDM-8. The section `Crates` MUST hold one table with one row for each crate of the workspace and the columns Crate and Use it to. The Crate column links the crate name to its source directory on GitHub, and the Use it to column has one sentence. From the first publication of a crate, its row links to its crate README, and the table gains the column API documentation, which links to the page of each published crate on the hosted API documentation.
 
-The rows start with `escher-cli`, which holds the tool that a visitor runs, and `escher-gui`, followed by the libraries, each above every library that it depends on: `escher-scene`, `escher-render`, `escher-domain`, `escher-group`, `escher-signature`, and `escher-geometry`. The test support crate `escher-reference` comes last. A visitor scans the table top down from the product to its parts.
+The rows start with `escher-cli`, which holds the tool that a visitor runs, and `escher-gui`, followed by the libraries, each above every library that it depends on: `escher-project`, `escher-scene`, `escher-render`, `escher-domain`, `escher-group`, `escher-signature`, and `escher-geometry`. The test support crate `escher-reference` comes last. A visitor scans the table top down from the product to its parts.
 
 ### 5.5. Getting Started
 

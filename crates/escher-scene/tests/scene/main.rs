@@ -12,3 +12,5 @@ mod common;
 mod errors;
 #[cfg(test)]
 mod polygons;
+#[cfg(test)]
+mod tables;

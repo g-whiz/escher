@@ -378,6 +378,16 @@ impl DefaultArrangement {
         Pictures::unchecked(&self.face, self.arrangement.colours())
     }
 
+    /// Returns the colouring of the group of the tiling that says which
+    /// picture each polygon shows.
+    ///
+    /// Use this with [`table_entries`](crate::table_entries) to store the
+    /// arrangement.
+    #[must_use]
+    pub fn colouring(&self) -> &Colouring {
+        &self.arrangement
+    }
+
     /// Returns the fill that puts a paint on every polygon, with one paint for
     /// each picture in the order of [`Pictures::list`].
     ///

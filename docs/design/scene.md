@@ -32,18 +32,19 @@ This document uses the terms of Section 2.1 of `docs/design/architecture.md` and
 
 | Items | Responsibility |
 | --- | --- |
-| `parse_colour`, `default_colours`, `MOST_DEFAULT_COLOURS` | Colours from text, the default colours of a tiling for which the user gave none, and how many default colours exist (Section 4) |
+| `parse_colour`, `colour_text`, `default_colours`, `MOST_DEFAULT_COLOURS` | Colours from text and back, the default colours of a tiling for which the user gave none, and how many default colours exist (Section 4) |
 | `ColouringChoice`, `ChosenColouring`, `COLOURING_SET`, `colourings_with` | The choice of a colouring, by name or from a list, its resolution by a search, and its fill (Section 5) |
 | `wythoff_fill` | The fill of a Wythoff construction, with one colour for each face type in the order of the corners |
 | `whole_face`, `picture_count`, `Pictures`, `Picture`, `arrangement_indices`, `arrangements_of_index`, `resolve_arrangement`, `whole_face_fill` | The pictures that an arrangement needs, the listing of arrangements, the resolution of an id, and the fill (Sections 6.1 and 6.2) |
 | `PolygonTiling`, `PictureRefusal`, `DefaultArrangement` | The tilings by polygons that a domain offers, the reason why one takes no pictures, and the default arrangement of each with its fill (Section 6.3) |
+| `table_entries`, `find_by_table` | The coset table of a found colouring or arrangement as a list of numbers to store, and the search for the result that has a stored table (Section 5.2 of `docs/design/project.md`) |
 | `Error`, `ErrorKind`, `Result` | The errors (Section 7) |
 
 Every function that can search takes the `SearchBudget` from its caller, so the front end bounds the search, and a test can reach the limit with a small budget.
 
 ## 4. Colours
 
-SCN-1. `parse_colour` MUST accept exactly `#` followed by three or six hexadecimal digits in either case, with no other character, not even a space, and MUST be the one parser of colour text in the workspace, because a second parser would be a second definition of what a colour string means (`DEC-29`). In `#rrggbb`, each pair of digits is one 8-bit sRGB channel. In `#rgb`, each digit stands for the channel whose two digits both equal it, so `#e9c` is `#ee99cc`. Every colour is opaque (`DEC-7`).
+SCN-1. `parse_colour` MUST accept exactly `#` followed by three or six hexadecimal digits in either case, with no other character, not even a space, and MUST be the one parser of colour text in the workspace, because a second parser would be a second definition of what a colour string means (`DEC-29`). In `#rrggbb`, each pair of digits is one 8-bit sRGB channel. In `#rgb`, each digit stands for the channel whose two digits both equal it, so `#e9c` is `#ee99cc`. Every colour is opaque (`DEC-7`). `colour_text` writes a colour as `#rrggbb` in lower case, with each channel rounded to 8 bits.
 
 The default colours are these 12 (`DEC-39`):
 
@@ -167,6 +168,7 @@ Unit tests cover a complete search that finds no arrangement, for an id and for 
 | --- | --- | --- |
 | Tests of colours, choices, ids, and errors | Values written by hand for small signatures | A wrong default, set, index, picture name, count, or text |
 | Tests of the tilings by polygons | Tilings, numbers of pictures, and ids written by hand, the marks that `whole_face` accepts, and the fill of `whole_face_fill` for the same id | A tiling offered wrongly or not found for its marks, a default with too many pictures or a needless mirror image, and a fill of another arrangement |
+| Tests of the stored tables | Each result of a search, found again among all results of that search, and tables that no result has | Two results with one table, and a result for a wrong table |
 | Tests with a small budget | The kind of the error, or success where no search is needed | A needless or second search, and a stopped search reported as a missing id or arrangement |
 | Comparison of pixels | The rendering of `Fill::One` against that of the coset fill of `1a` | A breach of SCN-7 for one colour |
 | Snapshots of `escher-cli` | Section 8.1 of `docs/design/cli.md` | A changed default, id, or text that a user sees |

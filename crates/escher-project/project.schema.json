@@ -1,0 +1,231 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "The text part of an Escher project file",
+  "description": "The entry project.json of a project file, a ZIP archive that holds this text and the picture files that it names.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "version", "symmetry", "tiles", "slots", "look", "view", "page"],
+  "properties": {
+    "format": { "const": "escher-project" },
+    "version": {
+      "description": "The version of the format, written as 1 and not as 1.0. Every version has this entry with the format and the version.",
+      "const": 1
+    },
+    "symmetry": {
+      "description": "The symmetry group and the shape of the tiles.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["signature", "shape"],
+      "properties": {
+        "signature": {
+          "description": "The signature of the group in orbifold notation, such as *732. It has at most 1024 bytes.",
+          "type": "string",
+          "maxLength": 1024
+        },
+        "shape": {
+          "description": "The value of every shape parameter of the signature by its name, such as aspect. The signature decides which there are and the range of each.",
+          "type": "object",
+          "additionalProperties": { "type": "number" }
+        }
+      }
+    },
+    "tiles": {
+      "description": "What the slots fill: the tiles in a colouring, or the polygons that the tiles form.",
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["colouring"],
+          "properties": {
+            "colouring": {
+              "description": "One colour for every tile, two colours that alternate, or a found colouring with 3 to 64 colours.",
+              "oneOf": [{ "enum": ["one", "parity"] }, { "$ref": "#/$defs/colouring" }]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["polygons", "arrangement"],
+          "properties": {
+            "polygons": {
+              "description": "The marks of the Wythoff construction that makes the polygons, one digit for each side of the triangle.",
+              "type": "string",
+              "pattern": "^[01]{3}$"
+            },
+            "arrangement": {
+              "description": "Plain colours, pictures in the arrangement that Escher chooses, or pictures in a found arrangement.",
+              "oneOf": [{ "enum": ["plain", "default"] }, { "$ref": "#/$defs/arrangement" }]
+            }
+          }
+        }
+      ]
+    },
+    "slots": {
+      "description": "The slots in the order in which the tiles or polygons take them, with those that the project keeps but does not show.",
+      "type": "array",
+      "maxItems": 12,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["colour", "placement"],
+        "properties": {
+          "colour": {
+            "description": "The plain colour, which shows where the picture is transparent or missing.",
+            "$ref": "#/$defs/colour"
+          },
+          "picture": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["file", "name"],
+            "properties": {
+              "file": {
+                "description": "The entry of the archive with the picture file. Several slots can name the same entry, and every entry is named.",
+                "type": "string",
+                "pattern": "^pictures/([1-9]|1[0-2])\\.(png|jpg)$"
+              },
+              "name": {
+                "description": "The name that the picture file had, for display only.",
+                "type": "string"
+              }
+            }
+          },
+          "placement": {
+            "description": "Where the picture lies on the tile. A slot without a picture has a placement too.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["offset", "angle", "scale"],
+            "properties": {
+              "offset": {
+                "description": "The shift to the right and down, in units of the shorter side of the picture.",
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 2,
+                "items": { "type": "number", "minimum": -10, "maximum": 10 }
+              },
+              "angle": { "description": "The clockwise turn in radians.", "type": "number" },
+              "scale": { "type": "number", "minimum": 0.05, "maximum": 20 }
+            }
+          }
+        }
+      }
+    },
+    "look": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["border", "border_colour", "background", "shading"],
+      "properties": {
+        "border": {
+          "description": "The width of the border as a share of the shorter side of the image.",
+          "type": "number"
+        },
+        "border_colour": { "$ref": "#/$defs/colour" },
+        "background": { "$ref": "#/$defs/colour" },
+        "shading": {
+          "description": "The shading of the ball of a spherical symmetry.",
+          "enum": ["phong", "flat"]
+        }
+      }
+    },
+    "view": {
+      "description": "The part of the tiling that the program showed.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["centre", "turn", "zoom", "model"],
+      "properties": {
+        "centre": {
+          "description": "The point of the tiling at the middle of the image: a point of the hyperboloid, the point (x, y, 1) of the plane, or a unit vector.",
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": { "type": "number" }
+        },
+        "turn": { "description": "The counterclockwise turn in radians.", "type": "number" },
+        "zoom": { "type": "number", "minimum": 0.25, "maximum": 64 },
+        "model": {
+          "description": "The model of the hyperbolic plane, also for another geometry.",
+          "enum": ["disk", "klein", "half-plane", "band"]
+        }
+      }
+    },
+    "page": {
+      "description": "The settings of the exported image.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["shape", "longer", "typed", "samples"],
+      "properties": {
+        "shape": {
+          "description": "The shape of the area of the window, the typed size, or the ratio of the width to the height.",
+          "oneOf": [{ "enum": ["window", "typed"] }, { "$ref": "#/$defs/size" }]
+        },
+        "longer": {
+          "description": "The longer side in pixels, for every shape except the typed size.",
+          "$ref": "#/$defs/whole"
+        },
+        "typed": {
+          "description": "The typed size in pixels, which the project keeps for every shape.",
+          "$ref": "#/$defs/size"
+        },
+        "samples": {
+          "description": "The number of samples along each axis of a pixel.",
+          "$ref": "#/$defs/whole"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "colour": {
+      "description": "An opaque colour in sRGB. Escher writes six lower-case digits.",
+      "type": "string",
+      "pattern": "^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})$"
+    },
+    "colouring": {
+      "description": "A colouring that a search found.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "table"],
+      "properties": {
+        "id": {
+          "description": "The number of colours, from 3 to 64, and letters for the rank in the search that found the colouring.",
+          "type": "string",
+          "pattern": "^([3-9]|[1-5][0-9]|6[0-4])[a-z]{1,4}$"
+        },
+        "table": { "$ref": "#/$defs/table" }
+      }
+    },
+    "arrangement": {
+      "description": "An arrangement of pictures that a search found.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "table"],
+      "properties": {
+        "id": {
+          "description": "The index of the arrangement, from 1 to 84, and letters for the rank in the search that found it.",
+          "type": "string",
+          "pattern": "^([1-9]|[1-7][0-9]|8[0-4])[a-z]{1,4}$"
+        },
+        "table": { "$ref": "#/$defs/table" }
+      }
+    },
+    "table": {
+      "description": "The entries of the coset table, row by row. Escher searches with the number of the id. The result with an equal table is the stored one, whatever its letters are.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/whole" }
+    },
+    "size": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["width", "height"],
+      "properties": {
+        "width": { "$ref": "#/$defs/whole" },
+        "height": { "$ref": "#/$defs/whole" }
+      }
+    },
+    "whole": {
+      "description": "A whole number, written without a fraction or an exponent. Escher refuses 4096.0 and 1e2.",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295
+    }
+  }
+}

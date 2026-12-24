@@ -103,6 +103,29 @@ pub fn parse_colour(text: &str) -> Result<Colour> {
     read_colour(text).ok_or_else(|| Error::new("read colour", ErrorKind::InvalidColour))
 }
 
+/// Returns a colour as text in the form `#rrggbb`, with lower-case digits.
+///
+/// Use this to show a colour that the user can edit, or to store it. It is the
+/// inverse of [`parse_colour`]: each channel is rounded to its 8-bit value in
+/// sRGB, and the text gives the rounded colour back.
+///
+/// # Examples
+///
+/// ```
+/// use escher_render::Colour;
+/// use escher_scene::{colour_text, parse_colour};
+///
+/// let colour = Colour::from_srgb8(233, 196, 106);
+/// assert_eq!(colour_text(colour), "#e9c46a");
+/// assert_eq!(parse_colour(&colour_text(colour))?, colour);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+#[must_use]
+pub fn colour_text(colour: Colour) -> String {
+    let [red, green, blue] = colour.to_srgb8();
+    format!("#{red:02x}{green:02x}{blue:02x}")
+}
+
 fn read_colour(text: &str) -> Option<Colour> {
     let digits = text
         .strip_prefix('#')

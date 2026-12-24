@@ -2,7 +2,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use escher_render::{Colour, PicturePlacement};
-use escher_scene::{MOST_DEFAULT_COLOURS, default_colours};
+use escher_scene::{MOST_DEFAULT_COLOURS, colour_text, default_colours};
 use glam::DVec2;
 use slint::Model as _;
 use slint::{Image, ModelRc, SharedString, VecModel};
@@ -203,11 +203,6 @@ pub(crate) fn shown_text(text: impl Into<SharedString>) -> FieldText {
         applied: text.clone(),
         text,
     }
-}
-
-pub(crate) fn colour_text(colour: Colour) -> SharedString {
-    let [red, green, blue] = colour.to_srgb8();
-    format!("#{red:02x}{green:02x}{blue:02x}").into()
 }
 
 pub(crate) fn picked_colour(colour: slint::Color) -> Colour {
