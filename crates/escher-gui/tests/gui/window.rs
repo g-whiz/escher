@@ -197,7 +197,7 @@ fn model_control_changes_the_picture() {
     let fixture = Fixture::open();
     let window = fixture.window();
     fixture.click(fixture.middle_of("Signature"));
-    for _ in 0..3 {
+    for _ in 0..4 {
         fixture.press(Key::Backtab);
     }
     for (label, bounded) in [("Half-plane", false), ("Band", false), ("Klein disk", true)] {

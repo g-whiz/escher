@@ -61,8 +61,12 @@ impl<T: Default> Mailbox<T> {
     }
 
     pub(crate) fn has_news(&self) -> bool {
+        self.has_news_that(|_| true)
+    }
+
+    pub(crate) fn has_news_that(&self, matters: impl FnOnce(&T) -> bool) -> bool {
         let slot = self.lock();
-        slot.waiting || slot.closed
+        slot.closed || (slot.waiting && matters(&slot.content))
     }
 
     pub(crate) fn close(&self) {

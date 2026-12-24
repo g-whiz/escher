@@ -2,6 +2,7 @@ mod export;
 mod look;
 mod shape;
 mod symmetry;
+mod tiles;
 
 use core::cell::{Cell, RefCell};
 use core::fmt;
@@ -30,6 +31,7 @@ use export::ExportPanel;
 use look::LookPanel;
 use shape::ShapePanel;
 use symmetry::SymmetryPanel;
+use tiles::TilesPanel;
 
 const FIRST_SIGNATURE: &str = "*642";
 const NOTHING_CHOSEN: &str = "No picture was chosen. If no dialog appeared, type the path of the picture above and press Enter.";
@@ -47,11 +49,11 @@ const MODELS: [(HyperbolicModel, &str); 4] = [
 /// The window shows the tiling of the signature `*642` first. A thread draws
 /// it and hands each picture to the event loop, so the canvas stays empty
 /// until the event loop runs. Another thread reads the pictures that the artist
-/// opens, one shows the file dialogs, one searches how the pictures lie on the
-/// polygons of a tiling, and one writes the tiling to a file when the artist
-/// exports it. Each thread ends after the value is dropped and its present work
-/// is done, and a running export is cancelled. [`close`](Self::close) also
-/// waits until that export has ended.
+/// opens, one shows the file dialogs, one searches the colourings of the tiles
+/// and how the pictures lie on the polygons of a tiling, and one writes the
+/// tiling to a file when the artist exports it. Each thread ends after the
+/// value is dropped and its present work is done, and a running export is
+/// cancelled. [`close`](Self::close) also waits until that export has ended.
 ///
 /// The type is neither `Send` nor `Sync`, because a window belongs to the
 /// thread that made it.
@@ -78,8 +80,8 @@ impl fmt::Debug for App {
 
 impl App {
     /// Creates the window, without showing it, and starts the threads that
-    /// draw the tiling, open the pictures, arrange them on polygons, and export
-    /// the tiling.
+    /// draw the tiling, open the pictures, search the colourings and the
+    /// arrangements, and export the tiling.
     ///
     /// Uses the Slint platform of the process, and the default one of Slint
     /// when none is set.
@@ -141,6 +143,7 @@ fn assemble() -> Result<(MainWindow, Rc<Controller>)> {
         look_panel: LookPanel::default(),
         shape_panel: ShapePanel::new(&window),
         symmetry_panel: SymmetryPanel::new(&window),
+        tiles_panel: TilesPanel::new(&window),
         searcher,
         sender,
         panel: Panel::new(&window),
@@ -202,6 +205,7 @@ struct Controller {
     look_panel: LookPanel,
     shape_panel: ShapePanel,
     symmetry_panel: SymmetryPanel,
+    tiles_panel: TilesPanel,
     searcher: Searcher,
     sender: NewsSender,
     panel: Panel,
@@ -279,17 +283,10 @@ fn connect(window: &MainWindow, controller: &Rc<Controller>) {
     look::connect(window, controller);
     shape::connect(window, controller);
     symmetry::connect(window, controller);
+    tiles::connect(window, controller);
 }
 
 fn connect_panel(window: &MainWindow, controller: &Rc<Controller>) {
-    let handler = Rc::clone(controller);
-    window.on_choose_tiles(move |index| {
-        if let Ok(index) = usize::try_from(index) {
-            handler.act(Action::Single, |session| {
-                session.choose_tiles(index.checked_sub(1));
-            });
-        }
-    });
     let handler = Rc::clone(controller);
     window.on_slot_chosen(move |index| {
         if let Ok(index) = usize::try_from(index) {
@@ -418,19 +415,26 @@ impl Controller {
     fn change(&self, change: impl FnOnce(&mut Session)) {
         let mut session = self.session.borrow_mut();
         change(&mut session);
+        let window = self.window.upgrade();
+        if let Some(window) = &window {
+            session.watch_tiles_panel(window.get_tiles_shown());
+        }
         if let Some(request) = session.take_request() {
             self.painter.give(|work| work.request = Some(request));
         }
-        if let Some(tiling) = session.take_search() {
-            self.searcher.search(tiling);
+        if let Some(search) = session.take_search() {
+            self.searcher.search(search);
         }
-        if let Some(window) = self.window.upgrade() {
+        if let Some(window) = window {
             describe(&session, &window);
             self.panel.show(&session, &window);
             self.export_panel.show(&session, &window);
             self.look_panel.show(&session, &window);
             self.shape_panel.show(&session, &window);
             self.symmetry_panel.show(&session, &window);
+            if let Some(order) = self.tiles_panel.show(&session, &window) {
+                self.painter.give(|work| work.previews = Some(order));
+            }
             let typed = self.typed_opening.get();
             if typed.is_some_and(|opening| !session.waits_for(opening)) {
                 self.typed_opening.set(None);
@@ -555,8 +559,9 @@ impl Controller {
             frame,
             trace,
             pictures,
-            arrangement,
+            finding,
             thumbnails,
+            previews,
             chosen,
             progress,
             exported,
@@ -564,8 +569,8 @@ impl Controller {
         if let Some((number, built)) = built {
             self.receive(&window, number, built);
         }
-        if let Some((tiling, arrangement)) = arrangement {
-            self.change(|session| session.receive_arrangement(tiling, arrangement));
+        if let Some(finding) = finding {
+            self.change(|session| session.receive_finding(finding));
         }
         match frame {
             Some(Ok(frame)) => {
@@ -606,6 +611,9 @@ impl Controller {
         }
         for thumbnail in thumbnails {
             self.symmetry_panel.receive(thumbnail);
+        }
+        for preview in previews {
+            self.tiles_panel.receive(preview);
         }
         if let Some(chosen) = chosen {
             window.set_dialog_open(false);
@@ -682,7 +690,9 @@ fn describe(session: &Session, window: &MainWindow) {
             Geometry::Spherical => "sphere",
         };
         let fills = match session.tiles() {
-            Tiles::Basic => counted(symmetry.colours.len(), "colour"),
+            Tiles::Basic(chosen) => {
+                counted(symmetry.colouring_or(chosen.as_ref()).number(), "colour")
+            }
             Tiles::Polygons {
                 tiling,
                 arrangement: Arrangement::Found { colours, .. },
@@ -719,12 +729,13 @@ mod tests {
     use super::assemble;
     use crate::panel::shown_text;
     use crate::save::Destination;
+    use crate::search::Finding;
     use crate::session::NextTiles;
     use crate::slots::Picture;
     use crate::symmetry::Symmetry;
     use crate::threads::PATIENCE;
     use crate::tiles::Arrangement;
-    use crate::ui::{ExportStage, ExportState, Panel, PanelState, SymmetryState};
+    use crate::ui::{ExportStage, ExportState, Panel, PanelState, SymmetryState, TilesState};
 
     #[test]
     fn result_of_an_older_signature_changes_nothing() {
@@ -856,27 +867,28 @@ mod tests {
         assert_eq!(text().as_deref(), Some("grey.png"));
         let export = window.global::<ExportState<'_>>();
         assert!(!export.get_waiting());
-        window.invoke_choose_tiles(1);
+        window.global::<TilesState<'_>>().invoke_choose(1);
         assert!(export.get_waiting());
         assert_eq!(text().as_deref(), Some("Finding its place"));
         assert_eq!(window.get_message(), "Finding the arrangement");
-        assert_eq!(window.get_tiles_chosen(), 1);
+        assert_eq!(window.global::<TilesState<'_>>().get_chosen(), 1);
         let tiling = controller.session.borrow().tiles().tiling().cloned();
         let tiling = tiling.expect("the heptagons are chosen");
         let missing = Arrangement::Missing("None was found.".to_owned());
-        controller.change(|session| session.receive_arrangement(tiling, missing));
+        let missing = Finding::Arrangement(tiling, missing);
+        controller.change(|session| session.receive_finding(missing));
         assert!(!export.get_waiting());
         assert_eq!(window.get_message(), "None was found.");
         assert_eq!(window.get_summary(), "*732, hyperbolic plane, {7,3}");
         assert_eq!(text().as_deref(), Some("No place on these polygons"));
         assert_eq!(
             window.get_picture_hint(),
-            "These polygons take no pictures. Choose other tiles above."
+            "These polygons take no pictures. Choose others with the button Tiles."
         );
         assert!(!window.get_slot_can_open());
-        window.invoke_choose_tiles(0);
+        window.global::<TilesState<'_>>().invoke_choose(0);
         assert_eq!(window.get_message(), "");
-        assert_eq!(window.get_tiles_chosen(), 0);
+        assert_eq!(window.global::<TilesState<'_>>().get_chosen(), 0);
         assert_eq!(window.get_summary(), "*732, hyperbolic plane, 2 colours");
     }
 
@@ -919,7 +931,7 @@ mod tests {
         assert_eq!(state.get_stage(), ExportStage::Asking);
         assert_eq!(enabled("Replace"), Some(true));
 
-        window.invoke_choose_tiles(1);
+        window.global::<TilesState<'_>>().invoke_choose(1);
         assert_eq!(enabled("Replace"), Some(false));
         assert!(find(note).is_some());
         state.invoke_replace();
@@ -944,11 +956,11 @@ mod tests {
         assert_eq!(state.get_stage(), ExportStage::Saved);
         let saved = state.get_status();
         assert!(find(&saved).is_some());
-        window.invoke_choose_tiles(0);
+        window.global::<TilesState<'_>>().invoke_choose(0);
         let other = Symmetry::build("*732".parse().expect("the signature is valid"));
         controller
             .change(|session| session.receive_symmetry(other.expect("the signature is supported")));
-        window.invoke_choose_tiles(1);
+        window.global::<TilesState<'_>>().invoke_choose(1);
         assert!(state.get_waiting());
         assert!(find(&saved).is_none());
         wait(&|| !state.get_waiting());

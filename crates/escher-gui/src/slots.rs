@@ -68,6 +68,8 @@ pub(crate) struct Slots {
     list: Vec<Slot>,
     active: usize,
     carried: usize,
+    kept: usize,
+    starts: bool,
     pictures: Pictures,
 }
 
@@ -75,14 +77,25 @@ impl Slots {
     pub(crate) fn carry_over(&mut self, defaults: &[Colour], pictures: Pictures) {
         self.pictures = pictures;
         self.active = defaults.len();
-        let earlier = core::mem::replace(&mut self.carried, defaults.len());
-        for (index, &colour) in defaults.iter().enumerate().skip(earlier) {
+        self.carried = defaults.len();
+        for (index, &colour) in defaults.iter().enumerate().skip(self.kept) {
             match self.list.get_mut(index) {
                 Some(slot) if slot.picture.is_some() => {}
                 Some(slot) => *slot = Slot::plain(colour),
                 None => self.list.push(Slot::plain(colour)),
             }
         }
+        let started = core::mem::take(&mut self.starts);
+        self.kept = if started {
+            self.carried
+        } else {
+            self.kept.max(self.carried)
+        };
+    }
+
+    pub(crate) fn start_symmetry(&mut self) {
+        self.kept = self.carried;
+        self.starts = true;
     }
 
     pub(crate) fn hold_back(&mut self, pictures: Pictures) {
@@ -136,7 +149,7 @@ impl Slots {
     }
 
     pub(crate) fn keeps(&self, index: usize) -> bool {
-        index < self.carried || self.has_picture(index)
+        index < self.kept || self.has_picture(index)
     }
 
     pub(crate) fn count(&self) -> usize {

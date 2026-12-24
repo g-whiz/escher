@@ -11,11 +11,12 @@
 //! already has a [`Fill`](escher_render::Fill).
 //!
 //! [`parse_colour`] and [`default_colours`] give colours.
-//! [`ChosenColouring`] picks a colouring and turns it into a fill. For the
-//! polygons of a Wythoff construction, a tiling made by reflecting one point
-//! in the sides of a triangle, [`wythoff_fill`] gives each kind of polygon a
-//! colour. [`whole_face`], [`picture_count`], and [`whole_face_fill`] put pictures
-//! on the polygons, and [`arrangement_indices`] and [`arrangements_of_index`]
+//! [`ChosenColouring`] picks a colouring and turns it into a fill, and
+//! [`colourings_with`] lists the colourings to pick from. For the polygons of
+//! a Wythoff construction, a tiling made by reflecting one point in the sides
+//! of a triangle, [`wythoff_fill`] gives each kind of polygon a colour.
+//! [`whole_face`], [`picture_count`], and [`whole_face_fill`] put pictures on
+//! the polygons, and [`arrangement_indices`] and [`arrangements_of_index`]
 //! list the ways to do so. [`RegularTiling`] lists the tilings by equal
 //! polygons that a domain offers, and finds the arrangement to use when the
 //! user has chosen none.
@@ -57,8 +58,8 @@ mod error;
 mod faces;
 mod regular;
 
-pub use colour::{default_colours, parse_colour};
-pub use colouring::{COLOURING_SET, ChosenColouring, ColouringChoice};
+pub use colour::{MOST_DEFAULT_COLOURS, default_colours, parse_colour};
+pub use colouring::{COLOURING_SET, ChosenColouring, ColouringChoice, colourings_with};
 pub use error::{Error, ErrorKind, Result};
 pub use faces::{
     Picture, Pictures, arrangement_indices, arrangements_of_index, picture_count,

@@ -1,11 +1,15 @@
 //! Tests of the window of `escher-gui` with simulated input and no display.
 
 #[cfg(test)]
+mod colourings;
+#[cfg(test)]
 mod common;
 #[cfg(test)]
 mod event_loop;
 #[cfg(test)]
 mod export;
+#[cfg(test)]
+mod focus;
 #[cfg(test)]
 mod look;
 #[cfg(test)]

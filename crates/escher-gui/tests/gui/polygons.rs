@@ -23,6 +23,7 @@ fn choices(fixture: &Fixture) -> Vec<&'static str> {
 fn picture_covers_whole_polygons_and_returns_to_the_basic_tiles() {
     let fixture = Fixture::open();
     fixture.resize(1000.0, 820.0);
+    fixture.activate("Tiles");
     fixture.enter("*732");
     fixture.wait("the polygons", |_| {
         choices(&fixture) == ["Basic tiles", "Heptagons {7,3}", "Triangles {3,7}"]
@@ -33,6 +34,7 @@ fn picture_covers_whole_polygons_and_returns_to_the_basic_tiles() {
     });
     let colour = [200, 30, 40];
     let path = saved("polygon.png", colour);
+    fixture.activate("Close");
     fixture.click(fixture.middle_of("Tile C"));
     fixture.type_into(PATH, &path.to_string_lossy());
     fixture.wait("the picture", |window| shows(window, colour));
@@ -42,11 +44,12 @@ fn picture_covers_whole_polygons_and_returns_to_the_basic_tiles() {
     fixture.wait("the basic tiles", |window| {
         window.get_summary() == "*442, plane, 2 colours"
     });
-    assert_eq!(choices(&fixture), ["Basic tiles", "Squares {4,4}"]);
     assert_eq!(
         texts(&fixture),
         ["Plain colour", "Plain colour", "No place in this symmetry"]
     );
+    fixture.activate("Tiles");
+    assert_eq!(choices(&fixture), ["Basic tiles", "Squares {4,4}"]);
     fixture.click(fixture.middle_of("Squares {4,4}"));
     fixture.wait("the squares", |_| {
         texts(&fixture) == ["Plain colour", "No place on these polygons"]

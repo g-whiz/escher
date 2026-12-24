@@ -219,11 +219,17 @@ mod tests {
             .collect();
         let picture = encode_png(20, 10, &picture).expect("the picture is encoded");
         let placement = PicturePlacement::new(DVec2::new(0.1, -0.2), 0.4, 1.3);
-        let mut paints: Vec<Paint> = symmetry.colours.iter().copied().map(Paint::Solid).collect();
+        let mut paints: Vec<Paint> = symmetry
+            .colouring
+            .colours
+            .iter()
+            .copied()
+            .map(Paint::Solid)
+            .collect();
         paints[0] = Paint::Placed {
             image: Image::decode_png(picture.as_slice()).expect("the picture is decoded"),
             placement: placement.expect("the placement is valid"),
-            backing: Some(symmetry.colours[0]),
+            backing: Some(symmetry.colouring.colours[0]),
         };
         let centre = DVec3::new(0.3, 0.4, 1.25_f64.sqrt());
         Export {
@@ -233,7 +239,7 @@ mod tests {
                 version: 1,
                 place: 1,
                 symmetry: Arc::new(symmetry),
-                tiles: Tiles::Basic,
+                tiles: Tiles::Basic(None),
                 paints,
                 edited: None,
                 look: Look {

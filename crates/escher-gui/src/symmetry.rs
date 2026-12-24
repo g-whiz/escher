@@ -4,22 +4,23 @@ use std::sync::Arc;
 
 use escher_domain::{ErrorKind, FundamentalDomain};
 use escher_group::SearchBudget;
-use escher_render::{Colour, Fill, Masks, Paint};
+use escher_render::Masks;
 use escher_scene::{ChosenColouring, ColouringChoice, RegularTiling, default_colours};
 use escher_signature::Signature;
 
 use crate::shape::TileShape;
 use crate::slots::Pictures;
+use crate::tiles::ColouredTiles;
 
 #[derive(Clone, Debug)]
 pub(crate) struct Symmetry {
     pub(crate) signature: Signature,
     pub(crate) shape: TileShape,
     pub(crate) domain: Arc<FundamentalDomain>,
-    pub(crate) colours: Vec<Colour>,
+    pub(crate) colouring: Arc<ColouredTiles>,
     pub(crate) pictures: Pictures,
     pub(crate) tilings: Vec<RegularTiling>,
-    chosen: ChosenColouring,
+    pub(crate) uncoloured: Option<String>,
     pub(crate) problem: Option<String>,
 }
 
@@ -29,10 +30,10 @@ impl PartialEq for Symmetry {
             signature,
             shape,
             domain: _,
-            colours: _,
+            colouring: _,
             pictures: _,
             tilings: _,
-            chosen: _,
+            uncoloured: _,
             problem: _,
         } = self;
         (signature, shape) == (&other.signature, &other.shape)
@@ -54,7 +55,7 @@ impl Symmetry {
                 reason(&error, "cannot build fundamental domain: ")
             ),
         })?;
-        let (chosen, mut problem) = match ChosenColouring::default_for(&domain, budget) {
+        let (chosen, uncoloured) = match ChosenColouring::default_for(&domain, budget) {
             Ok(chosen) => (chosen, None),
             Err(error) => (ColouringChoice::One.into(), Some(explained(&error))),
         };
@@ -62,20 +63,27 @@ impl Symmetry {
             .map_err(|error| format!("Escher cannot colour {signature}: {}.", explained(&error)))?;
         let chosen = chosen.clone().resolved(&domain, budget).unwrap_or(chosen);
         let pictures = shown_pictures(&domain, &chosen, budget);
-        let tilings = RegularTiling::all(&domain).unwrap_or_else(|error| {
-            problem.get_or_insert(explained(&error));
-            Vec::new()
-        });
+        let (tilings, problem) = match RegularTiling::all(&domain) {
+            Ok(tilings) => (tilings, None),
+            Err(error) => (Vec::new(), Some(explained(&error))),
+        };
         Ok(Self {
             signature,
             shape,
             domain: Arc::new(domain),
-            colours,
+            colouring: Arc::new(ColouredTiles::new(chosen, colours)),
             pictures,
             tilings,
-            chosen,
+            uncoloured,
             problem,
         })
+    }
+
+    pub(crate) fn colouring_or<'a>(
+        &'a self,
+        chosen: Option<&'a Arc<ColouredTiles>>,
+    ) -> &'a ColouredTiles {
+        chosen.unwrap_or(&self.colouring)
     }
 
     pub(crate) fn reshaped(&self, shape: TileShape) -> Result<Self, String> {
@@ -83,17 +91,10 @@ impl Symmetry {
             .map_err(|error| sentence(&reason(&error, "cannot build fundamental domain: ")))?;
         Ok(Self {
             shape,
-            pictures: shown_pictures(&domain, &self.chosen, SearchBudget::DEFAULT),
+            pictures: shown_pictures(&domain, self.colouring.chosen(), SearchBudget::DEFAULT),
             domain: Arc::new(domain),
             ..self.clone()
         })
-    }
-
-    pub(crate) fn fill(&self, paints: Vec<Paint>) -> Result<Fill, String> {
-        self.chosen
-            .clone()
-            .fill(&self.domain, paints, SearchBudget::DEFAULT)
-            .map_err(|error| explained(&error))
     }
 }
 
@@ -154,7 +155,8 @@ mod tests {
     fn build_takes_the_default_colouring() {
         for (text, colours) in [("*642", 2), ("642", 2), ("732", 1), ("1", 1)] {
             let symmetry = build(text, SearchBudget::DEFAULT).expect(text);
-            assert_eq!(symmetry.colours.len(), colours, "{text}");
+            assert_eq!(symmetry.colouring.colours.len(), colours, "{text}");
+            assert_eq!(symmetry.uncoloured, None, "{text}");
             assert_eq!(symmetry.problem, None, "{text}");
         }
     }
@@ -180,10 +182,12 @@ mod tests {
     fn build_shows_one_colour_and_the_reason_when_the_search_stops() {
         let budget = SearchBudget::new(1).expect("one step is allowed");
         let symmetry = build("642", budget).expect("the domain exists");
-        assert_eq!(symmetry.colours.len(), 1);
-        let paints = symmetry.colours.iter().copied().map(Paint::Solid).collect();
-        assert!(matches!(symmetry.fill(paints), Ok(Fill::One(_))));
-        assert!(symmetry.problem.is_some());
+        assert_eq!(symmetry.colouring.colours.len(), 1);
+        let colouring = &symmetry.colouring;
+        let paints = colouring.colours.iter().copied().map(Paint::Solid);
+        let fill = colouring.fill(&symmetry.domain, paints.collect());
+        assert!(matches!(fill, Ok(Fill::One(_))));
+        assert!(symmetry.uncoloured.is_some() && symmetry.problem.is_none());
     }
 
     #[test]

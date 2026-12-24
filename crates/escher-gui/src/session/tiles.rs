@@ -2,12 +2,12 @@ use escher_scene::RegularTiling;
 
 use super::Session;
 use crate::gallery::Entry;
+use crate::search::{Finding, Search};
 use crate::tiles::{Arrangement, Tiles};
 
 #[derive(Debug, Default)]
 pub(super) struct Arrangements {
     known: Vec<(RegularTiling, Arrangement)>,
-    searching: bool,
 }
 
 impl Arrangements {
@@ -88,23 +88,34 @@ impl Session {
         self.end_editing();
         self.laid += 1;
         self.change_image();
+        self.select_present_number();
     }
 
-    pub(crate) fn take_search(&mut self) -> Option<RegularTiling> {
-        match &self.artwork.tiles {
+    pub(crate) fn take_search(&mut self) -> Option<Search> {
+        if self.search.is_some() {
+            return None;
+        }
+        self.search = match &self.artwork.tiles {
             Tiles::Polygons {
                 tiling,
                 arrangement: Arrangement::Awaited,
-            } if !self.arrangements.searching => {
-                self.arrangements.searching = true;
-                Some(RegularTiling::clone(tiling))
+            } => Some(Search::Arrangement(RegularTiling::clone(tiling))),
+            _ => self.next_colouring_search().map(Search::Colourings),
+        };
+        self.search.clone()
+    }
+
+    pub(crate) fn receive_finding(&mut self, finding: Finding) {
+        self.search = None;
+        match finding {
+            Finding::Arrangement(tiling, arrangement) => {
+                self.receive_arrangement(tiling, arrangement);
             }
-            _ => None,
+            Finding::Colourings(search, found) => self.receive_colourings(&search, found),
         }
     }
 
-    pub(crate) fn receive_arrangement(&mut self, tiling: RegularTiling, arrangement: Arrangement) {
-        self.arrangements.searching = false;
+    fn receive_arrangement(&mut self, tiling: RegularTiling, arrangement: Arrangement) {
         let is_present = self.artwork.tiles.tiling() == Some(&tiling);
         self.arrangements.known.push((tiling, arrangement));
         if is_present {
@@ -118,37 +129,20 @@ mod tests {
     use std::sync::Arc;
 
     use escher_group::SearchBudget;
-    use escher_render::{
-        Colour, Fill, Image, Location, Paint, RenderOptions, Renderer, encode_png,
-    };
+    use escher_render::{Colour, Fill, Location, Paint, RenderOptions, Renderer};
     use escher_scene::RegularTiling;
     use glam::DVec2;
 
     use crate::gallery::Entry;
-    use crate::session::tests::{MIDDLE, SIZE, failure, session, symmetry};
+    use crate::search::Finding;
+    use crate::session::tests::{
+        MIDDLE, SIZE, failure, put_picture, search, session, symmetry, take_polygons,
+    };
     use crate::session::{DragPath, Message, NextTiles, Session, Shown};
-    use crate::slots::Picture;
     use crate::tiles::Arrangement;
     use crate::ui::{Command, Grip};
 
     const STEP: DVec2 = DVec2::new(7.0, -4.0);
-
-    fn put_picture(session: &mut Session, slot: usize) {
-        let file = encode_png(30, 20, &[90; 1800]).expect("the picture is encoded");
-        let opening = session.open_picture(slot).expect("the slot exists");
-        let picture = Picture {
-            name: "grey.png".to_owned(),
-            image: Image::decode_png(file.as_slice()).expect("the picture is decoded"),
-            preview: slint::Image::default(),
-        };
-        session.receive_picture(slot, opening, Ok(picture));
-    }
-
-    fn search(session: &mut Session) {
-        let tiling = session.take_search().expect("a search is needed");
-        let arrangement = Arrangement::search(&tiling, SearchBudget::DEFAULT);
-        session.receive_arrangement(tiling, arrangement);
-    }
 
     fn draw(session: &mut Session) -> Arc<Renderer> {
         let request = session.take_request().expect("something changed");
@@ -312,15 +306,15 @@ mod tests {
     fn result_for_other_polygons_changes_nothing_and_is_kept() {
         let mut session = session("*732");
         session.choose_tiles(Some(0));
-        let heptagons = session.take_search().expect("a search is needed");
+        let heptagons = take_polygons(&mut session);
         let found = Arrangement::search(&heptagons, SearchBudget::DEFAULT);
         session.choose_tiles(Some(1));
         assert!(session.take_search().is_none());
         draw(&mut session);
-        session.receive_arrangement(heptagons, found);
+        session.receive_finding(Finding::Arrangement(heptagons, found));
         assert_eq!(session.message(), Message::Searching);
         assert!(session.take_request().is_none());
-        let triangles = session.take_search().expect("the next search can start");
+        let triangles = take_polygons(&mut session);
         assert_eq!(triangles.sides(), 3);
         session.choose_tiles(Some(0));
         assert_eq!(session.message(), Message::None);
@@ -333,8 +327,11 @@ mod tests {
         put_picture(&mut session, 0);
         put_picture(&mut session, 1);
         session.choose_tiles(Some(0));
-        let tiling = session.take_search().expect("a search is needed");
-        session.receive_arrangement(tiling, Arrangement::Missing("none".to_owned()));
+        let tiling = take_polygons(&mut session);
+        session.receive_finding(Finding::Arrangement(
+            tiling,
+            Arrangement::Missing("none".to_owned()),
+        ));
         assert_eq!(session.message(), Message::Problem("none".to_owned()));
         assert_eq!(pictures(&session), [false, false]);
         assert!(!session.slots().can_open(0));
@@ -358,8 +355,11 @@ mod tests {
         assert!(matches!(request.paints.as_slice(), [Paint::Placed { .. }]));
         assert!(matches!(request.fill(), Ok(Fill::WholeFace(_))));
         session.choose_tiles(Some(1));
-        let tiling = session.take_search().expect("a search is needed");
-        session.receive_arrangement(tiling, Arrangement::Missing("none".to_owned()));
+        let tiling = take_polygons(&mut session);
+        session.receive_finding(Finding::Arrangement(
+            tiling,
+            Arrangement::Missing("none".to_owned()),
+        ));
         let request = session.image_request().expect("the polygons are plain");
         assert!(matches!(request.fill(), Ok(Fill::Wythoff(_))));
     }

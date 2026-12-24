@@ -219,8 +219,9 @@ mod tests {
 
     use super::Action;
     use crate::look::Look;
+    use crate::search::Finding;
     use crate::session::artwork::Artwork;
-    use crate::session::tests::{MIDDLE, SIZE, session, shown, symmetry};
+    use crate::session::tests::{MIDDLE, SIZE, search, session, shown, symmetry};
     use crate::session::{DragPath, NextTiles, Session};
     use crate::slots::Picture;
     use crate::tiles::Arrangement;
@@ -319,12 +320,6 @@ mod tests {
 
     fn choose_tiles(session: &mut Session, polygons: Option<usize>) {
         session.act(Action::Single, |session| session.choose_tiles(polygons));
-    }
-
-    fn search(session: &mut Session) {
-        let tiling = session.take_search().expect("a search is needed");
-        let arrangement = Arrangement::search(&tiling, SearchBudget::DEFAULT);
-        session.receive_arrangement(tiling, arrangement);
     }
 
     fn edited() -> Session {
@@ -814,7 +809,7 @@ mod tests {
         let tiling = symmetry.tilings.get(polygons).cloned();
         let tiling: RegularTiling = tiling.expect("the symmetry has the polygons");
         let arrangement = Arrangement::search(&tiling, SearchBudget::DEFAULT);
-        session.receive_arrangement(tiling, arrangement);
+        session.receive_finding(Finding::Arrangement(tiling, arrangement));
     }
 
     #[test]

@@ -1,5 +1,5 @@
 import { Palette, ScrollView } from "std-widgets.slint";
-import { Note } from "parts.slint";
+import { Note, PictureButton } from "parts.slint";
 
 export struct ThumbnailItem {
     index: int,
@@ -35,47 +35,20 @@ component RefusalMark inherits Path {
     stroke-width: 1.5px;
 }
 
-component Thumbnail inherits Rectangle {
+component Thumbnail inherits PictureButton {
     in property <ThumbnailItem> content;
-    in property <bool> chosen;
-    width: 54px;
     height: 70px;
-    border-radius: 4px;
-    background: self.chosen ? Palette.accent-background : area.has-hover ? Palette.alternate-background : transparent;
-    accessible-role: button;
+    side: SymmetryState.thumbnail-side;
+    picture: root.content.picture;
+    caption: root.content.name;
     accessible-label: root.content.signature == root.content.name ? root.content.name : root.content.name + " of " + root.content.signature;
     accessible-description: root.content.refuses-pictures ? "Takes no pictures" : "";
-    accessible-checked: root.chosen;
-    accessible-action-default => {
+    clicked => {
         SymmetryState.choose(root.content.index);
     }
-    area := TouchArea {
-        clicked => {
-            SymmetryState.choose(root.content.index);
-        }
-    }
-
-    Image {
-        x: 2px;
-        y: 2px;
-        width: SymmetryState.thumbnail-side;
-        height: SymmetryState.thumbnail-side;
-        source: root.content.picture;
-    }
-
     if root.content.refuses-pictures: RefusalMark {
         x: 35px;
         y: 35px;
-    }
-
-    Text {
-        y: 53px;
-        width: 100%;
-        horizontal-alignment: center;
-        text: root.content.name;
-        font-size: 11px;
-        color: root.chosen ? Palette.accent-foreground : Palette.foreground;
-        accessible-role: none;
     }
 }
 

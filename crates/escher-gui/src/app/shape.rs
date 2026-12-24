@@ -4,7 +4,7 @@ use std::rc::Rc;
 use slint::{ComponentHandle as _, Model as _, ModelRc, VecModel};
 
 use super::Controller;
-use crate::panel::{shown_text, to_f32};
+use crate::panel::{shown_text, to_f32, update_rows};
 use crate::session::{Action, Session};
 use crate::shape::{TileShape, labels, position, value_at};
 use crate::ui::{MainWindow, Panel, PanelState, ShapeRow, ShapeState};
@@ -120,10 +120,6 @@ impl ShapePanel {
             state.set_layouts(self.layouts.get());
             return;
         }
-        for (index, row) in rows.into_iter().enumerate() {
-            if self.rows.row_data(index).as_ref() != Some(&row) {
-                self.rows.set_row_data(index, row);
-            }
-        }
+        update_rows(&self.rows, rows);
     }
 }

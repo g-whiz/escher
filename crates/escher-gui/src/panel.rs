@@ -2,21 +2,18 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use escher_render::{Colour, PicturePlacement};
-use escher_scene::default_colours;
+use escher_scene::{MOST_DEFAULT_COLOURS, default_colours};
 use glam::DVec2;
 use slint::Model as _;
 use slint::{Image, ModelRc, SharedString, VecModel};
 
 use crate::session::{Marked, Session};
 use crate::slots::{Pictures, letter, placement_text};
-use crate::tiles::{Tiles, name};
+use crate::tiles::Tiles;
 use crate::ui::{FieldText, MainWindow, PlacementField, SlotRow};
-
-const SWATCHES: u32 = 12;
 
 pub(crate) struct Panel {
     rows: Rc<VecModel<SlotRow>>,
-    tiles: Rc<VecModel<SharedString>>,
     last: RefCell<Last>,
 }
 
@@ -30,9 +27,7 @@ impl Panel {
     pub(crate) fn new(window: &MainWindow) -> Self {
         let rows = Rc::new(VecModel::default());
         window.set_slots(ModelRc::from(Rc::clone(&rows)));
-        let tiles = Rc::new(VecModel::default());
-        window.set_tiles_names(ModelRc::from(Rc::clone(&tiles)));
-        let swatches: Vec<_> = default_colours(SWATCHES)
+        let swatches: Vec<_> = default_colours(MOST_DEFAULT_COLOURS.into())
             .unwrap_or_default()
             .into_iter()
             .map(shown_colour)
@@ -40,7 +35,6 @@ impl Panel {
         window.set_swatches(ModelRc::new(VecModel::from(swatches)));
         Self {
             rows,
-            tiles,
             last: RefCell::default(),
         }
     }
@@ -59,7 +53,6 @@ impl Panel {
     }
 
     pub(crate) fn show(&self, session: &Session, window: &MainWindow) {
-        self.show_tiles(session, window);
         self.show_rows(session);
         let slots = session.slots();
         let selected = session.selected();
@@ -101,24 +94,6 @@ impl Panel {
         window.set_source_height(to_f32(source.picture.y));
     }
 
-    fn show_tiles(&self, session: &Session, window: &MainWindow) {
-        let Some(symmetry) = session.symmetry() else {
-            return;
-        };
-        let names: Vec<_> = core::iter::once(SharedString::from("Basic tiles"))
-            .chain(symmetry.tilings.iter().map(|tiling| name(tiling).into()))
-            .collect();
-        if !self.tiles.iter().eq(names.iter().cloned()) {
-            self.tiles.set_vec(names);
-        }
-        let chosen = session
-            .tiles()
-            .tiling()
-            .and_then(|tiling| symmetry.tilings.iter().position(|other| other == tiling))
-            .map_or(0, |index| index + 1);
-        window.set_tiles_chosen(i32::try_from(chosen).unwrap_or(0));
-    }
-
     fn show_rows(&self, session: &Session) {
         let slots = session.slots();
         let placeless = placeless(session);
@@ -142,14 +117,18 @@ impl Panel {
                 }
             })
             .collect();
-        if self.rows.row_count() == rows.len() {
-            for (index, row) in rows.into_iter().enumerate() {
-                if self.rows.row_data(index).as_ref() != Some(&row) {
-                    self.rows.set_row_data(index, row);
-                }
-            }
-        } else {
-            self.rows.set_vec(rows);
+        update_rows(&self.rows, rows);
+    }
+}
+
+pub(crate) fn update_rows<T: Clone + PartialEq + 'static>(model: &VecModel<T>, rows: Vec<T>) {
+    if model.row_count() != rows.len() {
+        model.set_vec(rows);
+        return;
+    }
+    for (index, row) in rows.into_iter().enumerate() {
+        if model.row_data(index).as_ref() != Some(&row) {
+            model.set_row_data(index, row);
         }
     }
 }
@@ -182,7 +161,7 @@ fn show_outline(session: &Session, window: &MainWindow) {
 
 fn placeless(session: &Session) -> &'static str {
     match session.tiles() {
-        Tiles::Basic => "No place in this symmetry",
+        Tiles::Basic(_) => "No place in this symmetry",
         Tiles::Polygons { .. } if session.slots().pictures() == Pictures::Awaited => {
             "Finding its place"
         }
@@ -194,8 +173,10 @@ fn hint(session: &Session) -> &'static str {
     let slots = session.slots();
     if slots.pictures() == Pictures::Refused {
         match session.tiles() {
-            Tiles::Basic => "This symmetry takes no pictures.",
-            Tiles::Polygons { .. } => "These polygons take no pictures. Choose other tiles above.",
+            Tiles::Basic(_) => "This symmetry takes no pictures.",
+            Tiles::Polygons { .. } => {
+                "These polygons take no pictures. Choose others with the button Tiles."
+            }
         }
     } else if !slots.has_pictures() {
         "Click a tile to choose it, then open a picture."

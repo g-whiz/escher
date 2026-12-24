@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use escher_group::SearchBudget;
-use escher_render::{HyperbolicModel, Paint, View};
+use escher_render::{Colour, HyperbolicModel, Paint, View};
 use escher_signature::{Geometry, Signature};
 use rayon::ThreadPool;
 use slint::{Rgb8Pixel, SharedPixelBuffer};
@@ -16,7 +16,7 @@ use crate::tiles::{Arrangement, Tiles};
 
 const SAMPLES: u32 = 4;
 const BORDER: f64 = 0.016;
-const HYPERBOLIC_BORDER: f64 = 0.006;
+pub(crate) const THIN_BORDER: f64 = 0.006;
 const PLANE_ZOOM: f64 = 1.6;
 
 #[derive(Debug)]
@@ -43,7 +43,7 @@ pub(crate) fn draw(
     }))
 }
 
-fn pixels(
+pub(crate) fn pixels(
     pool: &ThreadPool,
     request: &Request,
     stops: impl Fn() -> bool + Sync,
@@ -81,34 +81,50 @@ fn request(entry: Entry, side: u32, stops: impl Fn() -> bool) -> Result<Option<R
             arrangement: Arrangement::Found { colours, .. },
             ..
         } => colours,
-        Tiles::Basic
+        Tiles::Basic(_)
         | Tiles::Polygons {
             arrangement: Arrangement::Awaited | Arrangement::Missing(_),
             ..
-        } => &symmetry.colours,
+        } => &symmetry.colouring.colours,
     };
-    let paints = colours.iter().copied().map(Paint::Solid).collect();
-    let (border, zoom) = match symmetry.domain.geometry() {
-        Geometry::Euclidean => (BORDER, PLANE_ZOOM),
-        Geometry::Spherical => (BORDER, 1.0),
-        Geometry::Hyperbolic => (HYPERBOLIC_BORDER, 1.0),
+    let colours = colours.clone();
+    let (zoom, border) = match symmetry.domain.geometry() {
+        Geometry::Euclidean => (PLANE_ZOOM, BORDER),
+        Geometry::Spherical => (1.0, BORDER),
+        Geometry::Hyperbolic => (1.0, THIN_BORDER),
     };
-    let view = View::new(View::HOME.centre(), 0.0, zoom);
-    Ok(Some(Request {
+    let view = View::new(View::HOME.centre(), 0.0, zoom).map_err(|error| explained(&error))?;
+    let symmetry = Arc::new(symmetry);
+    let model = HyperbolicModel::Disk;
+    Ok(Some(plain_request(
+        symmetry, tiles, &colours, model, view, side, border,
+    )))
+}
+
+pub(crate) fn plain_request(
+    symmetry: Arc<Symmetry>,
+    tiles: Tiles,
+    colours: &[Colour],
+    model: HyperbolicModel,
+    view: View,
+    side: u32,
+    border: f64,
+) -> Request {
+    Request {
         number: 0,
         formed: 0,
         version: 0,
         place: 0,
         tiles,
-        paints,
-        symmetry: Arc::new(symmetry),
+        paints: colours.iter().copied().map(Paint::Solid).collect(),
+        symmetry,
         edited: None,
         look: Look::DEFAULT.with_border(border),
-        model: HyperbolicModel::Disk,
-        view: view.map_err(|error| explained(&error))?,
+        model,
+        view,
         width: side,
         height: side,
-    }))
+    }
 }
 
 impl Entry {
@@ -123,7 +139,7 @@ impl Entry {
                 tiling: Arc::new(tiling.clone()),
                 arrangement: Arrangement::search(tiling, SearchBudget::DEFAULT),
             },
-            None => Tiles::Basic,
+            None => Tiles::Basic(None),
         }
     }
 }
@@ -165,9 +181,9 @@ mod tests {
                         colours.clone()
                     }
                     Tiles::Polygons { .. } => panic!("{name} has no arrangement"),
-                    Tiles::Basic => {
+                    Tiles::Basic(_) => {
                         assert_eq!(entry.polygons, None);
-                        symmetry.colours.clone()
+                        symmetry.colouring.colours.clone()
                     }
                 };
                 let refused = ["*55", "55", "5x"].contains(&name);

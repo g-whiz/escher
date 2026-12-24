@@ -1,7 +1,7 @@
 import { Button, ComboBox, ProgressIndicator, ScrollView } from "std-widgets.slint";
 import { PanelState } from "panels.slint";
 import { Entry, Heading, Link, Note, Problem } from "parts.slint";
-import { FieldText, Section, TextField } from "steps.slint";
+import { FieldText, FocusState, PassingButton, Section, TextField } from "steps.slint";
 
 export enum ExportStage { idle, asking, running, cancelling, cancelled, saved, failed }
 
@@ -78,6 +78,17 @@ component Field inherits HorizontalLayout {
 export component ExportPanel inherits ScrollView {
     in property <bool> drawable;
     in property <bool> dialog-open;
+    private property <bool> asking: ExportState.stage == ExportStage.asking;
+    private property <bool> busy: ExportState.busy;
+    changed asking => {
+        FocusState.end-control("Export image", Section.export);
+        FocusState.end-control("Replace", Section.export);
+        FocusState.end-control("Keep", Section.export);
+    }
+    changed busy => {
+        FocusState.end-control("Export image", Section.export);
+        FocusState.end-control("Cancel", Section.export);
+    }
     content-width: 280px;
     content-height: content.preferred-height;
     content := VerticalLayout {
@@ -212,8 +223,9 @@ export component ExportPanel inherits ScrollView {
             text: "The export can start when the arrangement of the pictures is found.";
         }
 
-        if ExportState.stage != ExportStage.asking && !ExportState.busy: Button {
+        if ExportState.stage != ExportStage.asking && !ExportState.busy: PassingButton {
             text: "Export image";
+            section: Section.export;
             primary: true;
             enabled: root.drawable && ExportState.size != "" && !ExportState.waiting;
             clicked => {
@@ -236,26 +248,29 @@ export component ExportPanel inherits ScrollView {
 
         if ExportState.stage == ExportStage.asking: HorizontalLayout {
             spacing: 8px;
-            Button {
+            PassingButton {
                 horizontal-stretch: 1;
                 text: "Replace";
+                section: Section.export;
                 enabled: ExportState.size != "" && !ExportState.waiting;
                 clicked => {
                     ExportState.replace();
                 }
             }
 
-            Button {
+            PassingButton {
                 horizontal-stretch: 1;
                 text: "Keep";
+                section: Section.export;
                 clicked => {
                     ExportState.forget-result();
                 }
             }
         }
 
-        if ExportState.busy: Button {
+        if ExportState.busy: PassingButton {
             text: "Cancel";
+            section: Section.export;
             enabled: ExportState.stage == ExportStage.running;
             clicked => {
                 ExportState.cancel();

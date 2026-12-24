@@ -2,7 +2,21 @@ use escher_render::Colour;
 
 use crate::error::{Error, ErrorKind, Result};
 
-const DEFAULT_COLOURS: [[u8; 3]; 12] = [
+/// The number of default colours, the most that [`default_colours`] gives.
+///
+/// Use this to offer only numbers of colours for which defaults exist.
+///
+/// # Examples
+///
+/// ```
+/// use escher_scene::{MOST_DEFAULT_COLOURS, default_colours};
+///
+/// assert!(default_colours(MOST_DEFAULT_COLOURS.into()).is_ok());
+/// assert!(default_colours(u32::from(MOST_DEFAULT_COLOURS) + 1).is_err());
+/// ```
+pub const MOST_DEFAULT_COLOURS: u8 = 12;
+
+const DEFAULT_COLOURS: [[u8; 3]; MOST_DEFAULT_COLOURS as usize] = [
     [0xe9, 0xc4, 0x6a],
     [0x2a, 0x9d, 0x8f],
     [0x91, 0x36, 0x71],
@@ -22,7 +36,7 @@ const LONGEST_COLOUR: usize = 6;
 /// Returns the first `needed` default colours, for a tiling whose colours the
 /// user has not chosen.
 ///
-/// The list holds 12 colours and does not repeat, because two parts of a
+/// The list holds [`MOST_DEFAULT_COLOURS`] colours and does not repeat, because two parts of a
 /// tiling with the same colour would look like one colour of its colouring.
 ///
 /// # Examples
@@ -39,7 +53,7 @@ const LONGEST_COLOUR: usize = 6;
 /// # Errors
 ///
 /// Returns an [`Error`] of kind [`ErrorKind::TooFewDefaultColours`] when
-/// `needed` is above 12.
+/// `needed` is above [`MOST_DEFAULT_COLOURS`].
 pub fn default_colours(needed: u32) -> Result<Vec<Colour>> {
     usize::try_from(needed)
         .ok()

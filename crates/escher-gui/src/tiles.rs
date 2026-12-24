@@ -1,18 +1,70 @@
 use std::sync::Arc;
 
+use escher_domain::FundamentalDomain;
 use escher_group::SearchBudget;
 use escher_render::{Colour, Fill, Paint, Wythoff};
-use escher_scene::{DefaultArrangement, ErrorKind, RegularTiling, default_colours, wythoff_fill};
+use escher_scene::{
+    ChosenColouring, ColouringChoice, DefaultArrangement, ErrorKind, RegularTiling,
+    default_colours, wythoff_fill,
+};
 
 use crate::symmetry::{Symmetry, counted, explained};
 
 #[derive(Clone, Debug)]
 pub(crate) enum Tiles {
-    Basic,
+    Basic(Option<Arc<ColouredTiles>>),
     Polygons {
         tiling: Arc<RegularTiling>,
         arrangement: Arrangement,
     },
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct ColouredTiles {
+    chosen: ChosenColouring,
+    pub(crate) colours: Vec<Colour>,
+}
+
+impl ColouredTiles {
+    pub(crate) fn new(chosen: ChosenColouring, colours: Vec<Colour>) -> Self {
+        Self { chosen, colours }
+    }
+
+    pub(crate) fn chosen(&self) -> &ChosenColouring {
+        &self.chosen
+    }
+
+    fn key(&self) -> (u32, u32) {
+        match self.chosen.choice() {
+            ColouringChoice::Id(id) => (id.colours(), id.ordinal()),
+            choice => (choice.colours(), 1),
+        }
+    }
+
+    pub(crate) fn number(&self) -> u32 {
+        self.key().0
+    }
+
+    pub(crate) fn place(&self) -> Option<usize> {
+        usize::try_from(self.key().1).ok()?.checked_sub(1)
+    }
+
+    pub(crate) fn fill(
+        &self,
+        domain: &FundamentalDomain,
+        paints: Vec<Paint>,
+    ) -> Result<Fill, String> {
+        self.chosen
+            .clone()
+            .fill(domain, paints, SearchBudget::DEFAULT)
+            .map_err(|error| explained(&error))
+    }
+}
+
+impl PartialEq for ColouredTiles {
+    fn eq(&self, other: &Self) -> bool {
+        self.key() == other.key()
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -46,7 +98,7 @@ impl Arrangement {
 impl PartialEq for Tiles {
     fn eq(&self, other: &Self) -> bool {
         match (self, other) {
-            (Self::Basic, Self::Basic) => true,
+            (Self::Basic(chosen), Self::Basic(other)) => chosen == other,
             (
                 Self::Polygons {
                     tiling,
@@ -57,14 +109,16 @@ impl PartialEq for Tiles {
                     arrangement: _,
                 },
             ) => tiling == other,
-            (Self::Basic, Self::Polygons { .. }) | (Self::Polygons { .. }, Self::Basic) => false,
+            (Self::Basic(_), Self::Polygons { .. }) | (Self::Polygons { .. }, Self::Basic(_)) => {
+                false
+            }
         }
     }
 }
 
 impl Tiles {
     pub(crate) fn of(tiling: Option<RegularTiling>) -> Self {
-        tiling.map_or(Self::Basic, |tiling| Self::Polygons {
+        tiling.map_or(Self::Basic(None), |tiling| Self::Polygons {
             tiling: Arc::new(tiling),
             arrangement: Arrangement::Awaited,
         })
@@ -72,14 +126,23 @@ impl Tiles {
 
     pub(crate) fn tiling(&self) -> Option<&RegularTiling> {
         match self {
-            Self::Basic => None,
+            Self::Basic(_) => None,
             Self::Polygons { tiling, .. } => Some(tiling),
+        }
+    }
+
+    pub(crate) fn coloured<'a>(&'a self, symmetry: &'a Symmetry) -> Option<&'a ColouredTiles> {
+        match self {
+            Self::Basic(chosen) => Some(symmetry.colouring_or(chosen.as_ref())),
+            Self::Polygons { .. } => None,
         }
     }
 
     pub(crate) fn fill(&self, symmetry: &Symmetry, paints: Vec<Paint>) -> Result<Fill, String> {
         match self {
-            Self::Basic => symmetry.fill(paints),
+            Self::Basic(chosen) => symmetry
+                .colouring_or(chosen.as_ref())
+                .fill(&symmetry.domain, paints),
             Self::Polygons {
                 arrangement: Arrangement::Found { arrangement, .. },
                 ..

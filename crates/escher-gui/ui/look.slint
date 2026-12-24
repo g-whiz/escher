@@ -2,7 +2,7 @@ import { CheckBox, ScrollView } from "std-widgets.slint";
 import { ColourEditor } from "colour.slint";
 import { PanelState } from "panels.slint";
 import { Channel, Heading, Link, Note } from "parts.slint";
-import { FieldText, Section } from "steps.slint";
+import { FieldText, FocusState, Section } from "steps.slint";
 
 export global LookState {
     in property <[color]> swatches;
@@ -13,7 +13,7 @@ export global LookState {
     in property <color> background;
     in-out property <FieldText> background-text;
     in property <bool> ball;
-    in property <bool> shaded;
+    in-out property <bool> shaded;
 
     callback width-chosen(thousandths: float);
     callback border-chosen(colour: color, slides: bool);
@@ -48,9 +48,16 @@ export component LookPanel inherits ScrollView {
 
         if LookState.ball: CheckBox {
             text: "Shaded ball";
-            checked: LookState.shaded;
+            checked <=> LookState.shaded;
             toggled => {
                 LookState.shading-chosen(self.checked);
+            }
+            changed has-focus => {
+                if self.has-focus {
+                    FocusState.take("Shaded ball", Section.look);
+                } else {
+                    FocusState.leave("Shaded ball", Section.look);
+                }
             }
         }
 

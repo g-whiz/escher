@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Status | Living document |
-| Date | 2026-12-23 |
+| Date | 2026-12-24 |
 | Applies to | `crates/escher-scene` |
 
 ## 1. Scope
@@ -32,8 +32,8 @@ This document uses the terms of Section 2.1 of `docs/design/architecture.md` and
 
 | Items | Responsibility |
 | --- | --- |
-| `parse_colour`, `default_colours` | Colours from text, and the colours of a tiling for which the user gave none (Section 4) |
-| `ColouringChoice`, `ChosenColouring`, `COLOURING_SET` | The choice of a colouring, its resolution by a search, and its fill (Section 5) |
+| `parse_colour`, `default_colours`, `MOST_DEFAULT_COLOURS` | Colours from text, the default colours of a tiling for which the user gave none, and how many default colours exist (Section 4) |
+| `ColouringChoice`, `ChosenColouring`, `COLOURING_SET`, `colourings_with` | The choice of a colouring, by name or from a list, its resolution by a search, and its fill (Section 5) |
 | `wythoff_fill` | The fill of a Wythoff construction, with one colour for each face type in the order of the corners |
 | `whole_face`, `picture_count`, `Pictures`, `Picture`, `arrangement_indices`, `arrangements_of_index`, `resolve_arrangement`, `whole_face_fill` | The pictures that an arrangement needs, the listing of arrangements, the resolution of an id, and the fill (Sections 6.1 and 6.2) |
 | `RegularTiling`, `DefaultArrangement` | The regular tilings that a domain offers, and the default arrangement of each with its fill (Section 6.3) |
@@ -73,6 +73,8 @@ SCN-4. The crate MUST keep choosing a colouring and resolving it as two calls: t
 SCN-5. `ChosenColouring::default_for` MUST choose `Parity` on an all-reversing domain with no search. On any other domain, it MUST search the colour count 2, MUST choose `Parity` when the list holds a colouring and `One` when the search is complete and the list is empty (`DEC-72`), and MUST return `ColouringSearchStopped` when the search is not complete, because one colour would then claim that the domain has no such colouring.
 
 The value keeps the colouring that this search found, and the second call uses it without a search. `ChosenColouring::resolved` runs the search of `resolve` and returns the choice with its colouring kept, for a front end that builds many fills. The caller passes the same domain to every call. The crate does not check this, but `fill` returns `Library` when `CosetFill::new` refuses the colouring of another domain.
+
+`colourings_with` lists the colourings with a given number of colours, for a front end that lets its user pick one. It runs one search of the set that SCN-6 gives for that number, so with one colour it lists `1a`. A search that stops at a limit is no error there, so the caller checks `is_complete()`. `From<Colouring>` makes a `ChosenColouring` that keeps the picked colouring, and no later call searches for it.
 
 ### 5.2. Resolution
 

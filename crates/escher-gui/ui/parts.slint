@@ -53,6 +53,49 @@ export component Entry inherits VerticalLayout {
     }
 }
 
+export component PictureButton inherits Rectangle {
+    in property <image> picture;
+    in property <length> side;
+    in property <string> caption;
+    in property <length> caption-size: 11px;
+    in property <bool> quiet;
+    in property <bool> chosen;
+    callback clicked;
+    width: self.side + 4px;
+    border-radius: 4px;
+    background: self.chosen ? Palette.accent-background : area.has-hover ? Palette.alternate-background : transparent;
+    accessible-role: button;
+    accessible-checked: self.chosen;
+    accessible-action-default => {
+        root.clicked();
+    }
+    area := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    Image {
+        x: 2px;
+        y: 2px;
+        width: root.side;
+        height: root.side;
+        source: root.picture;
+    }
+
+    Text {
+        y: root.side + 3px;
+        width: 100%;
+        horizontal-alignment: center;
+        text: root.caption;
+        font-size: root.caption-size;
+        color: root.chosen ? Palette.accent-foreground : root.quiet ? Palette.foreground.transparentize(35%) : Palette.foreground;
+        accessible-role: none;
+    }
+
+    @children
+}
+
 export component Link inherits Text {
     callback clicked;
     color: Palette.accent-background;

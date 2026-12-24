@@ -71,8 +71,10 @@ fn check_against_the_canvas(folder: &str, signature: &str, polygons: Option<&str
     fixture.activate("Close");
     fixture.enter(signature);
     if let Some(polygons) = polygons {
+        fixture.activate("Tiles");
         fixture.wait("the polygons", |window| has(window, polygons));
         fixture.activate(polygons);
+        fixture.activate("Close");
     }
     fixture.wait("the tiling", |window| window.get_summary() == summary);
     let picture: Vec<u8> = (0..=199).flat_map(|shade| [shade, 90, 9]).collect();

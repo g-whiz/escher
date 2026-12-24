@@ -1,6 +1,6 @@
 use escher_group::SearchBudget;
 use escher_render::{Colour, CosetFill, Fill, Image, Paint, PicturePlacement, encode_png};
-use escher_scene::{ChosenColouring, ColouringChoice, ErrorKind, default_colours};
+use escher_scene::{ChosenColouring, ColouringChoice, ErrorKind, colourings_with, default_colours};
 
 use crate::common::{budget, domain, kind_of, rendered};
 
@@ -273,4 +273,44 @@ fn a_resolved_choice_draws_the_same_fills_without_another_search() {
             assert_eq!(found, expected, "{text}");
         }
     }
+}
+
+#[test]
+fn listed_colouring_fills_like_its_id_without_a_search() {
+    for (signature, colours, ids) in [
+        ("*442", 1, vec!["1a"]),
+        ("*442", 2, vec!["2a"]),
+        ("*442", 3, vec![]),
+        ("o", 3, vec!["3a", "3b"]),
+        ("o", 4, vec!["4a", "4b", "4c", "4d", "4e"]),
+    ] {
+        let domain = domain(signature);
+        let found = colourings_with(&domain, colours, SearchBudget::DEFAULT);
+        let found = found.expect("the search runs");
+        assert!(found.is_complete());
+        let listed: Vec<_> = found
+            .list()
+            .iter()
+            .map(|each| each.id().to_string())
+            .collect();
+        assert_eq!(listed, ids, "{signature}");
+        for colouring in found.list() {
+            let choice = ColouringChoice::Id(colouring.id());
+            let chosen = ChosenColouring::from(colouring.clone());
+            assert_eq!(chosen.choice(), choice);
+            assert_eq!(
+                kind_of(chosen.fill(&domain, solid_paints(colours), budget(1))),
+                solid_fill(signature, choice, 10_000_000),
+                "{signature} {choice}"
+            );
+        }
+    }
+}
+
+#[test]
+fn stopped_search_lists_nothing_and_is_not_complete() {
+    let found = colourings_with(&domain("o"), 4, budget(1)).expect("the search runs");
+    assert!(found.list().is_empty() && !found.is_complete());
+    let refused = colourings_with(&domain("o"), 0, budget(1));
+    assert_eq!(kind_of(refused), Err(ErrorKind::Library));
 }

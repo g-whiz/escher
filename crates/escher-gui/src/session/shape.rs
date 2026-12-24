@@ -220,7 +220,8 @@ mod tests {
             };
             let fill = || {
                 first
-                    .fill(request.paints.clone())
+                    .colouring
+                    .fill(&first.domain, request.paints.clone())
                     .expect("the fill is valid")
             };
             let shown = request.fill().expect("the fill is valid");

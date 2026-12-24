@@ -20,7 +20,7 @@ impl Artwork {
     pub(super) fn new() -> Self {
         Self {
             symmetry: None,
-            tiles: Tiles::Basic,
+            tiles: Tiles::Basic(None),
             slots: Slots::default(),
             look: Look::DEFAULT,
         }
@@ -40,8 +40,9 @@ impl Artwork {
             *arrangement = known.clone();
         }
         match (&self.tiles, &self.symmetry) {
-            (Tiles::Basic, Some(symmetry)) => {
-                self.slots.carry_over(&symmetry.colours, symmetry.pictures);
+            (Tiles::Basic(chosen), Some(symmetry)) => {
+                let coloured = symmetry.colouring_or(chosen.as_ref());
+                self.slots.carry_over(&coloured.colours, symmetry.pictures);
             }
             (Tiles::Polygons { arrangement, .. }, _) => match arrangement {
                 Arrangement::Awaited => self.slots.hold_back(Pictures::Awaited),
@@ -50,7 +51,7 @@ impl Artwork {
                     self.slots.carry_over(colours, Pictures::Shown);
                 }
             },
-            (Tiles::Basic, None) => {}
+            (Tiles::Basic(_), None) => {}
         }
     }
 

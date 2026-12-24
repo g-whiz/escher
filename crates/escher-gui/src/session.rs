@@ -1,4 +1,5 @@
 mod artwork;
+mod colourings;
 mod history;
 mod pictures;
 mod requests;
@@ -15,12 +16,15 @@ use crate::gallery::Entry;
 use crate::look::Look;
 use crate::outline::Target;
 use crate::page::{Page, Shape, Size};
+use crate::search::Search;
 use crate::source;
 use crate::symmetry::Symmetry;
 use crate::tiles::{Arrangement, Tiles};
 use crate::ui::{Command, Grip};
 
 use artwork::Artwork;
+use colourings::ColouringPanel;
+pub(crate) use colourings::Known;
 pub(crate) use history::Action;
 use history::History;
 pub(crate) use pictures::Marked;
@@ -40,6 +44,8 @@ pub(crate) struct Session {
     history: History,
     requests: Requests,
     arrangements: Arrangements,
+    colourings: ColouringPanel,
+    search: Option<Search>,
     model: HyperbolicModel,
     view: View,
     page: Page,
@@ -149,6 +155,8 @@ impl Session {
             history: History::default(),
             requests: Requests::default(),
             arrangements: Arrangements::default(),
+            colourings: ColouringPanel::default(),
+            search: None,
             model: HyperbolicModel::Disk,
             view: View::HOME,
             page: Page::default(),
@@ -194,12 +202,16 @@ impl Session {
             return Message::Problem(problem.clone());
         }
         match &self.artwork.tiles {
-            Tiles::Basic => self
-                .artwork
-                .symmetry
-                .as_ref()
-                .and_then(|symmetry| symmetry.problem.clone())
-                .map_or(Message::None, Message::Problem),
+            Tiles::Basic(chosen) => {
+                let is_default = chosen.is_none() && !self.colourings.has_chosen_default;
+                let symmetry = self.artwork.symmetry.as_ref();
+                symmetry
+                    .and_then(|symmetry| {
+                        let uncoloured = symmetry.uncoloured.as_ref().filter(|_| is_default);
+                        uncoloured.or(symmetry.problem.as_ref()).cloned()
+                    })
+                    .map_or(Message::None, Message::Problem)
+            }
             Tiles::Polygons { arrangement, .. } => match arrangement {
                 Arrangement::Awaited => Message::Searching,
                 Arrangement::Missing(reason) => Message::Problem(reason.clone()),
@@ -235,6 +247,9 @@ impl Session {
     }
 
     fn apply(&mut self, symmetry: Symmetry) {
+        if self.artwork.signature() != Some(&symmetry.signature) {
+            self.artwork.slots.start_symmetry();
+        }
         self.artwork.symmetry = Some(Arc::new(symmetry));
         let polygons = match self.next_tiles {
             NextTiles::Same => self.same_polygons(),
@@ -249,6 +264,7 @@ impl Session {
         self.shown = None;
         self.gesture = None;
         self.shape_problem = None;
+        self.colourings.start(self.artwork.signature());
         self.start_tiles();
         self.change_place();
     }
@@ -563,13 +579,19 @@ impl Session {
 mod tests {
     use std::sync::Arc;
 
-    use escher_render::{Colour, Fill, HyperbolicModel, RenderOptions, Renderer, Shading, View};
+    use escher_group::SearchBudget;
+    use escher_render::{
+        Colour, Fill, HyperbolicModel, Image, RenderOptions, Renderer, Shading, View, encode_png,
+    };
+    use escher_scene::RegularTiling;
     use escher_signature::Geometry;
     use glam::DVec2;
 
     use super::{Action, Area, DragPath, Failure, Message, Session, Shown};
     use crate::look::Look;
     use crate::page::{Page, Shape, Size};
+    use crate::search::Search;
+    use crate::slots::Picture;
     use crate::symmetry::Symmetry;
     use crate::ui::{Command, Grip};
 
@@ -604,6 +626,29 @@ mod tests {
         (0..10_000)
             .find(|&count| f64::from(count) >= size)
             .expect("the size is small")
+    }
+
+    pub(super) fn search(session: &mut Session) {
+        let search = session.take_search().expect("a search is needed");
+        session.receive_finding(search.run(SearchBudget::DEFAULT));
+    }
+
+    pub(super) fn put_picture(session: &mut Session, slot: usize) {
+        let file = encode_png(30, 20, &[90; 1800]).expect("the picture is encoded");
+        let opening = session.open_picture(slot).expect("the slot exists");
+        let picture = Picture {
+            name: "grey.png".to_owned(),
+            image: Image::decode_png(file.as_slice()).expect("the picture is decoded"),
+            preview: slint::Image::default(),
+        };
+        session.receive_picture(slot, opening, Ok(picture));
+    }
+
+    pub(super) fn take_polygons(session: &mut Session) -> RegularTiling {
+        match session.take_search() {
+            Some(Search::Arrangement(tiling)) => tiling,
+            other => panic!("no arrangement is searched: {other:?}"),
+        }
     }
 
     pub(super) fn failure(number: u64) -> Failure {
@@ -809,7 +854,7 @@ mod tests {
     fn problems_stay_until_they_are_solved() {
         let mut session = session("*442");
         let mut stopped = symmetry("*442");
-        stopped.problem = Some("the search stopped".to_owned());
+        stopped.uncoloured = Some("the search stopped".to_owned());
         let stopped_message = Message::Problem("the search stopped".to_owned());
         let failed_message = Message::Problem("no frame".to_owned());
         session.receive_symmetry(stopped);

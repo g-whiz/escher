@@ -5,9 +5,9 @@ import { LookPanel, LookState } from "look.slint";
 import { Panel, PanelState } from "panels.slint";
 import { Entry, Heading, Link, Note, Problem } from "parts.slint";
 import { ShapePanel, ShapeState } from "shape.slint";
-import { FieldText, FocusState, Section, StepState, TextField } from "steps.slint";
+import { FieldText, FocusState, PassingButton, Section, StepState, TextField } from "steps.slint";
 import { SymmetryChoice, SymmetryState } from "symmetry.slint";
-import { TilesChoice } from "tiles.slint";
+import { TilesPanel, TilesState } from "tiles.slint";
 
 export { ExportStage, ExportState } from "export.slint";
 export { LookState } from "look.slint";
@@ -15,6 +15,7 @@ export { Panel, PanelState } from "panels.slint";
 export { ShapeRow, ShapeState } from "shape.slint";
 export { FieldText, StepState } from "steps.slint";
 export { SymmetryState, ThumbnailGroup, ThumbnailItem } from "symmetry.slint";
+export { NumberItem, PreviewItem, TilesState } from "tiles.slint";
 
 export enum Command { home, cancel, zoom-in, zoom-out, turn-left, turn-right, go-left, go-right, go-up, go-down }
 
@@ -137,6 +138,8 @@ export component MainWindow inherits Window {
     out property <int> pixel-width: round(area.width / 1phx);
     out property <int> pixel-height: round(area.height / 1phx);
     out property <int> thumbnail-pixels: round(SymmetryState.thumbnail-side / 1phx);
+    out property <int> preview-pixels: round(TilesState.preview-side / 1phx);
+    out property <bool> tiles-shown: self.panels-shown && PanelState.open == Panel.tiles;
     out property <int> canvas-pixel-width: round(keys.width / 1phx);
     out property <int> canvas-pixel-height: round(keys.height / 1phx);
 
@@ -144,8 +147,6 @@ export component MainWindow inherits Window {
     in property <bool> outline-shown;
     in property <int> outline-x;
     in property <int> outline-y;
-    in property <[string]> tiles-names;
-    in property <int> tiles-chosen;
     in property <[SlotRow]> slots;
     in property <int> selected-slot;
     in property <string> selected-letter;
@@ -176,7 +177,11 @@ export component MainWindow inherits Window {
     private property <bool> space-held;
     private property <bool> over-tile;
     private property <Panel> open-panel: PanelState.open;
+    private property <bool> ball: LookState.ball;
+    private property <bool> shape-offered: ShapeState.rows.length > 0;
     private property <int> shape-layouts: ShapeState.layouts;
+    private property <int> first-preview-row: TilesState.first-row;
+    private property <int> preview-row-count: TilesState.row-count;
     private property <int> focus-losses: FocusState.losses;
 
     callback signature-entered(text: string);
@@ -189,7 +194,6 @@ export component MainWindow inherits Window {
     callback area-changed();
     callback news-arrived();
     callback over-picture(x: length, y: length) -> bool;
-    callback choose-tiles(index: int);
     callback slot-chosen(slot: int);
     callback open-picture();
     callback path-entered(text: string);
@@ -258,8 +262,35 @@ export component MainWindow inherits Window {
             FocusState.end-section(Section.export);
         }
     }
+    changed hyperbolic => {
+        if !root.hyperbolic {
+            FocusState.end-control("Model", Section.toolbar);
+        }
+    }
+    changed shape-offered => {
+        if !root.shape-offered {
+            FocusState.end-control("Shape", Section.toolbar);
+        }
+    }
+    changed ball => {
+        if !root.ball {
+            FocusState.end-control("Shaded ball", Section.look);
+        }
+    }
     changed shape-layouts => {
         FocusState.end-section(Section.shape);
+    }
+    changed tiles-shown => {
+        TilesState.view-changed();
+    }
+    changed first-preview-row => {
+        TilesState.view-changed();
+    }
+    changed preview-row-count => {
+        TilesState.view-changed();
+    }
+    changed preview-pixels => {
+        TilesState.view-changed();
     }
     changed pixel-width => {
         root.area-changed();
@@ -345,6 +376,13 @@ export component MainWindow inherits Window {
                     selected => {
                         root.model-chosen(self.current-index);
                     }
+                    changed has-focus => {
+                        if self.has-focus {
+                            FocusState.take("Model", Section.toolbar);
+                        } else {
+                            FocusState.leave("Model", Section.toolbar);
+                        }
+                    }
                 }
 
                 Rectangle {
@@ -353,7 +391,16 @@ export component MainWindow inherits Window {
 
                 if !root.panels-shown || PanelState.open != Panel.export: ExportBrief { }
 
-                if ShapeState.rows.length > 0: Button {
+                Button {
+                    text: "Tiles";
+                    enabled: !root.panels-shown || PanelState.open != Panel.tiles;
+                    clicked => {
+                        root.show-beside-canvas(Panel.tiles);
+                    }
+                }
+
+                if root.shape-offered: PassingButton {
+                    section: Section.toolbar;
                     text: "Shape";
                     enabled: !root.panels-shown || PanelState.open != Panel.shape;
                     clicked => {
@@ -624,6 +671,11 @@ export component MainWindow inherits Window {
                         width: 280px;
                     }
 
+                    if PanelState.open == Panel.tiles: TilesPanel {
+                        width: 280px;
+                        height: parent.height;
+                    }
+
                     ScrollView {
                         visible: PanelState.open == Panel.none;
                         width: 280px;
@@ -637,14 +689,6 @@ export component MainWindow inherits Window {
                             alignment: start;
                             Heading {
                                 text: "Tiles";
-                            }
-
-                            if root.tiles-names.length > 1: TilesChoice {
-                                names: root.tiles-names;
-                                chosen: root.tiles-chosen;
-                                choose(index) => {
-                                    root.choose-tiles(index);
-                                }
                             }
 
                             for row in root.slots: SlotButton {

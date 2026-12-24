@@ -1,8 +1,8 @@
-import { LineEdit, Slider } from "std-widgets.slint";
+import { Button, LineEdit, Slider } from "std-widgets.slint";
 
 export struct FieldText { text: string, applied: string }
 
-export enum Section { none, placement, picture, colour, border, background, look, shape, export }
+export enum Section { none, toolbar, placement, picture, colour, border, background, look, shape, export }
 
 export global StepState {
     in property <bool> can-undo;
@@ -47,6 +47,12 @@ export global FocusState {
 
     public function return-to-canvas() {
         self.losses += 1;
+    }
+
+    public function end-control(name: string, section: Section) {
+        if self.is-held-by(name, section) {
+            self.end-section(section);
+        }
     }
 
     public function end-section(section: Section) {
@@ -111,6 +117,17 @@ export component StepSlider inherits Slider {
             FocusState.take(root.name, root.section);
         } else {
             FocusState.leave(root.name, root.section);
+        }
+    }
+}
+
+export component PassingButton inherits Button {
+    in property <Section> section;
+    changed has-focus => {
+        if self.has-focus {
+            FocusState.take(root.text, root.section);
+        } else {
+            FocusState.leave(root.text, root.section);
         }
     }
 }

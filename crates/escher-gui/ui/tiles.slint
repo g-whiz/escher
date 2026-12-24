@@ -1,5 +1,43 @@
-import { Palette } from "std-widgets.slint";
-import { Note } from "parts.slint";
+import { Palette, ScrollView } from "std-widgets.slint";
+import { PanelState } from "panels.slint";
+import { Heading, Link, Note, PictureButton } from "parts.slint";
+
+export struct NumberItem {
+    number: int,
+    note: string,
+    description: string,
+    refused: bool,
+}
+
+export struct PreviewItem {
+    index: int,
+    name: string,
+    picture: image,
+    problem: string,
+}
+
+export global TilesState {
+    in property <[string]> names;
+    in property <int> chosen;
+    in property <[NumberItem]> numbers;
+    in property <int> number;
+    in property <string> note;
+    in property <[PreviewItem]> previews;
+    in property <int> preview-count;
+    in property <int> chosen-preview: -1;
+    in-out property <length> scroll;
+    in-out property <length> visible-height;
+    out property <int> columns: 3;
+    out property <length> preview-side: 72px;
+    out property <length> row-height: 92px;
+    out property <int> first-row: max(0, floor(-self.scroll / self.row-height));
+    out property <int> row-count: self.visible-height > 0 ? ceil(self.visible-height / self.row-height) + 1 : 0;
+
+    callback choose(index: int);
+    callback choose-number(number: int);
+    callback choose-preview(index: int);
+    callback view-changed();
+}
 
 component TilesRow inherits Rectangle {
     in property <string> name;
@@ -45,23 +83,169 @@ component TilesRow inherits Rectangle {
     }
 }
 
-export component TilesChoice inherits VerticalLayout {
-    in property <[string]> names;
-    in property <int> chosen;
-    callback choose(index: int);
-    Note {
-        height: 26px;
-        quiet: false;
-        text: "Pictures on";
-        font-weight: 600;
-        vertical-alignment: center;
+component NumberButton inherits Rectangle {
+    in property <NumberItem> content;
+    in property <bool> chosen;
+    callback clicked;
+    width: 59px;
+    height: 34px;
+    border-radius: 4px;
+    border-width: 1px;
+    border-color: self.chosen ? Palette.accent-background : Palette.border;
+    background: self.chosen ? Palette.accent-background : area.has-hover && area.enabled ? Palette.alternate-background : transparent;
+    opacity: root.content.refused && !self.chosen ? 45% : 100%;
+    accessible-role: radio-button;
+    accessible-label: root.content.number == 1 ? "1 colour" : root.content.number + " colours";
+    accessible-description: root.content.description;
+    accessible-enabled: area.enabled;
+    accessible-checkable: true;
+    accessible-checked: self.chosen;
+    accessible-action-default => {
+        if area.enabled {
+            root.clicked();
+        }
+    }
+    area := TouchArea {
+        enabled: !root.content.refused;
+        clicked => {
+            root.clicked();
+        }
     }
 
-    for name[index] in root.names: TilesRow {
-        name: name;
-        chosen: index == root.chosen;
-        clicked => {
-            root.choose(index);
+    VerticalLayout {
+        alignment: center;
+        Text {
+            horizontal-alignment: center;
+            text: root.content.number;
+            color: root.chosen ? Palette.accent-foreground : Palette.foreground;
+            accessible-role: none;
         }
+
+        if root.content.note != "": Text {
+            horizontal-alignment: center;
+            text: root.content.note;
+            font-size: 10px;
+            color: root.chosen ? Palette.accent-foreground : Palette.foreground.transparentize(35%);
+            accessible-role: none;
+        }
+    }
+}
+
+component PreviewButton inherits PictureButton {
+    in property <PreviewItem> content;
+    height: 90px;
+    side: TilesState.preview-side;
+    picture: root.content.picture;
+    caption: root.content.name;
+    caption-size: 10px;
+    quiet: true;
+    accessible-label: "Colouring " + root.content.name;
+    accessible-description: root.content.problem;
+    clicked => {
+        TilesState.choose-preview(root.content.index);
+    }
+    if root.content.problem != "": Note {
+        x: 2px;
+        y: 2px;
+        width: root.side;
+        height: root.side;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        text: "Not drawn";
+        font-size: 10px;
+        accessible-role: none;
+    }
+}
+
+component ColouringList inherits ScrollView {
+    private property <length> shown-height: self.visible-height;
+    content-width: 228px;
+    content-height: ceil(TilesState.preview-count / TilesState.columns) * TilesState.row-height;
+    content-y <=> TilesState.scroll;
+    init => {
+        TilesState.visible-height = self.shown-height;
+    }
+    changed shown-height => {
+        TilesState.visible-height = self.shown-height;
+    }
+    for item in TilesState.previews: PreviewButton {
+        x: mod(item.index, TilesState.columns) * 76px;
+        y: floor(item.index / TilesState.columns) * TilesState.row-height;
+        content: item;
+        chosen: item.index == TilesState.chosen-preview;
+    }
+}
+
+export component TilesPanel inherits VerticalLayout {
+    padding: 16px;
+    spacing: 8px;
+    HorizontalLayout {
+        Heading {
+            horizontal-stretch: 1;
+            text: "Tiles";
+        }
+
+        Link {
+            text: "Close";
+            clicked => {
+                PanelState.close();
+            }
+        }
+    }
+
+    if TilesState.names.length > 1: VerticalLayout {
+        Note {
+            height: 26px;
+            quiet: false;
+            text: "Pictures on";
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+
+        for name[index] in TilesState.names: TilesRow {
+            name: name;
+            chosen: index == TilesState.chosen;
+            clicked => {
+                TilesState.choose(index);
+            }
+        }
+    }
+
+    if TilesState.chosen == 0: VerticalLayout {
+        vertical-stretch: 1;
+        spacing: 8px;
+        Note {
+            quiet: false;
+            text: "Number of colours";
+            font-weight: 600;
+        }
+
+        Rectangle {
+            width: 248px;
+            height: ceil(TilesState.numbers.length / 4) * 38px - 4px;
+            for item[index] in TilesState.numbers: NumberButton {
+                x: mod(index, 4) * 63px;
+                y: floor(index / 4) * 38px;
+                content: item;
+                chosen: item.number == TilesState.number;
+                clicked => {
+                    TilesState.choose-number(item.number);
+                }
+            }
+        }
+
+        Note {
+            text: TilesState.note;
+            accessible-role: text;
+            accessible-label: self.text;
+        }
+
+        ColouringList {
+            vertical-stretch: 1;
+        }
+    }
+
+    if TilesState.chosen != 0: Rectangle {
+        vertical-stretch: 1;
     }
 }

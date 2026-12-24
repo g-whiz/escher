@@ -9,6 +9,7 @@ use rayon::slice::ParallelSliceMut as _;
 use rayon::{ThreadPool, ThreadPoolBuilder};
 use slint::{Rgb8Pixel, SharedPixelBuffer};
 
+use crate::colourings::{PreviewOrder, Previews};
 use crate::error::{Error, Result};
 use crate::gallery::{Entry, entries};
 use crate::mailbox::{Delivery, Mailbox};
@@ -28,6 +29,13 @@ pub(crate) struct Work {
     pub(crate) signature: Option<(u64, escher_signature::Signature)>,
     pub(crate) request: Option<Request>,
     pub(crate) thumbnail_side: Option<u32>,
+    pub(crate) previews: Option<PreviewOrder>,
+}
+
+impl Work {
+    fn replaces_the_canvas(&self) -> bool {
+        self.request.is_some() || self.signature.is_some()
+    }
 }
 
 #[derive(Debug)]
@@ -63,6 +71,7 @@ impl Painter {
             drawn: None,
             traced: None,
             gallery: None,
+            previews: None,
         };
         spawn("render", move || preview::run(&mut worker))?;
         Ok(Self { work })
@@ -86,6 +95,7 @@ struct RenderWorker {
     drawn: Option<Drawn>,
     traced: Option<(u64, u64)>,
     gallery: Option<Gallery>,
+    previews: Option<Previews>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -97,11 +107,33 @@ struct Drawn {
 
 impl RenderWorker {
     fn has_time_for_a_thumbnail(&self) -> bool {
-        let left = self.gallery.as_ref().map_or(0, |all| all.left.len());
-        self.drawn.is_some() && left > 0
+        let thumbnails = self.gallery.as_ref().map_or(0, |all| all.left.len());
+        let previews = self.previews.as_ref().map_or(0, |all| all.left.len());
+        self.drawn.is_some() && thumbnails + previews > 0
+    }
+
+    fn draw_preview(&mut self) -> bool {
+        let Some(previews) = &mut self.previews else {
+            return false;
+        };
+        let Some(index) = previews.left.pop_front() else {
+            return false;
+        };
+        match previews.draw(&self.pool, index, || self.work.has_news()) {
+            Some(preview) => self.sender.tell(|news| news.previews.push(preview)),
+            None => previews.left.push_front(index),
+        }
+        true
+    }
+
+    fn canvas_is_outdated(&self) -> bool {
+        self.work.has_news_that(Work::replaces_the_canvas)
     }
 
     fn draw_thumbnail(&mut self) {
+        if self.draw_preview() {
+            return;
+        }
         let Some(Gallery { side, left }) = &mut self.gallery else {
             return;
         };
@@ -137,12 +169,13 @@ impl RenderWorker {
         let [width, height] =
             [request.width, request.height].map(|side| usize::try_from(side).unwrap_or(usize::MAX));
         let mut coverage = vec![0; width * height];
-        let work = &self.work;
         let finished = self.pool.install(|| {
             (0..request.height)
                 .into_par_iter()
                 .zip(coverage.par_chunks_mut(width))
-                .all(|(row, band)| !work.has_news() && renderer.tile_rows(tile, row, band).is_ok())
+                .all(|(row, band)| {
+                    !self.canvas_is_outdated() && renderer.tile_rows(tile, row, band).is_ok()
+                })
         });
         if !finished {
             return false;
@@ -183,7 +216,7 @@ impl RenderWorker {
             .map_err(|error| failed(explained(&error)))?;
         let mut pixels = SharedPixelBuffer::new(width, height);
         let bytes = pixels.make_mut_bytes();
-        let stops = || pass == Pass::Full && self.work.has_news();
+        let stops = || pass == Pass::Full && self.canvas_is_outdated();
         match draw_rows(&self.pool, &renderer, height, bytes, stops, || {}) {
             Ok(()) => Ok(Some(Frame {
                 pixels,
@@ -229,9 +262,14 @@ impl Stage for RenderWorker {
     type Request = Request;
 
     fn next(&mut self, limit: Option<Duration>) -> Event<Request> {
+        let end = limit.map(|limit| Instant::now() + limit);
         loop {
-            let rests = limit.is_none() && self.has_time_for_a_thumbnail();
-            let limit = if rests { Some(Duration::ZERO) } else { limit };
+            let rests = end.is_none() && self.has_time_for_a_thumbnail();
+            let limit = if rests {
+                Some(Duration::ZERO)
+            } else {
+                end.map(|end| end.saturating_duration_since(Instant::now()))
+            };
             let work = match self.work.wait(limit) {
                 Delivery::Content(work) => work,
                 Delivery::Quiet if rests => {
@@ -246,6 +284,11 @@ impl Stage for RenderWorker {
                     side,
                     left: entries().collect(),
                 });
+            }
+            match work.previews {
+                Some(PreviewOrder::Draw(previews)) => self.previews = Some(previews),
+                Some(PreviewOrder::Stop) => self.previews = None,
+                None => {}
             }
             if let Some((number, signature)) = work.signature {
                 let built = Symmetry::build(signature);
@@ -359,17 +402,21 @@ pub(crate) fn renderer(
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeSet;
+    use std::collections::{BTreeSet, VecDeque};
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::time::Duration;
 
+    use escher_group::SearchBudget;
     use escher_render::{
         Colour, HyperbolicModel, Location, Paint, RenderOptions, Renderer, Shading, View,
     };
+    use escher_scene::{ChosenColouring, ColouringChoice, colourings_with, default_colours};
     use glam::{DVec2, DVec3};
     use rayon::ThreadPoolBuilder;
 
     use super::{Drawn, RenderWorker, Work};
+    use crate::colourings::{PreviewOrder, Previewed, Previews};
     use crate::gallery::{Entry, entries};
     use crate::look::Look;
     use crate::mailbox::Mailbox;
@@ -392,20 +439,27 @@ mod tests {
             drawn: None,
             traced: None,
             gallery: None,
+            previews: None,
         }
     }
 
     fn request(text: &str, width: u32, height: u32) -> Request {
         let signature = text.parse().expect("the signature is valid");
         let symmetry = Symmetry::build(signature).expect("the signature is supported");
-        let paints = symmetry.colours.iter().copied().map(Paint::Solid).collect();
+        let paints = symmetry
+            .colouring
+            .colours
+            .iter()
+            .copied()
+            .map(Paint::Solid)
+            .collect();
         Request {
             number: 1,
             formed: 1,
             version: 1,
             place: 1,
             symmetry: Arc::new(symmetry),
-            tiles: Tiles::Basic,
+            tiles: Tiles::Basic(None),
             paints,
             edited: None,
             look: Look::DEFAULT,
@@ -468,7 +522,13 @@ mod tests {
     fn waiting_work_stops_the_full_pass_and_no_fast_one() {
         let mut worker = worker();
         let request = request("*442", 40, 30);
-        worker.work.put(|_: &mut Work| {});
+        worker.work.put(|work| work.request = Some(request.clone()));
+        assert_eq!(worker.draw(&request, Pass::Full), Outcome::Interrupted);
+        worker.work.take();
+        let signature = request.symmetry.signature.clone();
+        worker
+            .work
+            .put(|work| work.signature = Some((2, signature)));
         assert_eq!(worker.draw(&request, Pass::Full), Outcome::Interrupted);
         assert!(worker.sender.take().frame.is_none());
         for pass in [Pass::Fast, Pass::FastHalfSize] {
@@ -492,7 +552,7 @@ mod tests {
             .and_then(Location::tile)
             .expect("the tiling fills the plane");
         request.edited = Some(Target { number: 1, tile });
-        worker.work.put(|_: &mut Work| {});
+        worker.work.put(|work| work.request = Some(request.clone()));
         for (version, pass) in [(2, Pass::Fast), (3, Pass::FastHalfSize)] {
             request.version = version;
             assert!(matches!(worker.draw(&request, pass), Outcome::Finished(_)));
@@ -571,6 +631,227 @@ mod tests {
         let drawn = worker.sender.take().thumbnails;
         assert_eq!(names(&drawn), names_of_the_first(1));
         assert_eq!(drawn[0].pixels.width(), 30);
+    }
+
+    fn previews(set: u64, left: impl IntoIterator<Item = usize>) -> Previews {
+        let symmetry = request("*442", 1, 1).symmetry;
+        let list = colourings_with(&symmetry.domain, 4, SearchBudget::DEFAULT);
+        Previews {
+            set,
+            of: Previewed {
+                symmetry,
+                model: HyperbolicModel::Disk,
+                list: Arc::new(list.expect("the search runs")),
+            },
+            side: 24,
+            left: left.into_iter().collect(),
+        }
+    }
+
+    fn ask(worker: &RenderWorker, previews: Previews) {
+        worker
+            .work
+            .put(|work| work.previews = Some(PreviewOrder::Draw(previews)));
+    }
+
+    #[test]
+    fn previews_come_before_the_thumbnails_and_only_the_latest_ones_that_are_asked_for() {
+        let mut worker = worker();
+        let work = Arc::clone(&worker.work);
+        let pause = Some(Duration::from_millis(1));
+        work.put(|work| {
+            work.thumbnail_side = Some(20);
+            work.previews = Some(PreviewOrder::Draw(previews(1, [0, 5])));
+        });
+        assert!(matches!(worker.next(pause), Event::Quiet));
+        assert!(!worker.has_time_for_a_thumbnail());
+        worker.drawn = Some(Drawn {
+            version: 1,
+            place: 1,
+            pass: Pass::Full,
+        });
+        assert!(worker.has_time_for_a_thumbnail());
+        worker.draw_thumbnail();
+        ask(&worker, previews(2, [7]));
+        worker.draw_thumbnail();
+        assert!(matches!(worker.next(pause), Event::Quiet));
+        worker.draw_thumbnail();
+        let news = worker.sender.take();
+        let drawn: Vec<_> = news
+            .previews
+            .iter()
+            .map(|drawn| (drawn.set, drawn.index))
+            .collect();
+        assert_eq!(drawn, [(1, 0), (2, 7)]);
+        assert!(news.thumbnails.is_empty());
+        worker.draw_thumbnail();
+        let news = worker.sender.take();
+        assert!(news.previews.is_empty());
+        assert_eq!(names(&news.thumbnails), names_of_the_first(1));
+    }
+
+    #[test]
+    fn waiting_previews_stop_neither_the_full_pass_nor_the_outline() {
+        let mut worker = worker();
+        let mut request = request("*442", 40, 30);
+        assert!(matches!(
+            worker.draw(&request, Pass::Fast),
+            Outcome::Finished(_)
+        ));
+        let frame = worker.sender.take().frame.expect("a frame is sent");
+        let renderer = frame.expect("the frame is drawn").shown.renderer;
+        let tile = renderer
+            .locate(DVec2::new(22.0, 16.0), 1, 1)
+            .and_then(Location::tile)
+            .expect("the tiling fills the plane");
+        request.edited = Some(Target { number: 1, tile });
+        ask(&worker, previews(1, [0]));
+        assert!(matches!(
+            worker.draw(&request, Pass::Full),
+            Outcome::Finished(_)
+        ));
+        let news = worker.sender.take();
+        assert!(news.frame.is_some() && news.trace.is_some());
+    }
+
+    #[test]
+    fn previews_that_keep_arriving_do_not_delay_the_full_pass() {
+        let mut worker = worker();
+        let order = previews(1, []);
+        let work = Arc::clone(&worker.work);
+        let is_done = Arc::new(AtomicBool::new(false));
+        let done = Arc::clone(&is_done);
+        let scrolling = std::thread::spawn(move || {
+            for set in 0..2000 {
+                if done.load(Ordering::Relaxed) {
+                    return true;
+                }
+                let of = order.of.clone();
+                let left = VecDeque::new();
+                let side = order.side;
+                work.put(|work| {
+                    work.previews = Some(PreviewOrder::Draw(Previews {
+                        set,
+                        of,
+                        side,
+                        left,
+                    }));
+                });
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            false
+        });
+        let pause = Some(Duration::from_millis(100));
+        assert!(matches!(worker.next(pause), Event::Quiet));
+        is_done.store(true, Ordering::Relaxed);
+        assert!(scrolling.join().expect("the thread ends"));
+    }
+
+    #[test]
+    fn stopped_preview_is_drawn_again_and_a_stopped_list_is_not() {
+        let mut worker = worker();
+        let work = Arc::clone(&worker.work);
+        let pause = Some(Duration::from_millis(1));
+        ask(&worker, previews(1, [5, 7]));
+        assert!(matches!(worker.next(pause), Event::Quiet));
+        work.put(|work| work.request = Some(request("*442", 40, 30)));
+        worker.draw_thumbnail();
+        assert!(worker.sender.take().previews.is_empty());
+        assert!(matches!(worker.next(pause), Event::Request(_)));
+        worker.draw_thumbnail();
+        let drawn = worker.sender.take().previews;
+        let drawn: Vec<_> = drawn
+            .iter()
+            .map(|preview| (preview.set, preview.index))
+            .collect();
+        assert_eq!(drawn, [(1, 5)]);
+        work.put(|work| work.previews = Some(PreviewOrder::Stop));
+        assert!(matches!(worker.next(pause), Event::Quiet));
+        worker.draw_thumbnail();
+        assert!(worker.sender.take().previews.is_empty());
+    }
+
+    #[test]
+    fn preview_without_a_colouring_does_not_hold_up_the_next() {
+        let mut worker = worker();
+        worker.previews = Some(previews(1, [99, 0]));
+        worker.draw_thumbnail();
+        worker.draw_thumbnail();
+        let drawn = worker.sender.take().previews;
+        let drawn: Vec<_> = drawn
+            .iter()
+            .map(|preview| (preview.index, preview.picture.is_ok()))
+            .collect();
+        assert_eq!(drawn, [(99, false), (0, true)]);
+    }
+
+    #[test]
+    fn preview_shows_its_colouring_in_the_default_colours_and_the_present_model() {
+        let worker = worker();
+        let mut previews = previews(1, []);
+        let draw = |previews: &Previews, index| {
+            let preview = previews.draw(&worker.pool, index, || false);
+            let preview = preview.expect("nothing stops the drawing");
+            let pixels = preview.picture.expect("the preview is drawn");
+            assert_eq!(
+                (pixels.width(), pixels.height()),
+                (previews.side, previews.side)
+            );
+            pixels.as_bytes().to_vec()
+        };
+        let domain = &previews.of.symmetry.domain;
+        let paints = default_colours(4).expect("there are enough colours");
+        let choice = ColouringChoice::Id("4f".parse().expect("the id is valid"));
+        let fill = ChosenColouring::from(choice)
+            .fill(
+                domain,
+                paints.into_iter().map(Paint::Solid).collect(),
+                SearchBudget::DEFAULT,
+            )
+            .expect("the colouring exists");
+        let options = RenderOptions::builder(fill)
+            .size(24, 24)
+            .samples(4)
+            .border_width(0.0)
+            .build()
+            .expect("the options are valid");
+        let renderer = Renderer::new(domain, options).expect("the domain has a renderer");
+        assert_eq!(draw(&previews, 5), renderer.render().0);
+        assert!(previews.draw(&worker.pool, 5, || true).is_none());
+
+        previews.of.symmetry = request("*642", 1, 1).symmetry;
+        let domain = &previews.of.symmetry.domain;
+        let list = colourings_with(domain, 4, SearchBudget::DEFAULT);
+        previews.of.list = Arc::new(list.expect("the search runs"));
+        let disk = draw(&previews, 0);
+        previews.of.model = HyperbolicModel::Band;
+        assert_ne!(draw(&previews, 0), disk);
+    }
+
+    #[test]
+    fn preview_has_a_border_unless_the_colours_of_a_flat_tiling_show_its_tiles() {
+        let worker = worker();
+        let mut previews = previews(1, []);
+        let darkest = |previews: &Previews| {
+            let preview = previews.draw(&worker.pool, 0, || false);
+            let preview = preview.expect("nothing stops the drawing");
+            let pixels = preview.picture.expect("the preview is drawn");
+            let bytes = pixels.as_bytes().as_chunks::<3>().0;
+            let brightness = |pixel: &[u8; 3]| pixel.iter().copied().map(u32::from).sum::<u32>();
+            bytes.iter().map(brightness).min().expect("it has pixels")
+        };
+        let colours = |count| default_colours(count).expect("there are enough colours");
+        let darkest_colour = |count| {
+            let sums = colours(count)
+                .into_iter()
+                .map(|colour| colour.to_srgb8().map(u32::from).iter().sum::<u32>());
+            sums.min().expect("there is a colour")
+        };
+        assert_eq!(darkest(&previews), darkest_colour(4));
+        let domain = &previews.of.symmetry.domain;
+        let one = colourings_with(domain, 1, SearchBudget::DEFAULT);
+        previews.of.list = Arc::new(one.expect("the search runs"));
+        assert!(darkest(&previews) < darkest_colour(1));
     }
 
     #[test]

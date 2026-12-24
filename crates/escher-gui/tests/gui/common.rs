@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 use escher_gui::{App, MainWindow};
 use escher_render::encode_png;
 use i_slint_backend_testing::{AccessibleRole, ElementHandle, init_no_event_loop};
-use slint::platform::{Key, PointerEventButton, WindowEvent};
+use slint::platform::{Key, PointerEventButton, WindowEvent, update_timers_and_animations};
 use slint::{ComponentHandle as _, Image, LogicalPosition, LogicalSize, Model as _, SharedString};
 
 const CHANGED: f64 = 0.2;
@@ -47,6 +47,7 @@ impl Fixture {
             assert!(start.elapsed() < PATIENCE, "{what} did not appear");
             std::thread::sleep(Duration::from_millis(1));
             self.window().invoke_news_arrived();
+            update_timers_and_animations();
         }
     }
 

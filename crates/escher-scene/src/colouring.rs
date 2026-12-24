@@ -19,6 +19,7 @@ use crate::error::{Error, ErrorKind, Result, check_paint_count};
 /// class when a symmetry of the tiling carries one to the other.
 pub const COLOURING_SET: ColouringSet = ColouringSet::ValidClasses;
 
+const LIST_COLOURINGS: &str = "list colourings";
 const DEFAULT_COLOURING: &str = "choose default colouring";
 const RESOLVE_COLOURING: &str = "find colouring";
 const FILL: &str = "build fill of tiles";
@@ -122,6 +123,19 @@ impl From<ColouringChoice> for ChosenColouring {
     }
 }
 
+impl From<Colouring> for ChosenColouring {
+    /// Takes a colouring that a search of the domain has already found, such
+    /// as one of [`colourings_with`], so that [`fill`](Self::fill) and
+    /// [`resolve`](Self::resolve) need no search on that domain. The
+    /// [`choice`](Self::choice) is the id of the colouring.
+    fn from(found: Colouring) -> Self {
+        Self {
+            choice: ColouringChoice::Id(found.id()),
+            found: Some(found),
+        }
+    }
+}
+
 impl ChosenColouring {
     /// Returns the default colouring of `domain`: [`ColouringChoice::Parity`]
     /// where it exists, and [`ColouringChoice::One`] otherwise.
@@ -206,11 +220,7 @@ impl ChosenColouring {
             return Ok(found);
         }
         let choice = self.choice;
-        let set = if choice.is_one() {
-            ColouringSet::All
-        } else {
-            COLOURING_SET
-        };
+        let set = set_for(choice.is_one());
         let found = search(RESOLVE_COLOURING, domain, set, choice.colours(), budget)?;
         let colouring = match choice {
             ColouringChoice::Id(id) => found.find(id),
@@ -341,6 +351,58 @@ fn is_all_reversing(domain: &FundamentalDomain) -> bool {
         && sides
             .iter()
             .all(|side| side.orientation() == Orientation::Reversing)
+}
+
+/// Returns the colourings of the tiles of `domain` with exactly `colours`
+/// colours, in the order of their ids.
+///
+/// Use this to let a user pick one of all colourings. [`ChosenColouring`]
+/// then takes the picked one with `From` and draws it without another search.
+/// The result lists the colourings of [`COLOURING_SET`]. With one colour, it
+/// lists the colouring that gives every tile that colour, which is
+/// [`ColouringChoice::One`]. The search takes at most `budget`. When it stops
+/// there, the result is not complete and lists nothing.
+///
+/// # Examples
+///
+/// ```
+/// use escher_domain::FundamentalDomain;
+/// use escher_group::SearchBudget;
+/// use escher_scene::colourings_with;
+///
+/// let domain = FundamentalDomain::build(&"*442".parse()?)?;
+/// let count = |colours| -> escher_scene::Result<usize> {
+///     Ok(colourings_with(&domain, colours, SearchBudget::DEFAULT)?.list().len())
+/// };
+/// assert_eq!([count(1)?, count(2)?, count(3)?, count(4)?], [1, 1, 0, 11]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
+/// # Errors
+///
+/// Returns an [`Error`] of kind [`ErrorKind::Library`] when `colours` is not
+/// an [`IndexLimit`], or [`FundamentalDomain::side_presentation`] or the
+/// search fails.
+pub fn colourings_with(
+    domain: &FundamentalDomain,
+    colours: u32,
+    budget: SearchBudget,
+) -> Result<ColouringsOfIndex> {
+    search(
+        LIST_COLOURINGS,
+        domain,
+        set_for(colours == 1),
+        colours,
+        budget,
+    )
+}
+
+fn set_for(is_one: bool) -> ColouringSet {
+    if is_one {
+        ColouringSet::All
+    } else {
+        COLOURING_SET
+    }
 }
 
 fn search(
