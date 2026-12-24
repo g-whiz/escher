@@ -20,6 +20,8 @@ const MARK_FRACTION: f64 = 0.25;
 
 const TICK_LENGTH: f64 = 4.0;
 
+const FLAT_TOLERANCE: f64 = 1e-9;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Tick {
     Absent,
@@ -218,6 +220,7 @@ impl Masks {
 #[derive(Clone, Debug)]
 pub struct Mask {
     edges: Vec<Edge>,
+    splits: Vec<Split>,
     placement: Placement,
     depth: f64,
     tick: Tick,
@@ -244,6 +247,7 @@ impl Mask {
         let border = BORDER_FRACTION * f64::from(width.min(height));
         Self {
             edges,
+            splits: Split::all(polygon),
             placement,
             depth: border / placement.scale(),
             tick,
@@ -284,6 +288,7 @@ impl Mask {
     fn fill(&self, first_row: u32, pixels: &mut [u8]) {
         let Self {
             edges,
+            splits,
             placement,
             depth,
             grid,
@@ -308,7 +313,7 @@ impl Mask {
                         let value = if strip.is_some_and(|strip| strip.contains(edges, point)) {
                             Colour::BLACK
                         } else {
-                            sample_colour(edges, point, depth)
+                            sample_colour(edges, splits, point, depth)
                         };
                         for (total, channel) in sum.iter_mut().zip(value.linear()) {
                             *total += channel;
@@ -354,19 +359,59 @@ impl Edge {
     }
 }
 
-fn sample_colour(edges: &[Edge], point: DVec2, border: f64) -> Colour {
-    let mut nearest: Option<(f64, &Edge)> = None;
-    for edge in edges {
+#[derive(Clone, Copy, Debug)]
+struct Split {
+    halves: [usize; 2],
+    point: DVec2,
+    chord: DVec2,
+}
+
+impl Split {
+    fn all(polygon: &[DVec2]) -> Vec<Self> {
+        let count = polygon.len();
+        (0..count)
+            .filter_map(|vertex| {
+                let next = (vertex + 1) % count;
+                let point = polygon[vertex];
+                let before = point - polygon[(vertex + count - 1) % count];
+                let after = polygon[next] - point;
+                let turn = before.normalize().perp_dot(after.normalize()).abs();
+                let is_flat = before.dot(after) > 0.0 && turn < FLAT_TOLERANCE;
+                is_flat.then_some(Self {
+                    halves: [vertex, next],
+                    point,
+                    chord: before + after,
+                })
+            })
+            .collect()
+    }
+
+    fn half_at(&self, point: DVec2) -> usize {
+        let past = (point - self.point).dot(self.chord);
+        let [first, second] = self.halves;
+        if past > FLAT_TOLERANCE * self.chord.length_squared() {
+            second
+        } else {
+            first
+        }
+    }
+}
+
+fn sample_colour(edges: &[Edge], splits: &[Split], point: DVec2, border: f64) -> Colour {
+    let mut nearest: Option<(f64, usize)> = None;
+    for (side, edge) in edges.iter().enumerate() {
         let distance = edge.distance(point);
         if distance < 0.0 {
             return Colour::BLACK;
         }
         if nearest.is_none_or(|(least, _)| distance < least) {
-            nearest = Some((distance, edge));
+            nearest = Some((distance, side));
         }
     }
     match nearest {
-        Some((distance, edge)) if distance < border => {
+        Some((distance, side)) if distance < border => {
+            let split = splits.iter().find(|split| split.halves.contains(&side));
+            let edge = &edges[split.map_or(side, |split| split.half_at(point))];
             let fraction = edge.fraction(point);
             let [start, end] = edge.marks;
             if (start && fraction <= MARK_FRACTION) || (end && fraction >= 1.0 - MARK_FRACTION) {
@@ -756,8 +801,8 @@ mod tests {
     use proptest::prelude::{ProptestConfig, any, prop, prop_assert, proptest};
 
     use super::{
-        EdgeStyle, MASK_GRID, Mask, MaskMap, Masks, Tick, code_colour, neighbour_pairs,
-        seam_classes,
+        Edge, EdgeStyle, MASK_GRID, Mask, MaskMap, Masks, Split, Tick, code_colour,
+        neighbour_pairs, sample_colour, seam_classes,
     };
     use crate::colour::{Colour, CosetFill, Fill, Paint, decode_table};
     use crate::fold::fold;
@@ -1287,6 +1332,235 @@ mod tests {
                 && content.coded >= 2000
                 && content.marked >= 500
         );
+    }
+
+    const SPLIT_SIDES: [(&str, &[(&str, f64)]); 22] = [
+        ("2*22", &[]),
+        ("2*22", &[("aspect", 0.31)]),
+        ("2*22", &[("aspect", 1.7)]),
+        ("2*22", &[("aspect", 5.0)]),
+        ("22*", &[]),
+        ("22*", &[("aspect", 0.31)]),
+        ("22*", &[("aspect", 1.7)]),
+        ("22*", &[("aspect", 5.0)]),
+        ("2222", &[]),
+        ("2222", &[("aspect", 0.31), ("skew", 0.1)]),
+        ("2222", &[("aspect", 1.7), ("skew", -0.37)]),
+        ("2222", &[("aspect", 5.0), ("skew", 0.29)]),
+        ("2223", &[]),
+        ("3222", &[]),
+        ("2224", &[]),
+        ("2322", &[]),
+        ("22223", &[]),
+        ("22222", &[]),
+        ("222222", &[]),
+        ("2222222", &[]),
+        ("22222222", &[]),
+        ("222(100)", &[]),
+    ];
+
+    const BOUNDARY: f64 = 1e-9;
+
+    #[derive(Clone, Copy)]
+    struct Segment {
+        start: DVec2,
+        end: DVec2,
+        style: EdgeStyle,
+    }
+
+    fn segments(polygon: &[DVec2], styles: &[EdgeStyle]) -> Vec<Segment> {
+        let starts = polygon.iter().cycle().skip(polygon.len() - 1);
+        starts
+            .zip(polygon)
+            .zip(styles)
+            .map(|((&start, &end), &style)| Segment { start, end, style })
+            .collect()
+    }
+
+    fn flat_vertices(polygon: &[DVec2]) -> Vec<usize> {
+        let count = polygon.len();
+        (0..count)
+            .filter(|&vertex| {
+                let back = polygon[(vertex + count - 1) % count] - polygon[vertex];
+                let ahead = polygon[(vertex + 1) % count] - polygon[vertex];
+                back.angle_to(ahead).abs() > core::f64::consts::PI - 1e-6
+            })
+            .collect()
+    }
+
+    fn depth_inside(segments: &[Segment], point: DVec2) -> f64 {
+        let depths = segments.iter().map(|segment| {
+            let along = segment.end - segment.start;
+            along.perp_dot(point - segment.start) / along.length()
+        });
+        depths.fold(f64::INFINITY, f64::min)
+    }
+
+    fn allowed_colours(segments: &[Segment], point: DVec2, border: f64) -> BTreeSet<[u8; 3]> {
+        let mut allowed = BTreeSet::new();
+        let inside = depth_inside(segments, point);
+        if inside < BOUNDARY {
+            allowed.insert([0; 3]);
+        }
+        if inside < -BOUNDARY {
+            return allowed;
+        }
+        let feet: Vec<(f64, f64, EdgeStyle)> = segments
+            .iter()
+            .map(|segment| {
+                let along = segment.end - segment.start;
+                let fraction = (point - segment.start).dot(along) / along.length_squared();
+                let fraction = fraction.clamp(0.0, 1.0);
+                let foot = segment.start.lerp(segment.end, fraction);
+                (point.distance(foot), fraction, segment.style)
+            })
+            .collect();
+        let least = feet.iter().map(|foot| foot.0).fold(f64::INFINITY, f64::min);
+        if least > border - BOUNDARY {
+            allowed.insert([255; 3]);
+        }
+        if least < border + BOUNDARY {
+            for (_, fraction, style) in feet.into_iter().filter(|foot| foot.0 < least + BOUNDARY) {
+                let ends = [fraction, 1.0 - fraction];
+                let is_marked = |slack: f64| {
+                    let mut ends = ends.iter().zip(style.marks);
+                    ends.any(|(&end, marked)| marked && end < 0.25 + slack)
+                };
+                if is_marked(BOUNDARY) {
+                    allowed.insert([0; 3]);
+                }
+                if !is_marked(-BOUNDARY) {
+                    allowed.insert(style.code);
+                }
+            }
+        }
+        allowed
+    }
+
+    fn check_every_pixel(
+        name: &str,
+        masks: &Masks,
+        colour: usize,
+        [width, height]: [u32; 2],
+        grid: u32,
+    ) -> [usize; 2] {
+        let pixels = masks.with_grid(colour, width, height, grid).render();
+        let placement = Placement::new(&masks.polygon, width, height);
+        let border = f64::from(width.min(height)) / 64.0 / placement.scale();
+        let segments = segments(&masks.polygon, masks.edge_styles_of(colour));
+        let pixel_size = 1.0 / placement.scale();
+        let [mut decided, mut near_border] = [0; 2];
+        for row in 0..height {
+            for column in 0..width {
+                let corner = DVec2::new(f64::from(column), f64::from(row));
+                let found = pixel(&pixels, width, column, row);
+                let depth = depth_inside(&segments, placement.point(corner + 0.5));
+                let near = -pixel_size..border + pixel_size;
+                if !near.contains(&depth) {
+                    let expected = if depth < border { [0; 3] } else { [255; 3] };
+                    assert_eq!(found, expected, "{name}: column {column}, row {row}");
+                    continue;
+                }
+                near_border += 1;
+                let mut allowed = BTreeSet::new();
+                for (down, across) in (0..grid).flat_map(|down| (0..grid).map(move |a| (down, a))) {
+                    let sample = DVec2::new(f64::from(across), f64::from(down)) + 0.5;
+                    let point = placement.point(corner + sample / f64::from(grid));
+                    allowed.append(&mut allowed_colours(&segments, point, border));
+                }
+                if allowed.len() == 1 || grid == 1 {
+                    assert!(
+                        allowed.contains(&found),
+                        "{name} at {width}x{height}, grid {grid}, column {column}, row {row}: {found:?} and not {allowed:?}"
+                    );
+                    decided += usize::from(allowed.len() == 1);
+                }
+            }
+        }
+        [decided, near_border]
+    }
+
+    #[test]
+    fn border_beside_each_half_of_a_split_side_is_that_of_the_half() {
+        let named = SPLIT_SIDES
+            .iter()
+            .map(|&(text, settings)| {
+                let domain = domain_with_settings(text, settings);
+                (format!("{text} {settings:?}"), domain)
+            })
+            .collect::<Vec<_>>();
+        let mut scenes = 0;
+        for (name, domain) in named.iter().chain(DOMAINS.iter()) {
+            let polygon = mask_map(name, domain).polygon;
+            let flat = flat_vertices(&polygon);
+            let splits = Split::all(&polygon);
+            let halves: Vec<_> = splits.iter().flat_map(|split| split.halves).collect();
+            assert_eq!(splits.len(), flat.len(), "{name}");
+            assert_eq!(
+                halves.iter().collect::<HashSet<_>>().len(),
+                halves.len(),
+                "{name}: an edge has two flat ends"
+            );
+            let is_split = !flat.is_empty();
+            assert!(is_split || scenes >= SPLIT_SIDES.len(), "{name}");
+            if !is_split {
+                continue;
+            }
+            scenes += 1;
+            let most = if domain.sides().len() > 8 { 2 } else { 4 };
+            let found = valid_colourings(domain, most);
+            assert!(!found.is_empty(), "{name}");
+            let step = found.len().div_ceil(4);
+            for colouring in found.iter().step_by(step) {
+                let masks = masks_of(name, domain, colouring);
+                let name = format!("{name} {}", colouring.id());
+                for colour in 0..masks.colours {
+                    let name = format!("{name} colour {colour}");
+                    for size in [[90, 90], [97, 131], [150, 60]] {
+                        let [decided, all] = check_every_pixel(&name, &masks, colour, size, 1);
+                        assert!(20 * decided > 19 * all, "{name}: {decided} of {all}");
+                    }
+                }
+                let [decided, all] = check_every_pixel(&name, &masks, 0, [128, 128], 4);
+                assert!(2 * decided > all, "{name}: {decided} of {all}");
+            }
+        }
+        assert!(scenes >= SPLIT_SIDES.len() + 10, "{scenes}");
+    }
+
+    #[test]
+    fn sample_level_with_the_split_point_takes_the_first_half_in_spite_of_rounding() {
+        let corners = [
+            (-1.0, 1.0),
+            (-1.0, -1.0),
+            (0.3, -1.0),
+            (1.0, -1.0),
+            (1.0, 1.0),
+        ];
+        let code = |blue| [255, 0, blue];
+        let styles: Vec<EdgeStyle> = (0..5)
+            .map(|side| EdgeStyle {
+                class: usize::from(side),
+                code: code(side),
+                marks: [false; 2],
+            })
+            .collect();
+        for turn in [0.0, 0.7, 2.9] {
+            let turned = |(x, y): (f64, f64)| DVec2::from_angle(turn).rotate(DVec2::new(x, y));
+            let polygon = corners.map(turned);
+            let edges: Vec<Edge> = (0..5)
+                .map(|side| Edge::new(&polygon, side, &styles[side]))
+                .collect();
+            let splits = Split::all(&polygon);
+            assert_eq!(splits.len(), 1);
+            for (along, side) in [(-1e-3, 2), (-1e-14, 2), (0.0, 2), (1e-14, 2), (1e-3, 3)] {
+                for depth in [1e-3, 0.05, 0.09] {
+                    let point = turned((0.3 + along, depth - 1.0));
+                    let found = sample_colour(&edges, &splits, point, 0.1).to_srgb8();
+                    assert_eq!(found, code(side), "{turn}: {along} at {depth}");
+                }
+            }
+        }
     }
 
     const MASK_SIZES: [[u32; 2]; 2] = [[96, 96], [128, 64]];
