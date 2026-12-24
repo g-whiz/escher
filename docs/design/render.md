@@ -792,12 +792,12 @@ For each sample, `Masks::render` takes these steps:
 
 1. Compute the screen position by Section 5.1 and the point $p$ of the plane of $P$ by the inverse of the mask placement.
 2. When $p$ lies strictly outside the line of some edge, the sample is black.
-3. Otherwise take the edge $j$ whose line is nearest to $p$, the lowest index at a tie, at the distance $\delta_j$. When $\sigma \delta_j < S/64$, the sample lies in the border of edge $j$. It is black when the foot of the perpendicular from $p$ to edge $j$ lies at most a quarter of the length of the edge from a marked end, and takes the code colour of edge $j$ otherwise.
+3. Otherwise take the edge $j$ whose line is nearest to $p$, the lowest index at a tie, at the distance $\delta_j$. When edge $j$ is one half of a split side, replace $j$ by the half that the rule below gives, and keep the distance. When $\sigma \delta_j < S/64$, the sample lies in the border of edge $j$. It is black when the foot of the perpendicular from $p$ to edge $j$ lies at most a quarter of the length of the edge from a marked end, and takes the code colour of edge $j$ otherwise.
 4. Every other sample is white.
 
 A mask always uses the 4 by 4 sample grid, and each pixel is the mean of Section 5.6. It runs no fold.
 
-Step 3 is wrong where two edges of $P$ lie on one line, such as the halves of a side that a half-turn splits at its midpoint, as in `2*22`. Both edges are then equally near, up to rounding, so one half can take the code colour of the other, with missing or wrong marks. The user cannot match these edges by the mask, but the painted picture still lands in the right place, because the fill does not read the edges (point 69 of Section 12.3).
+Two consecutive edges of $P$ are the halves of a split side when they run in the same direction and the sine of the turn between them is below $10^{-9}$ in absolute value. In `2*22`, for example, a half-turn splits a side at its midpoint. The lines of both halves are equally near up to rounding, so the position of $p$ along the side chooses the half. It is the second half when $p$ lies past the vertex between them by more than $10^{-9}$ of the length of the whole side, and the first half otherwise.
 
 RND-58. `Masks::render` MUST compute each sample by the mask placement and the steps of this section, MUST give every edge of a seam class the same code colour and the marks of this section, and MUST read no render option, because an image fill reads its image through the same placement, the user matches the edges by their code colours and marks, and a mask that depended on the options of a later render would have to be painted again for each of them.
 
@@ -1519,7 +1519,7 @@ The tests form these layers:
 | Models and intrinsic borders | The parity and the wall distances of each pixel through the reference model maps | A view that puts a pixel in another tile, and a border that depends on the model or the size |
 | Group invariance | The image moved by an element of the group | A wrong view, pairing, or group |
 | Exact equalities | Images that must have equal bytes, such as every split into bands and the equal pictures of Sections 5.12, 5.14, and 5.15 | A colour that depends on its band, and a fill that changes another |
-| Masks and image fills | The mask polygon, the mask map, and its inverse in the reference, and the masks laid edge to edge | A wrong polygon rule, a map that is not one to one, a wrong mark, and a seam that does not match the masks |
+| Masks and image fills | The mask polygon, the mask map, and its inverse in the reference, and the masks laid edge to edge | A wrong polygon rule, a map that is not one to one, a wrong mark, a border of the wrong half of a split side, and a seam that does not match the masks |
 | Placed images | The image of `Paint::Image` for the default placement, and that of an image whose texels were moved for quarter turns and shifts by whole texels, each up to one stored step. Discs at the positions that the formula of Section 5.20 gives, and the colours on both sides of an edge at the points where the masks join | A wrong direction, unit, or order of the placement, a backing outside the tiles, and a seam that differs from the masks |
 | Locations and tiles | The rendered pixel at the same position, the regions that the drawn borders enclose, the number of basic tiles in each polygon, the same point after a drag, the distance of two tiles in the reference, the outline at border points and, with the fit, against the margin of a mask, and the masks on both sides of an edge | A second path from the screen to the tiling, a tile that is split, merged, or lost when the view moves, an outline that differs from the tile or the mask, and a wrong fit |
 | Decoding | Images and malformed streams that the tests write | A wrong expansion or orientation, a check after the allocation, and a panic |
@@ -1771,8 +1771,6 @@ Point 66. The centre mirror of a face with $2n$ sides is side $k + 1$ (`DEC-141`
 Point 67. The pictures of several face types keep on the ball only the direction toward edge 0 (Section 5.37). The alternative is that of point 62.
 
 Point 68. The constructions with several face types on `*n22` and `*222` are accepted (`DEC-140`, Section 5.35), while those with one face type stay refused (point 58). The alternative refuses them too.
-
-Point 69. Two edges on one line, such as the halves of a split side, can show the border of the wrong edge in a polygon mask (Section 5.19). The alternative chooses the nearest edge by its segment and not by its line, which corrects these borders and changes the files that `escher render-masks` writes for such domains (RND-94).
 
 ## 13. Security Considerations
 

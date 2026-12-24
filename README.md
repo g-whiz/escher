@@ -98,7 +98,7 @@ To paint a picture that fits its tiles exactly, start from a mask, which shows t
 1. Choose the symmetry, the tiles, their pattern, and their shape first, because the masks belong to them.
 2. Click `Export` above the tiling, and choose `Masks` under `Contents`.
 3. Type a path such as `/tmp/mask.png`, or click `Choose file`. Then click `Export masks`. Escher writes one mask for each letter, such as `mask-A.png` and `mask-B.png`.
-4. Paint over each mask in another program, also over its coloured borders. Borders of the same colour show which edges meet in the tiling, except where one straight side of the tile consists of two edges, as in `2*22`. Do not crop or stretch the image.
+4. Paint over each mask in another program, also over its coloured borders. Borders of the same colour show which edges meet in the tiling. Do not crop or stretch the image.
 5. Open each painted file as the picture of its letter. If you had moved, resized, or turned an earlier picture of that letter, click `Reset` in the panel for the pictures.
 
 For a mixture of polygons, use these masks and not those of `escher render-masks`, in which a smaller polygon fills only the middle.
