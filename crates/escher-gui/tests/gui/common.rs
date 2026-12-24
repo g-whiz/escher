@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use escher_gui::{App, MainWindow};
@@ -25,6 +25,11 @@ impl Fixture {
         Self::open_with(None)
     }
 
+    pub(crate) fn open_in(recovery_folder: &Path) -> Self {
+        init_no_event_loop();
+        Self::open_with(Some(recovery_folder.to_owned()))
+    }
+
     pub(crate) fn open_with(recovery_folder: Option<PathBuf>) -> Self {
         let fixture = Self {
             app: App::new(recovery_folder).expect("the window opens"),
@@ -43,6 +48,10 @@ impl Fixture {
             size: LogicalSize::new(width, height),
         });
         self.window().invoke_area_changed();
+    }
+
+    pub(crate) fn end(self) {
+        self.app.close();
     }
 
     pub(crate) fn window(&self) -> &MainWindow {
