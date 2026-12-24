@@ -16,11 +16,13 @@ use glam::DVec2;
 use crate::fit::Fits;
 use crate::gallery::Entry;
 use crate::look::Look;
+use crate::masks::MaskRequest;
 use crate::outline::Target;
 use crate::page::{Page, Shape, Size};
 use crate::project::Missing;
 use crate::search::Search;
 use crate::setup::Setup;
+use crate::slots::Pictures;
 use crate::source;
 use crate::symmetry::Symmetry;
 use crate::tiles::{Arrangement, Tiles};
@@ -402,6 +404,19 @@ impl Session {
         })
     }
 
+    pub(crate) fn mask_request(&self) -> Option<MaskRequest> {
+        let slots = &self.artwork.slots;
+        if slots.pictures() != Pictures::Shown {
+            return None;
+        }
+        Some(MaskRequest {
+            symmetry: self.artwork.symmetry.clone()?,
+            tiles: self.artwork.tiles.clone(),
+            count: slots.active(),
+            displaced: slots.displaced(),
+        })
+    }
+
     pub(crate) fn measure_canvas(&mut self, width: u32, height: u32) {
         if width > 0 && height > 0 {
             self.canvas = Size { width, height };
@@ -616,7 +631,9 @@ mod tests {
     use std::sync::Arc;
 
     use escher_group::SearchBudget;
-    use escher_render::{Colour, Fill, HyperbolicModel, RenderOptions, Renderer, Shading, View};
+    use escher_render::{
+        Colour, Fill, HyperbolicModel, PicturePlacement, RenderOptions, Renderer, Shading, View,
+    };
     use escher_scene::PolygonTiling;
     use escher_signature::Geometry;
     use glam::DVec2;
@@ -707,6 +724,58 @@ mod tests {
 
     fn centre(session: &Session) -> DVec2 {
         session.view().centre().truncate()
+    }
+
+    fn masks(session: &Session) -> Vec<Vec<u8>> {
+        let request = session.mask_request().expect("the tiles take pictures");
+        let set = request.tiles.masks(&request.symmetry);
+        let set = set.expect("the tiles have masks");
+        (0..)
+            .zip(0..request.count)
+            .map(|(slot, _)| {
+                let mut pixels = vec![0; 3 * 24 * 24];
+                let mask = set.mask(slot, 24).expect("the slot has a mask");
+                mask.render_rows(0, &mut pixels)
+                    .expect("the band is the mask");
+                pixels
+            })
+            .collect()
+    }
+
+    #[test]
+    fn masks_follow_the_tiles_and_neither_the_look_nor_the_view_nor_the_pictures() {
+        let mut session = session("*642");
+        let basic = masks(&session);
+        assert_eq!(basic.len(), 2);
+        session.choose_tiles(Some(1));
+        assert!(session.awaits_arrangement() && session.mask_request().is_none());
+        search(&mut session);
+        let before = masks(&session);
+        assert_eq!(before.len(), session.slots().active());
+        assert_ne!(before, basic);
+        put_picture(&mut session, 0);
+        session.set_look(Look::DEFAULT.with_border(0.0));
+        session.choose_model(HyperbolicModel::Klein);
+        session.set_page(Page {
+            shape: Shape::Typed,
+            ..session.page()
+        });
+        session.set_view(View::new(View::HOME.centre(), 1.0, 2.0).expect("the view is valid"));
+        assert_eq!(masks(&session), before);
+        let displaced = |session: &Session| {
+            let request = session.mask_request();
+            request.expect("the tiles take pictures").displaced
+        };
+        assert_eq!(displaced(&session), [0; 0]);
+        session.select(0);
+        let moved = PicturePlacement::new(DVec2::new(0.1, 0.0), 0.0, 1.0);
+        session.place_selected(moved.ok());
+        assert_eq!(displaced(&session), [0]);
+        assert_eq!(masks(&session), before);
+        session.place_selected(Some(PicturePlacement::default()));
+        assert_eq!(displaced(&session), [0; 0]);
+        session.receive_symmetry(symmetry("*22"));
+        assert!(session.mask_request().is_none());
     }
 
     #[test]

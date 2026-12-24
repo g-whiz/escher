@@ -1,9 +1,11 @@
 use std::fs::{self, File, Metadata, OpenOptions};
-use std::io::{self, ErrorKind};
+use std::io::{self, ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use crate::files::{readable, shown_name};
+
+const CHUNK: usize = 1 << 20;
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Stop {
@@ -81,6 +83,32 @@ impl PathKind {
     }
 }
 
+pub(crate) struct Part<'a> {
+    file: &'a mut File,
+    is_cancelled: &'a dyn Fn() -> bool,
+}
+
+impl Part<'_> {
+    fn check(&self) -> io::Result<()> {
+        if (self.is_cancelled)() {
+            Err(io::Error::other("the save is cancelled"))
+        } else {
+            Ok(())
+        }
+    }
+}
+
+impl Write for Part<'_> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.check()?;
+        self.file.write(&bytes[..bytes.len().min(CHUNK)])
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.file.flush()
+    }
+}
+
 impl Destination {
     pub(crate) fn unagreed(path: PathBuf) -> Self {
         Self {
@@ -113,11 +141,19 @@ impl Destination {
     pub(crate) fn save(
         &self,
         target: &Target,
-        write: impl FnOnce(&mut File) -> io::Result<()>,
+        write: impl FnOnce(&mut Part<'_>) -> io::Result<()>,
         is_cancelled: impl Fn() -> bool,
     ) -> Result<Stamp, Stop> {
+        if is_cancelled() {
+            return Err(Stop::Cancelled);
+        }
         let (mut file, temporary) = create_beside(target)?;
-        let written = write(&mut file)
+        let mut part = Part {
+            file: &mut file,
+            is_cancelled: &is_cancelled,
+        };
+        let written = write(&mut part)
+            .and_then(|()| part.check())
             .and_then(|()| file.sync_all())
             .and_then(|()| file.metadata());
         let saved = match written {
@@ -133,23 +169,31 @@ impl Destination {
         saved
     }
 
-    fn publish(&self, target: &Target, file: File, temporary: &Path) -> Result<(), Stop> {
+    pub(crate) fn confirm(&self, target: &Target) -> Result<Target, Stop> {
         match self.resolve()? {
-            Target::Existing(path) if *target == Target::Existing(path.clone()) => {
+            Target::Existing(path) if *target != Target::Existing(path.clone()) => {
+                Err(Stop::Exists(path))
+            }
+            Target::New(path) if path != target.path() => Err(Stop::Failed(
+                "its folder or link has changed in the meantime".to_owned(),
+            )),
+            present => Ok(present),
+        }
+    }
+
+    fn publish(&self, target: &Target, file: File, temporary: &Path) -> Result<(), Stop> {
+        match self.confirm(target)? {
+            Target::Existing(path) => {
                 path.metadata()
                     .and_then(|replaced| copy_permissions(&replaced, &file))
                     .map_err(|error| failed(&error))?;
                 drop(file);
                 fs::rename(temporary, path).map_err(|error| failed(&error))
             }
-            Target::Existing(path) => Err(Stop::Exists(path)),
-            Target::New(path) if path == target.path() => {
+            Target::New(path) => {
                 drop(file);
                 publish_new(temporary, &path, |from, to| fs::hard_link(from, to))
             }
-            Target::New(_) => Err(Stop::Failed(
-                "its folder or link has changed in the meantime".to_owned(),
-            )),
         }
     }
 
@@ -212,11 +256,10 @@ impl Target {
     }
 }
 
-pub(crate) fn saved_in(path: &Path) -> String {
-    let name = shown_name(path);
+pub(crate) fn saved_in(names: &str, path: &Path) -> String {
     let whole = std::path::absolute(path).unwrap_or_else(|_| path.to_owned());
     let folder = readable(whole.parent().unwrap_or(&whole).as_os_str());
-    format!("Saved {name} in the folder {folder}.")
+    format!("Saved {names} in the folder {folder}.")
 }
 
 pub(crate) fn not_saved(path: &Path, reason: &str) -> String {
@@ -244,7 +287,7 @@ pub(crate) fn with_extension(path: PathBuf, extension: &str) -> PathBuf {
     }
 }
 
-fn names_a_folder(path: &Path) -> bool {
+pub(crate) fn names_a_folder(path: &Path) -> bool {
     let last = path.as_os_str().as_encoded_bytes().last();
     last.is_some_and(|&last| std::path::is_separator(char::from(last)))
 }
@@ -327,10 +370,13 @@ fn failed(error: &io::Error) -> Stop {
 
 #[cfg(test)]
 mod tests {
+    use core::cell::Cell;
     use std::io::{self, ErrorKind, Write as _};
     use std::path::{Path, PathBuf};
 
-    use super::{Agreement, Destination, Stop, Target, failed, publish_new, with_extension};
+    use super::{
+        Agreement, CHUNK, Destination, Part, Stop, Target, failed, publish_new, with_extension,
+    };
 
     struct Folder(PathBuf);
 
@@ -378,7 +424,7 @@ mod tests {
         meanwhile: impl FnOnce(),
     ) -> Result<(), Stop> {
         let target = destination.check()?;
-        let write = |file: &mut std::fs::File| {
+        let write = |file: &mut Part<'_>| {
             meanwhile();
             file.write_all(text.as_bytes())
         };
@@ -439,8 +485,7 @@ mod tests {
         let path = folder.0.join("a.escher");
         let new = Destination::unagreed(path.clone());
         let target = new.check().expect("the file may be written");
-        let write =
-            |text: &'static str| move |file: &mut std::fs::File| file.write_all(text.as_bytes());
+        let write = |text: &'static str| move |file: &mut Part<'_>| file.write_all(text.as_bytes());
         let stamp = new.save(&target, write("first"), || false);
         let real = path.canonicalize().expect("the file exists");
         let own = |stamp| Destination {
@@ -498,10 +543,33 @@ mod tests {
             || false,
         );
         assert_eq!(full, Err(Stop::Failed("the disk is full".to_owned())));
-        let cancelled = agreed.save(&target, |file| file.write_all(b"new"), || true);
-        assert_eq!(cancelled, Err(Stop::Cancelled));
         assert_eq!(content(&path), "old");
         assert_eq!(folder.names(), ["a.png"]);
+        let unwritten = agreed.save(&target, |_| panic!("the save starts"), || true);
+        assert_eq!(unwritten, Err(Stop::Cancelled));
+        let part = || {
+            let mut names = folder.names().into_iter();
+            names.find(|name| name.contains(".part"))
+        };
+        let length = || {
+            let size = |name| folder.0.join(name).metadata().map(|file| file.len());
+            part().map(|name| size(name).expect("the file exists"))
+        };
+        let chunk = u64::try_from(CHUNK).expect("a chunk is small");
+        let content_length = 3 * chunk;
+        let bytes = vec![7; 3 * CHUNK];
+        for cancelled_at in [0, chunk, 2 * chunk, content_length] {
+            let last = Cell::new(None);
+            let is_cancelled = || {
+                last.set(length());
+                last.get() == Some(cancelled_at)
+            };
+            let cancelled = agreed.save(&target, |file| file.write_all(&bytes), is_cancelled);
+            assert_eq!(cancelled, Err(Stop::Cancelled));
+            assert_eq!(last.get(), Some(cancelled_at));
+            assert_eq!(content(&path), "old");
+            assert_eq!(folder.names(), ["a.png"]);
+        }
     }
 
     #[test]

@@ -136,7 +136,7 @@ pub use error::{Error, ErrorKind, Result};
 pub use fold::{Fold, fold};
 pub use image::Image;
 pub use location::{Location, Tile};
-pub use mask::Masks;
+pub use mask::{Mask, Masks};
 pub use options::{BorderUnit, HyperbolicModel, RenderOptions, RenderOptionsBuilder, Shading};
 pub use renderer::{RenderStats, Renderer};
 pub use texture::PicturePlacement;
@@ -148,7 +148,7 @@ pub use wythoff::{Wythoff, WythoffFill};
 mod tests {
     use super::{
         BorderUnit, Colour, CosetFill, EdgeMeeting, Error, ErrorKind, FaceType, Fill, Fold,
-        HyperbolicModel, Image, Location, Masks, Paint, PicturePlacement, RenderOptions,
+        HyperbolicModel, Image, Location, Mask, Masks, Paint, PicturePlacement, RenderOptions,
         RenderOptionsBuilder, RenderStats, Renderer, Shading, Tile, View, WholeFace, WholeFaceFill,
         Wythoff, WythoffFill,
     };
@@ -162,6 +162,7 @@ mod tests {
         assert_auto_traits::<CosetFill>();
         assert_auto_traits::<Paint>();
         assert_auto_traits::<Image>();
+        assert_auto_traits::<Mask>();
         assert_auto_traits::<Masks>();
         assert_auto_traits::<RenderOptions>();
         assert_auto_traits::<RenderOptionsBuilder>();

@@ -3,19 +3,20 @@ use std::io::Write as _;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::thread::JoinHandle;
+use std::time::Duration;
 
 use escher_render::encode_png;
 use rayon::{ThreadPool, ThreadPoolBuilder};
 
 use crate::error::{Error, Result};
 use crate::mailbox::{Delivery, Mailbox};
+use crate::masks::{ExportedMasks, MaskExport};
 use crate::news::NewsSender;
-use crate::painter::{Quality, draw_rows, renderer};
-use crate::save::{Destination, PathKind, Stop};
+use crate::painter::{Quality, draw_rows, renderer, rows_of};
+use crate::save::{Destination, Part, PathKind, Stop};
 use crate::session::Request;
 use crate::symmetry::explained;
-use crate::threads::{Cancel, spawn};
+use crate::threads::{CLOSING_LIMIT, Cancel, spawn};
 
 #[derive(Debug)]
 pub(crate) struct Export {
@@ -31,16 +32,28 @@ pub(crate) struct Exported {
     pub(crate) result: core::result::Result<(), Stop>,
 }
 
+#[derive(Debug)]
+pub(crate) enum Work {
+    Image(Box<Export>),
+    Masks(MaskExport),
+}
+
+#[derive(Debug)]
+pub(crate) enum Outcome {
+    Image(Exported),
+    Masks(ExportedMasks),
+}
+
 #[derive(Debug, Default)]
 struct Job {
-    waiting: Option<(Export, Cancel)>,
+    waiting: Option<(Work, Cancel)>,
 }
 
 #[derive(Debug)]
 pub(crate) struct Exporter {
     jobs: Arc<Mailbox<Job>>,
     cancel: RefCell<Cancel>,
-    thread: RefCell<Option<JoinHandle<()>>>,
+    ended: Arc<Mailbox<()>>,
 }
 
 impl Exporter {
@@ -54,32 +67,38 @@ impl Exporter {
         let exporter = Self {
             jobs: Arc::default(),
             cancel: RefCell::default(),
-            thread: RefCell::default(),
+            ended: Arc::default(),
         };
         let jobs = Arc::clone(&exporter.jobs);
-        let thread = spawn("export", move || {
+        let ended = Arc::clone(&exporter.ended);
+        spawn("export", move || {
             while let Delivery::Content(job) = jobs.wait(None) {
-                let Some((export, cancel)) = job.waiting else {
+                let Some((work, cancel)) = job.waiting else {
                     continue;
                 };
-                let tell = |percent| {
-                    sender.tell(|news| news.progress = news.progress.max(Some(percent)));
+                let tell = |progress| {
+                    sender.tell(|news| news.progress = news.progress.max(Some(progress)));
                 };
-                let result = export.run(&pool, &cancel, tell);
-                let path = export.destination.path;
-                let kind = PathKind::of(&path);
-                let done = Exported { path, kind, result };
+                let done = match work {
+                    Work::Image(export) => {
+                        let result = export.run(&pool, &cancel, tell);
+                        let path = export.destination.path;
+                        let kind = PathKind::of(&path);
+                        Outcome::Image(Exported { path, kind, result })
+                    }
+                    Work::Masks(export) => Outcome::Masks(export.run(&pool, &cancel, tell)),
+                };
                 sender.tell(|news| news.exported = Some(done));
             }
+            ended.close();
         })?;
-        exporter.thread.replace(Some(thread));
         Ok(exporter)
     }
 
-    pub(crate) fn give(&self, export: Export) {
+    pub(crate) fn give(&self, work: Work) {
         let cancel = Cancel::default();
         self.cancel.replace(cancel.clone());
-        self.jobs.put(|job| job.waiting = Some((export, cancel)));
+        self.jobs.put(|job| job.waiting = Some((work, cancel)));
     }
 
     pub(crate) fn cancel(&self) {
@@ -87,14 +106,13 @@ impl Exporter {
     }
 
     pub(crate) fn close(&self) {
+        self.close_within(CLOSING_LIMIT);
+    }
+
+    fn close_within(&self, limit: Duration) {
         self.cancel();
         self.jobs.close();
-        let thread = self.thread.take();
-        #[expect(
-            let_underscore_drop,
-            reason = "a thread that panicked has ended as well, and the window is closed"
-        )]
-        let _ = thread.map(JoinHandle::join);
+        self.ended.wait(Some(limit));
     }
 }
 
@@ -119,10 +137,7 @@ impl Export {
         let file =
             encode_png(width, height, &pixels).map_err(|error| Stop::Failed(explained(&error)))?;
         drop(pixels);
-        if is_cancelled() {
-            return Err(Stop::Cancelled);
-        }
-        let write = |part: &mut std::fs::File| part.write_all(&file);
+        let write = |part: &mut Part<'_>| part.write_all(&file);
         self.destination
             .save(&target, write, is_cancelled)
             .map(drop)
@@ -154,7 +169,7 @@ impl Export {
         };
         draw_rows(
             pool,
-            &renderer,
+            rows_of(&renderer),
             request.height,
             &mut pixels,
             is_cancelled,
@@ -180,8 +195,9 @@ mod tests {
     use glam::{DVec2, DVec3};
     use rayon::{ThreadPool, ThreadPoolBuilder};
 
-    use super::{Export, Exporter};
+    use super::{Export, Exporter, Outcome, Work};
     use crate::look::Look;
+    use crate::mailbox::Delivery;
     use crate::news::NewsSender;
     use crate::save::{Agreement, Destination, PathKind, Stop};
     use crate::session::Request;
@@ -325,10 +341,10 @@ mod tests {
         let kind = |name: &str| {
             let mut export = export(&folder, 20, 10);
             export.destination.path = folder.join(name);
-            exporter.give(export);
+            exporter.give(Work::Image(Box::new(export)));
             let start = Instant::now();
             loop {
-                if let Some(exported) = sender.take().exported {
+                if let Some(Outcome::Image(exported)) = sender.take().exported {
                     assert!(matches!(exported.result, Err(Stop::Exists(_))));
                     return exported.kind;
                 }
@@ -344,7 +360,8 @@ mod tests {
             std::os::unix::fs::symlink(folder.join("a.png"), link).expect("the link is made");
             assert_eq!(kind("b.png"), PathKind::Link);
         }
-        exporter.close();
+        exporter.close_within(PATIENCE);
+        assert_eq!(exporter.ended.wait(Some(Duration::ZERO)), Delivery::Closed);
         std::fs::remove_dir_all(&folder).expect("the folder is removed");
     }
 
@@ -352,13 +369,34 @@ mod tests {
     fn close_cancels_the_export_and_waits_for_its_end() {
         let folder = folder("close");
         let exporter = Exporter::start(NewsSender::new(|| {})).expect("the thread starts");
-        exporter.give(export(&folder, 6000, 6000));
-        exporter.close();
-        assert!(exporter.thread.borrow().is_none());
-        assert_eq!(Arc::strong_count(&exporter.jobs), 1);
+        exporter.give(Work::Image(Box::new(export(&folder, 6000, 6000))));
+        exporter.close_within(PATIENCE);
+        assert_eq!(exporter.ended.wait(Some(Duration::ZERO)), Delivery::Closed);
         let files = std::fs::read_dir(&folder).expect("the folder is read");
         assert_eq!(files.count(), 0);
         std::fs::remove_dir_all(&folder).expect("the folder is removed");
+    }
+
+    #[test]
+    fn close_leaves_an_export_that_does_not_end() {
+        let (release, blocked) = std::sync::mpsc::channel::<()>();
+        let blocked = Mutex::new(blocked);
+        let sender = NewsSender::new(move || {
+            let blocked = blocked.lock().expect("no test panicked");
+            blocked.recv().expect("the test releases the thread");
+        });
+        let exporter = Exporter::start(sender.clone()).expect("the thread starts");
+        let folder = std::env::temp_dir().join("escher-no-such-folder");
+        exporter.give(Work::Image(Box::new(export(&folder, 20, 10))));
+        let start = Instant::now();
+        while sender.take().exported.is_none() {
+            assert!(start.elapsed() < PATIENCE, "no answer");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        exporter.close_within(Duration::from_millis(1));
+        assert_eq!(exporter.ended.wait(Some(Duration::ZERO)), Delivery::Quiet);
+        release.send(()).expect("the thread still waits");
+        assert_eq!(exporter.ended.wait(Some(PATIENCE)), Delivery::Closed);
     }
 
     #[test]

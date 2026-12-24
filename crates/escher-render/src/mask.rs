@@ -10,7 +10,7 @@ use glam::{DMat3, DVec2, DVec3};
 use crate::colour::{Colour, checked_presentation, encode};
 use crate::error::{Error, MASKS, RENDER_MASK, Result};
 use crate::image::Placement;
-use crate::options::check_size;
+use crate::options::{check_rows, check_size};
 
 pub(crate) const MASK_GRID: u32 = 4;
 
@@ -146,12 +146,25 @@ impl Masks {
     /// [`RenderOptionsBuilder::size`](crate::RenderOptionsBuilder::size) for
     /// the size, with their kinds.
     pub fn render(&self, colour: u32, width: u32, height: u32) -> Result<Vec<u8>> {
+        self.mask(colour, width, height).map(|mask| mask.render())
+    }
+
+    /// Returns the mask of a colour, counted from 0, at the given size, ready
+    /// to be drawn in bands of rows.
+    ///
+    /// Use it for a large mask that several threads draw or that a user can
+    /// cancel. Its pixels are those of [`render`](Masks::render).
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`render`](Masks::render).
+    pub fn mask(&self, colour: u32, width: u32, height: u32) -> Result<Mask> {
         let index = usize::try_from(colour)
             .ok()
             .filter(|&index| index < self.colours)
             .ok_or_else(|| Error::mask_colour(colour, self.count()))?;
         check_size(width, height).map_err(|error| error.during(RENDER_MASK))?;
-        Ok(self.mask(index, width, height, MASK_GRID))
+        Ok(self.with_grid(index, width, height, MASK_GRID))
     }
 
     fn edge_styles_of(&self, colour: usize) -> &[EdgeStyle] {
@@ -161,8 +174,8 @@ impl Masks {
             .unwrap_or_default()
     }
 
-    fn mask(&self, colour: usize, width: u32, height: u32, grid: u32) -> Vec<u8> {
-        draw_mask(
+    fn with_grid(&self, colour: usize, width: u32, height: u32, grid: u32) -> Mask {
+        Mask::new(
             &self.polygon,
             Placement::new(&self.polygon, width, height),
             self.edge_styles_of(colour),
@@ -174,56 +187,141 @@ impl Masks {
     }
 }
 
-pub(crate) fn draw_mask(
-    polygon: &[DVec2],
+/// One mask at one size, which draws itself in bands of rows.
+///
+/// [`Masks::mask`] returns the mask of a colour, and
+/// [`WholeFaceFill::picture_mask`](crate::WholeFaceFill::picture_mask) that
+/// of a picture on the faces of a tiling. A large mask takes seconds, so a
+/// caller can draw its bands on several threads and stop between two of them.
+///
+/// # Examples
+///
+/// ```
+/// use escher_domain::FundamentalDomain;
+/// use escher_group::{ColouringSet, IndexLimit, SearchBudget, colourings_of_index};
+/// use escher_render::Masks;
+/// use escher_signature::Signature;
+///
+/// let domain = FundamentalDomain::build(&"*642".parse::<Signature>()?)?;
+/// let presentation = domain.side_presentation()?;
+/// let found = colourings_of_index(&presentation, ColouringSet::ValidClasses, IndexLimit::new(2)?, SearchBudget::DEFAULT)?;
+/// let colouring = found.list().first().ok_or("no colouring")?;
+/// let masks = Masks::new(&domain, colouring)?;
+/// let mask = masks.mask(0, 32, 32)?;
+/// let mut pixels = vec![0; 3 * 32 * 32];
+/// for (row, band) in (0..).zip(pixels.chunks_exact_mut(3 * 32)) {
+///     mask.render_rows(row, band)?;
+/// }
+/// assert_eq!(pixels, masks.render(0, 32, 32)?);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+#[derive(Clone, Debug)]
+pub struct Mask {
+    edges: Vec<Edge>,
     placement: Placement,
-    styles: &[EdgeStyle],
+    depth: f64,
     tick: Tick,
-    width: u32,
     height: u32,
+    row_bytes: usize,
     grid: u32,
-) -> Vec<u8> {
-    let edges: Vec<Edge> = styles
-        .iter()
-        .enumerate()
-        .map(|(side, style)| Edge::new(polygon, side, style))
-        .collect();
-    let border = BORDER_FRACTION * f64::from(width.min(height));
-    let weight = f64::from(grid * grid);
-    let row_bytes = 3 * usize::try_from(width).unwrap_or(usize::MAX);
-    let rows = usize::try_from(height).unwrap_or(usize::MAX);
-    let depth = border / placement.scale();
-    let strip = match tick {
-        Tick::Absent => None,
-        Tick::OnEdgeZero => Some(TickStrip::new(&edges[0], depth)),
-    };
-    let mut pixels = vec![0; row_bytes * rows];
-    for (row, bytes) in (0..).zip(pixels.chunks_exact_mut(row_bytes)) {
-        for (column, pixel) in (0..).zip(bytes.as_chunks_mut::<3>().0) {
-            let mut sum = [0.0; 3];
-            for down in 0..grid {
-                for across in 0..grid {
-                    let position = DVec2::new(
-                        f64::from(column) + (f64::from(across) + 0.5) / f64::from(grid),
-                        f64::from(row) + (f64::from(down) + 0.5) / f64::from(grid),
-                    );
-                    let point = placement.point(position);
-                    let value = if strip.is_some_and(|strip| strip.contains(&edges, point)) {
-                        Colour::BLACK
-                    } else {
-                        sample_colour(&edges, point, depth)
-                    };
-                    for (total, channel) in sum.iter_mut().zip(value.linear()) {
-                        *total += channel;
-                    }
-                }
-            }
-            *pixel = sum.map(|total| encode(total / weight));
-        }
-    }
-    pixels
 }
 
+impl Mask {
+    pub(crate) fn new(
+        polygon: &[DVec2],
+        placement: Placement,
+        styles: &[EdgeStyle],
+        tick: Tick,
+        width: u32,
+        height: u32,
+        grid: u32,
+    ) -> Self {
+        let edges = styles
+            .iter()
+            .enumerate()
+            .map(|(side, style)| Edge::new(polygon, side, style))
+            .collect();
+        let border = BORDER_FRACTION * f64::from(width.min(height));
+        Self {
+            edges,
+            placement,
+            depth: border / placement.scale(),
+            tick,
+            height,
+            row_bytes: 3 * usize::try_from(width).unwrap_or(usize::MAX),
+            grid,
+        }
+    }
+
+    /// Draws a band of whole rows of the mask into a buffer that the caller
+    /// owns.
+    ///
+    /// The band starts at row `first_row`, counted from the top row 0, and
+    /// has as many rows as the buffer holds. The buffer receives 3 bytes per
+    /// pixel, red, green, and blue in 8-bit sRGB, row by row from the top.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error of kind
+    /// [`ErrorKind::InvalidBuffer`](crate::ErrorKind::InvalidBuffer) when the
+    /// buffer is empty or its length is not a multiple of 3 times the width,
+    /// or when the band extends past the last row of the mask. The buffer is
+    /// then left unchanged.
+    pub fn render_rows(&self, first_row: u32, pixels: &mut [u8]) -> Result<()> {
+        check_rows(first_row, pixels.len(), self.row_bytes, self.height)
+            .map_err(|error| error.during(RENDER_MASK))?;
+        self.fill(first_row, pixels);
+        Ok(())
+    }
+
+    pub(crate) fn render(&self) -> Vec<u8> {
+        let rows = usize::try_from(self.height).unwrap_or(usize::MAX);
+        let mut pixels = vec![0; self.row_bytes * rows];
+        self.fill(0, &mut pixels);
+        pixels
+    }
+
+    fn fill(&self, first_row: u32, pixels: &mut [u8]) {
+        let Self {
+            edges,
+            placement,
+            depth,
+            grid,
+            ..
+        } = self;
+        let (depth, grid) = (*depth, *grid);
+        let weight = f64::from(grid * grid);
+        let strip = match self.tick {
+            Tick::Absent => None,
+            Tick::OnEdgeZero => Some(TickStrip::new(&edges[0], depth)),
+        };
+        for (row, bytes) in (first_row..).zip(pixels.chunks_exact_mut(self.row_bytes)) {
+            for (column, pixel) in (0..).zip(bytes.as_chunks_mut::<3>().0) {
+                let mut sum = [0.0; 3];
+                for down in 0..grid {
+                    for across in 0..grid {
+                        let position = DVec2::new(
+                            f64::from(column) + (f64::from(across) + 0.5) / f64::from(grid),
+                            f64::from(row) + (f64::from(down) + 0.5) / f64::from(grid),
+                        );
+                        let point = placement.point(position);
+                        let value = if strip.is_some_and(|strip| strip.contains(edges, point)) {
+                            Colour::BLACK
+                        } else {
+                            sample_colour(edges, point, depth)
+                        };
+                        for (total, channel) in sum.iter_mut().zip(value.linear()) {
+                            *total += channel;
+                        }
+                    }
+                }
+                *pixel = sum.map(|total| encode(total / weight));
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
 struct Edge {
     start: DVec2,
     direction: DVec2,
@@ -658,7 +756,7 @@ mod tests {
     use proptest::prelude::{ProptestConfig, any, prop, prop_assert, proptest};
 
     use super::{
-        EdgeStyle, MASK_GRID, MaskMap, Masks, Tick, code_colour, draw_mask, neighbour_pairs,
+        EdgeStyle, MASK_GRID, Mask, MaskMap, Masks, Tick, code_colour, neighbour_pairs,
         seam_classes,
     };
     use crate::colour::{Colour, CosetFill, Fill, Paint, decode_table};
@@ -1165,7 +1263,7 @@ mod tests {
             let masks = masks_of(name, domain, colouring);
             for [width, height] in MASK_SIZES {
                 for colour in 0..masks.colours {
-                    let pixels = masks.mask(colour, width, height, 1);
+                    let pixels = masks.with_grid(colour, width, height, 1).render();
                     let name = format!("{name} {} colour {colour}", colouring.id());
                     check_mask_content(
                         &name,
@@ -1352,7 +1450,7 @@ mod tests {
                     }
                 }
                 for size in MASK_SIZES {
-                    let pixels = draw_mask(
+                    let pixels = Mask::new(
                         face.polygon(),
                         Placement::new(face.polygon(), size[0], size[1]),
                         &styles,
@@ -1360,7 +1458,8 @@ mod tests {
                         size[0],
                         size[1],
                         1,
-                    );
+                    )
+                    .render();
                     check_mask_content(
                         &name,
                         (
@@ -1374,7 +1473,7 @@ mod tests {
                         &mut content,
                     );
                 }
-                let pixels = draw_mask(
+                let pixels = Mask::new(
                     face.polygon(),
                     Placement::new(face.polygon(), TICK_SIZE, TICK_SIZE),
                     &styles,
@@ -1382,7 +1481,8 @@ mod tests {
                     TICK_SIZE,
                     TICK_SIZE,
                     1,
-                );
+                )
+                .render();
                 let placement = ExactPlacement::new(&exact.polygon, TICK_SIZE, TICK_SIZE);
                 check_tick(
                     &mut reference,
@@ -1576,7 +1676,7 @@ mod tests {
                     for size in MASK_SIZES {
                         let placement =
                             Placement::arrangement(&polygons, size[0], size[1])[picture];
-                        let pixels = draw_mask(
+                        let pixels = Mask::new(
                             polygon,
                             placement,
                             styles,
@@ -1584,7 +1684,8 @@ mod tests {
                             size[0],
                             size[1],
                             1,
-                        );
+                        )
+                        .render();
                         check_mask_content(
                             &name,
                             (polygon, placement),
@@ -1595,7 +1696,7 @@ mod tests {
                             &mut content,
                         );
                     }
-                    let pixels = draw_mask(
+                    let pixels = Mask::new(
                         polygon,
                         Placement::arrangement(&polygons, TICK_SIZE, TICK_SIZE)[picture],
                         styles,
@@ -1603,7 +1704,8 @@ mod tests {
                         TICK_SIZE,
                         TICK_SIZE,
                         1,
-                    );
+                    )
+                    .render();
                     check_tick(
                         &mut reference,
                         &name,
@@ -1867,7 +1969,9 @@ mod tests {
             let pixels = golden.pixels();
             assert_eq!(
                 pixels,
-                masks.mask(colour, GOLDEN_SIZE, GOLDEN_SIZE, MASK_GRID),
+                masks
+                    .with_grid(colour, GOLDEN_SIZE, GOLDEN_SIZE, MASK_GRID)
+                    .render(),
                 "{}",
                 golden.file
             );

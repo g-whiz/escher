@@ -217,7 +217,7 @@ impl RenderWorker {
         let mut pixels = SharedPixelBuffer::new(width, height);
         let bytes = pixels.make_mut_bytes();
         let stops = || pass == Pass::Full && self.canvas_is_outdated();
-        match draw_rows(&self.pool, &renderer, height, bytes, stops, || {}) {
+        match draw_rows(&self.pool, rows_of(&renderer), height, bytes, stops, || {}) {
             Ok(()) => Ok(Some(Frame {
                 pixels,
                 shown: Shown {
@@ -344,9 +344,15 @@ impl From<Pass> for Quality {
     }
 }
 
+pub(crate) fn rows_of(
+    renderer: &Renderer,
+) -> impl Fn(u32, &mut [u8]) -> escher_render::Result<()> + Sync {
+    |row, band| renderer.render_rows(row, band).map(drop)
+}
+
 pub(crate) fn draw_rows(
     pool: &ThreadPool,
-    renderer: &Renderer,
+    draw: impl Fn(u32, &mut [u8]) -> escher_render::Result<()> + Sync,
     height: u32,
     pixels: &mut [u8],
     stops: impl Fn() -> bool + Sync,
@@ -361,7 +367,7 @@ pub(crate) fn draw_rows(
                 if stops() {
                     return Err(None);
                 }
-                renderer.render_rows(row, band).map_err(Some)?;
+                draw(row, band).map_err(Some)?;
                 row_drawn();
                 Ok(())
             })

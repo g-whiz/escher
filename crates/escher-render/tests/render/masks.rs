@@ -89,6 +89,35 @@ fn render_refuses_a_colour_at_or_above_the_count_and_a_size_outside_the_limits()
     assert_eq!(mask(&four, 0, 16384, 1).len(), 3 * 16384);
 }
 
+#[test]
+fn bands_of_a_mask_join_to_the_mask_and_a_band_outside_it_is_refused() {
+    let triangle = domain_with_settings("*642", &[]);
+    let four = masks(&triangle, &golden_colouring(&triangle, "4a"));
+    let mask = four
+        .mask(2, 20, 30)
+        .unwrap_or_else(|error| panic!("{error}"));
+    let mut pixels = vec![0; 3 * 20 * 30];
+    for (row, band) in [0, 7, 14, 21, 28]
+        .into_iter()
+        .zip(pixels.chunks_mut(7 * 60))
+    {
+        mask.render_rows(row, band)
+            .unwrap_or_else(|error| panic!("{error}"));
+    }
+    let whole = four
+        .render(2, 20, 30)
+        .unwrap_or_else(|error| panic!("{error}"));
+    assert!(pixels == whole);
+    for (row, length) in [(0, 0), (0, 59), (29, 120), (u32::MAX, 60)] {
+        let mut band = vec![7; length];
+        let refused = mask
+            .render_rows(row, &mut band)
+            .map_err(|error| error.kind());
+        assert_eq!(refused, Err(ErrorKind::InvalidBuffer), "{row} {length}");
+        assert!(band.iter().all(|&byte| byte == 7));
+    }
+}
+
 const NO_POLYGON: [&str; 11] = [
     "*22", "*55", "22", "55", "5x", "x", "*", "1", "*222", "222", "2*",
 ];

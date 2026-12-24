@@ -62,9 +62,10 @@ const MODELS: [(HyperbolicModel, &str); 4] = [
 /// until the event loop runs. Another thread reads the pictures that the artist
 /// opens, one shows the file dialogs, one searches the colourings of the tiles
 /// and how the pictures lie on the polygons of a tiling, and one writes the
-/// tiling to a file when the artist exports it. Each thread ends after the
+/// tiling or the masks of its pictures to files when the artist exports them.
+/// Each thread ends after the
 /// value is dropped and its present work is done, and a running export is
-/// cancelled. [`close`](Self::close) also waits until that export has ended.
+/// cancelled. [`close`](Self::close) also gives that export a moment to end.
 ///
 /// The type is neither `Send` nor `Sync`, because a window belongs to the
 /// thread that made it.
@@ -114,11 +115,11 @@ impl App {
         Ok(Self { window, controller })
     }
 
-    /// Cancels a running export and waits until it has ended, so that no
-    /// temporary file stays beside the file that it was to write. A running
-    /// save of a project is not cancelled, and this waits until the file is
-    /// complete. When the artist chose to close without it, this waits about a
-    /// second at most, so that the save can remove its temporary file.
+    /// Cancels a running export and waits about a second at most until it has
+    /// ended, so that it can remove its temporary file. A running save of a
+    /// project is not cancelled, and this waits until the file is complete.
+    /// When the artist chose to close without it, this waits as long as for an
+    /// export.
     ///
     /// Call it after the event loop ends. The threads end without it as well,
     /// but a process that ends first can leave the temporary file or lose the
@@ -668,6 +669,7 @@ impl Controller {
                     }
                 }
                 Chosen::Target(target) => self.export_panel.receive_target(&window, target),
+                Chosen::MaskTarget(path) => self.export_panel.receive_mask_target(&window, path),
                 Chosen::Project(path) => self.receive_project_path(path),
                 Chosen::ProjectTarget(target) => self.receive_project_target(target),
             }
@@ -860,6 +862,68 @@ mod tests {
         assert_eq!(panel.new_side(pixels), None);
         assert_eq!(panel.new_side(75), Some(75));
         assert_eq!(panel.new_side(75), None);
+    }
+
+    #[test]
+    fn answer_of_the_save_dialog_names_the_masks_and_agrees_to_no_file() {
+        init_no_event_loop();
+        let (window, controller) = assemble().expect("the window opens");
+        let folder = format!("escher-mask-dialog-{}", std::process::id());
+        let folder = std::env::temp_dir().join(folder);
+        std::fs::create_dir_all(&folder).expect("the folder is made");
+        let old = folder.join("chosen-A.png");
+        std::fs::write(&old, "old").expect("the file is written");
+        let state = window.global::<ExportState<'_>>();
+        let start = Instant::now();
+        let wait = |done: &dyn Fn() -> bool| {
+            while !done() {
+                assert!(start.elapsed() < PATIENCE, "no answer");
+                std::thread::sleep(Duration::from_millis(1));
+                window.invoke_news_arrived();
+            }
+        };
+        let export = || {
+            state.invoke_start_masks();
+            wait(&|| !state.get_busy());
+            state.get_stage()
+        };
+        let choose = |path: Option<PathBuf>| {
+            controller.sender.tell(|news| {
+                news.chosen = Some(Chosen::MaskTarget(path));
+            });
+            window.invoke_news_arrived();
+        };
+        wait(&|| controller.session.borrow().mask_request().is_some());
+        state.set_mask_side(shown_text("16"));
+        state.set_mask_path(shown_text("kept.png"));
+        state.invoke_choose_mask_file();
+        assert!(window.get_dialog_open());
+        choose(None);
+        assert!(!window.get_dialog_open());
+        assert_ne!(state.get_note(), "");
+        assert_eq!(state.get_mask_path().text, "kept.png");
+        choose(Some(folder.join("chosen")));
+        let shown = folder.join("chosen.png");
+        assert_eq!(state.get_mask_path().text, shown.to_string_lossy().as_ref());
+        assert_eq!(export(), ExportStage::Asking);
+        assert_eq!(std::fs::read(&old).expect("the file is read"), b"old");
+        let typed = folder.join("typed.png");
+        state.set_mask_path(shown_text(typed.to_string_lossy().as_ref()));
+        state.invoke_path_edited();
+        assert_eq!(export(), ExportStage::Saved);
+        assert!(folder.join("typed-A.png").is_file());
+        assert_eq!(std::fs::read(&old).expect("the file is read"), b"old");
+        #[cfg(target_os = "linux")]
+        {
+            use std::os::unix::ffi::OsStringExt as _;
+
+            let name = std::ffi::OsString::from_vec(b"raw\xff.png".to_vec());
+            choose(Some(folder.join(name)));
+            assert_eq!(export(), ExportStage::Saved);
+            let written = std::ffi::OsString::from_vec(b"raw\xff-A.png".to_vec());
+            assert!(folder.join(written).is_file());
+        }
+        std::fs::remove_dir_all(&folder).expect("the folder is removed");
     }
 
     #[test]

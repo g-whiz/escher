@@ -454,6 +454,13 @@ impl Placement {
         least(&mut polygons.iter()) / own
     }
 
+    pub(crate) fn magnified(self, factor: f64) -> Self {
+        Self {
+            scale: factor * self.scale,
+            ..self
+        }
+    }
+
     pub(crate) fn scale(&self) -> f64 {
         self.scale
     }

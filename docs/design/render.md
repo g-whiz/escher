@@ -101,7 +101,7 @@ Colourings and masks:
 - meet: Edge $j$ of colour $a$ meets edge $p$ of colour $b$ when some tile of colour $a$ has, across its side $j$, a tile of colour $b$ whose side $p$ lies there, with $p$ the partner of $j$.
 - seam class: A class of the smallest equivalence on the pairs (colour, side) under which two edges that meet are equivalent.
 - code colour, mark: The border colour of a seam class, and the black part of a border at the marked end of an edge (Section 5.19).
-- polygon mask: The image of one colour that `Masks::render` draws.
+- polygon mask: The image of one colour that `Masks` draws.
 
 Wythoff constructions and whole faces:
 
@@ -118,7 +118,7 @@ Wythoff constructions and whole faces:
 - turned neighbour, mirrored neighbour: A neighbour whose picture is moved by an isometry that preserves or reverses orientation, as the masks show the pictures.
 - flat face polygon: The regular polygon $Q$, or $Q_X$ for picture $X$, on which the user paints the picture.
 - face mask map: The map from a face onto its flat face polygon (Section 5.31).
-- face mask: The image that `WholeFace::render_mask` draws for one picture.
+- face mask: The image that `WholeFace::render_mask` or `WholeFaceFill::picture_mask` gives for one picture.
 - arrangement placement: The placement of the flat polygons of an arrangement with several pictures at one shared scale (Section 5.37).
 
 ## 3. Public Surface
@@ -204,6 +204,7 @@ impl WholeFaceFill {
     pub fn new(face: WholeFace, arrangement: Colouring, paints: Vec<Paint>) -> Result<Self>;
     pub fn picture_outline(&self, picture: u32, width: u32, height: u32) -> Option<Vec<DVec2>>;
     pub fn picture_fit(&self, picture: u32, width: u32, height: u32) -> Option<f64>;
+    pub fn picture_mask(&self, picture: u32, width: u32, height: u32) -> Result<Mask>;
 }
 
 pub struct Image;
@@ -221,6 +222,12 @@ impl Masks {
     pub fn new(domain: &FundamentalDomain, colouring: &Colouring) -> Result<Self>;
     pub fn count(&self) -> u32;
     pub fn render(&self, colour: u32, width: u32, height: u32) -> Result<Vec<u8>>;
+    pub fn mask(&self, colour: u32, width: u32, height: u32) -> Result<Mask>;
+}
+
+pub struct Mask;
+impl Mask {
+    pub fn render_rows(&self, first_row: u32, pixels: &mut [u8]) -> Result<()>;
 }
 
 #[non_exhaustive]
@@ -362,8 +369,9 @@ This table states what the signatures do not show:
 | `fold` | Takes the same decisions as the renderer for the same point and cap, and calls `visit` with the index of each side that it applies, in order |
 | `Fold::point` | The folded point, not normalized. Finite with a positive point size when `converged()` is true. For a spherical domain it is read as its ray |
 | `Image` | From 1 to 16384 texels on each side. `Debug` writes only its size |
-| `Masks::count` | The colour count of the colouring. `Masks::render` takes a colour below it |
-| `Masks::render`, `WholeFace::render_mask` | A buffer in the layout of `render_rows`, with a fixed 4 by 4 sample grid. They start no thread and check the size as `build` does |
+| `Masks::count` | The colour count of the colouring. `Masks::render` and `Masks::mask` take a colour below it |
+| `Masks::render`, `WholeFace::render_mask` | A buffer in the layout of `Renderer::render_rows`, with a fixed 4 by 4 sample grid |
+| `Mask` | One mask at one size, from `Masks::mask` or `WholeFaceFill::picture_mask`, for a caller that draws on several threads or lets a user cancel. `Mask::render_rows` takes a band under the rules of `Renderer::render_rows`, and the bands of a mask of `Masks::mask` join to the buffer of `Masks::render` |
 | `Wythoff::face_types` | 1, 2, or 3. `WythoffFill::new` takes one colour for each, in the order of the corners |
 | `WholeFace::stabilizer` | The stabilizer words other than the identity, in the order of step 6 of Section 5.29. With several face types, those of each type in turn (Section 5.35) |
 | `WholeFace::index` | The least index $2n$, or $L$ of Section 5.35. An arrangement has a colour count that is a multiple of it |
@@ -385,7 +393,7 @@ The crate has these private modules, each a file under `src/`:
 - `image/segments.rs`: The reader that passes only the needed segments of a JPEG stream to the decoder.
 - `texture.rs`: `PicturePlacement` with its limits, the resolved paint, and the value of an image fill at a flat point.
 - `location.rs`: `Location`, `Tile` with its comparison, and the carrying of a marked point to its place in the tiling.
-- `mask.rs`: `Masks`, the mask polygon, the mask map, the seam classes, and the private function that draws every mask.
+- `mask.rs`: `Masks`, `Mask`, the mask polygon, the mask map, the seam classes, and the private function that draws every mask.
 - `wythoff.rs`: `Wythoff`, `WythoffFill`, and the face of a sample.
 - `whole_face.rs`: `WholeFace`, `FaceType`, `EdgeMeeting`, `WholeFaceFill`, the reading of an arrangement, and the picture of a sample.
 - `options.rs`: The options with their defaults and limits.
@@ -429,7 +437,7 @@ RND-4. `RenderOptionsBuilder::build` MUST return `InvalidOption` or `LimitExceed
 | `view` | `View` | None, the canonical view | Any `View`, without the option `centre` and with a `rotation` of 0, because the options would name two views | `InvalidOption`. `Renderer::new` checks the centre of the view (RND-88) |
 | `fill` | `Fill` | None, given to `builder` | Any | None |
 
-`build` checks the options in the order of the rows and reports the first that fails. `Masks::render`, `WholeFace::render_mask`, and the three constructors of `Image` check their sizes against the row `size`.
+`build` checks the options in the order of the rows and reports the first that fails. `Masks::render`, `Masks::mask`, `WholeFace::render_mask`, `WholeFaceFill::picture_mask`, and the three constructors of `Image` check their sizes against the row `size`.
 
 A border width of 0 draws no border, and an unconverged sample still takes the border colour. `rotation`, `light`, and `shading` are checked for every domain and have an effect only on a spherical one. `model` has an effect only on a hyperbolic domain (`DEC-77`).
 
@@ -789,6 +797,8 @@ For each sample, `Masks::render` takes these steps:
 
 A mask always uses the 4 by 4 sample grid, and each pixel is the mean of Section 5.6. It runs no fold.
 
+Step 3 is wrong where two edges of $P$ lie on one line, such as the halves of a side that a half-turn splits at its midpoint, as in `2*22`. Both edges are then equally near, up to rounding, so one half can take the code colour of the other, with missing or wrong marks. The user cannot match these edges by the mask, but the painted picture still lands in the right place, because the fill does not read the edges (point 69 of Section 12.3).
+
 RND-58. `Masks::render` MUST compute each sample by the mask placement and the steps of this section, MUST give every edge of a seam class the same code colour and the marks of this section, and MUST read no render option, because an image fill reads its image through the same placement, the user matches the edges by their code colours and marks, and a mask that depended on the options of a later render would have to be painted again for each of them.
 
 Two masks laid edge to edge with their marks together show the seam of the render, turned for a pairing that preserves orientation and mirrored for one that reverses it. Copies need not close up around a vertex (`DEC-94`).
@@ -1103,13 +1113,15 @@ RND-78. `WholeFaceFill::new` and `WholeFace::render_mask` MUST compute $\psi_X$ 
 
 `WholeFace::render_mask` draws the face mask of one picture $X$ as Section 5.19 draws a polygon mask, with $Q_X$ in place of the mask polygon and through the same private function (`DEC-118`). The number of pictures selects the placement (`DEC-144`): the mask placement for one picture, and the arrangement placement of Section 5.37 for several, at one scale $\sigma_A$, so that every edge of every mask of the arrangement has one length in pixels. The placement is that of the render, so an image painted over a face mask lines up.
 
+`WholeFaceFill::picture_mask` gives this mask with a larger polygon, for a caller that places each picture at its fit (`picture_fit`, Section 5.39). It divides the scale of the placement by the fit, or by 0.05, the least scale of a picture placement, where the fit is less. The border and the tick keep their depth in pixels. An image painted over this mask lines up when its picture placement has that divisor as its scale, no offset, and no angle.
+
 The two edges of a meeting form one class, also across two pictures, and an edge paired with itself forms a class of its own (`DEC-111`, `DEC-124`). The edges are ordered by picture and then by number, and the classes take the code colours of Section 5.19 in the order of their least edge.
 
 The marks follow the carrying of Section 5.19. The least edge $Xi$ of a class has its marked end at its start, vertex $i - 1$. Its partner $Yj$ has its marked end at its end, vertex $j$, when the neighbour is turned, and at its start, vertex $j - 1$, when it is mirrored. An edge paired with itself has one mark for a mirrored neighbour, and marks at both ends for a turned one, because its artwork must then match itself turned about the midpoint.
 
 A black tick marks edge 0, from which a user counts the edges counterclockwise to place the numbers that `info --wythoff` prints (`DEC-123`). With $d = S/64$, the depth of the border, $\ell$ the length of edge 0 in pixels, and $\sigma$ the scale of the placement, a sample that lies inside the polygon is in the tick when $\sigma \delta_0 < 4d$ and the foot of its perpendicular to edge 0 lies at most $w/2$ pixels from the midpoint of edge 0, with $w = \min(d, \ \ell/4)$. The tick covers no mark. The render reads only the user's image, so a tick that the user keeps shows on every face.
 
-RND-74. `WholeFace::render_mask` MUST draw each sample by the placement that this section selects and the steps of Section 5.19, with the classes and marks of this section, MUST draw the tick after the border and the marks, and MUST read no render option, because the user matches edges by code colours and marks, lays the masks edge to edge in an image editor, which needs edges of one length (`DEC-93`), and paints over a placement that the render has to share.
+RND-74. `WholeFace::render_mask` and the masks of `WholeFaceFill::picture_mask` MUST draw each sample by the placement that this section gives for each and the steps of Section 5.19, with the classes and marks of this section, MUST draw the tick after the border and the marks, and MUST read no render option, because the user matches edges by code colours and marks, lays the masks of `render_mask` edge to edge in an image editor, which needs edges of one length (`DEC-93`), and paints over a placement that the render has to share.
 
 RND-75. A change to the whole-face fill MUST NOT change any decision, colour, or statistic of the other fills, or any polygon mask, for the reason of RND-32.
 
@@ -1474,6 +1486,7 @@ RND-18. `Display` for `Error` MUST be `cannot `, the operation, `: `, and the te
 | `Encoding` | `encode image` | `png` reports an error |
 | `InvalidOption` | `build masks` | A condition 1 to 3 of Section 5.12 fails, and then a domain without a mask polygon (RND-63) |
 | `InvalidOption`, `LimitExceeded` | `render mask` | A colour at or above `count()`, and then a size outside Section 4.1 |
+| `InvalidBuffer` | `render mask` | A band of `Mask::render_rows` that breaks the rules of Section 3.2, for a face mask too |
 | `InvalidOption`, `LimitExceeded` | `build image` | A size outside Section 4.1 |
 | `InvalidBuffer` | `build image` | A buffer whose length is not $4WH$ |
 | `LimitExceeded` | `decode image` | A size of the header above a limit of Section 4.1, or the memory limit of the decoder (Section 5.21) |
@@ -1751,13 +1764,15 @@ Point 63. The centred view adds no turn (`DEC-135`, Section 5.34). The alternati
 
 Point 64. On the ball, the centring comes before the viewing rotation (`DEC-135`, Section 5.34), so `--rotation` turns the centred ball. The alternative applies the rotation first, so the corner always faces the viewer.
 
-Point 65. Every mask of an arrangement with several pictures has one scale (`DEC-144`, Sections 5.32 and 5.37). One alternative fits each mask to its own image, so the user scales masks to lay them together. The other applies the one scale to several face types only.
+Point 65. Every mask that `WholeFace::render_mask` draws for an arrangement with several pictures has one scale (`DEC-144`, Sections 5.32 and 5.37). One alternative fits each mask to its own image, so the user scales masks to lay them together. The other applies the one scale to several face types only.
 
 Point 66. The centre mirror of a face with $2n$ sides is side $k + 1$ (`DEC-141`, Section 5.35). The alternative takes side $k$, which numbers the edges from the other kind.
 
 Point 67. The pictures of several face types keep on the ball only the direction toward edge 0 (Section 5.37). The alternative is that of point 62.
 
 Point 68. The constructions with several face types on `*n22` and `*222` are accepted (`DEC-140`, Section 5.35), while those with one face type stay refused (point 58). The alternative refuses them too.
+
+Point 69. Two edges on one line, such as the halves of a split side, can show the border of the wrong edge in a polygon mask (Section 5.19). The alternative chooses the nearest edge by its segment and not by its line, which corrects these borders and changes the files that `escher render-masks` writes for such domains (RND-94).
 
 ## 13. Security Considerations
 

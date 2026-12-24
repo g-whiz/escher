@@ -204,6 +204,14 @@ impl Slots {
             .and_then(|slot| slot.picture.as_deref())
     }
 
+    pub(crate) fn displaced(&self) -> Vec<usize> {
+        let active = self.list.iter().take(self.active).enumerate();
+        active
+            .filter(|(_, slot)| slot.placement != PicturePlacement::default())
+            .map(|(index, _)| index)
+            .collect()
+    }
+
     pub(crate) fn has_pictures(&self) -> bool {
         self.list.iter().any(|slot| slot.picture.is_some())
     }

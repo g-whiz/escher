@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/g-whiz/escher/actions/workflows/ci.yml/badge.svg)](https://github.com/g-whiz/escher/actions/workflows/ci.yml)
 
-Escher is a command-line tool that renders symmetric tilings, like those in some works of M. C. Escher, into PNG images. You name a symmetry in Conway's orbifold notation, such as `*632`, and Escher draws its tiling in the Euclidean plane, on a shaded ball for a spherical symmetry, or in the Poincare disk or another model of the hyperbolic plane for a hyperbolic one. It also counts and lists the colourings of a tiling that respect its symmetry and give neighbouring tiles different colours, and draws any of them in colours that you choose. A second program, `escher-gui`, shows a tiling in a window, where you can pick a symmetry and a colouring from small images, put your own pictures on the tiles or on whole polygons, change the shape of the tiles, the view, the borders, and the background, save your work to continue it later, and export the tiling as a PNG image.
+Escher is a command-line tool that renders symmetric tilings, like those in some works of M. C. Escher, into PNG images. You name a symmetry in Conway's orbifold notation, such as `*632`, and Escher draws its tiling in the Euclidean plane, on a shaded ball for a spherical symmetry, or in the Poincare disk or another model of the hyperbolic plane for a hyperbolic one. It also counts and lists the colourings of a tiling that respect its symmetry and give neighbouring tiles different colours, and draws any of them in colours that you choose. A second program, `escher-gui`, shows a tiling in a window, where you can pick a symmetry and a colouring from small images, put your own pictures on the tiles or on whole polygons, change the shape of the tiles, the view, the borders, and the background, save your work to continue it later, and export the tiling, or masks to paint your pictures over, as PNG images.
 
 ## Status
 
@@ -16,7 +16,7 @@ The workspace holds the command-line tool, the window application, seven librari
 | Crate | Use it to |
 | --- | --- |
 | [escher-cli](https://github.com/g-whiz/escher/tree/main/crates/escher-cli) | Run the command-line tool `escher`, with its commands `info`, `render`, and `render-masks`. |
-| [escher-gui](https://github.com/g-whiz/escher/tree/main/crates/escher-gui) | Fill the tiles of a signature, or the polygons that they form, with pictures and colours in a window, choose a colouring or an arrangement of the pictures, change the shape of the tiles, the view, the borders, and the background, undo and redo changes, save the work as a project file and open it again, and export the tiling as a PNG file. |
+| [escher-gui](https://github.com/g-whiz/escher/tree/main/crates/escher-gui) | Fill the tiles of a signature, or the polygons that they form, with pictures and colours in a window, choose a colouring or an arrangement of the pictures, change the shape of the tiles, the view, the borders, and the background, undo and redo changes, save the work as a project file and open it again, and export the tiling, or masks to paint the pictures over, as PNG files. |
 | [escher-project](https://github.com/g-whiz/escher/tree/main/crates/escher-project) | Save the symmetry, colours, pictures, and view of a tiling in a project file and read them back, as `escher-gui` does. |
 | [escher-scene](https://github.com/g-whiz/escher/tree/main/crates/escher-scene) | Choose the default colours, colourings, and arrangements of a tiling and build its fills, in a program that lets a user pick them. |
 | [escher-render](https://github.com/g-whiz/escher/tree/main/crates/escher-render) | Render the tiling of a fundamental domain into an image and encode it as a PNG file. |
@@ -93,7 +93,15 @@ Some entries of the list mix several kinds of polygon, such as `Hexagons and tri
 
 Some mixtures take plain colours only, most often because they would need too many different pictures. `Pictures` is then greyed out, with the reason below it.
 
-A picture starts at the size that fits its polygon. The masks that `escher render-masks` writes for a mixture need another size, because it draws all polygons at one scale, so a smaller polygon fills only the middle of its mask. A picture that you painted over such a mask therefore usually starts too small. Raise `Size %` in the panel for the pictures, or hold Ctrl and turn the mouse wheel over the outlined tile, until the painted part fills the polygon.
+To paint a picture that fits its tiles exactly, start from a mask, which shows the shape of the tile in white:
+
+1. Choose the symmetry, the tiles, their pattern, and their shape first, because the masks belong to them.
+2. Click `Export` above the tiling, and choose `Masks` under `Contents`.
+3. Type a path such as `/tmp/mask.png`, or click `Choose file`. Then click `Export masks`. Escher writes one mask for each letter, such as `mask-A.png` and `mask-B.png`.
+4. Paint over each mask in another program, also over its coloured borders. Borders of the same colour show which edges meet in the tiling, except where one straight side of the tile consists of two edges, as in `2*22`. Do not crop or stretch the image.
+5. Open each painted file as the picture of its letter. If you had moved, resized, or turned an earlier picture of that letter, click `Reset` in the panel for the pictures.
+
+For a mixture of polygons, use these masks and not those of `escher render-masks`, in which a smaller polygon fills only the middle.
 
 The panel for the pictures also shows the whole picture with the outline of the tile over it. You can drag the outline there, or type exact values below it. `Remove` takes the picture off the tiles.
 
@@ -130,7 +138,7 @@ A project is a single file that includes your pictures. You can move it or send 
 > [!NOTE]
 > The pictures in a project are exact copies of your files. A photo can contain hidden data, such as the place where it was taken, and anyone who gets the project can read that data.
 
-To export the tiling as a PNG file, click `Export` above the tiling. In the panel that opens, you can change the shape and the size of the image, whose longer side has 4096 pixels by default. Type the path of the file, such as `/tmp/tiling.png`, or click `Choose file`. A name without an extension gets `.png`. Then click `Export image`.
+To export the tiling as a PNG file, click `Export` above the tiling. In the panel that opens, choose `Image` under `Contents` if it shows `Masks`. You can change the shape and the size of the image, whose longer side has 4096 pixels by default. Type the path of the file, such as `/tmp/tiling.png`, or click `Choose file`. A name without an extension gets `.png`. Then click `Export image`.
 
 ## Examples
 

@@ -9,7 +9,7 @@ use crate::fold::{Fold, PointSize, Wall, fold_carrying};
 use crate::image::Placement;
 use crate::location::{Location, Tile, Tiles};
 use crate::mask::MaskMap;
-use crate::options::{BorderUnit, RenderOptions, Shading};
+use crate::options::{BorderUnit, RenderOptions, Shading, check_rows};
 use crate::screen::{Lift, ScreenMap};
 use crate::texture::Shown;
 use crate::view::View;
@@ -305,24 +305,8 @@ impl Renderer {
     /// or when the band extends past the last row of the image. The buffer is
     /// then left unchanged.
     pub fn render_rows(&self, first_row: u32, pixels: &mut [u8]) -> Result<RenderStats> {
-        self.check_rows(first_row, pixels.len(), self.row_bytes)?;
+        check_rows(first_row, pixels.len(), self.row_bytes, self.options.height)?;
         Ok(self.fill(first_row, pixels))
-    }
-
-    fn check_rows(&self, first_row: u32, length: usize, row_bytes: usize) -> Result<()> {
-        if length == 0 || !length.is_multiple_of(row_bytes) {
-            return Err(Error::partial_rows(length, row_bytes));
-        }
-        let rows = u64::try_from(length / row_bytes).unwrap_or(u64::MAX);
-        let last = u64::from(first_row).saturating_add(rows - 1);
-        if last >= u64::from(self.options.height) {
-            return Err(Error::rows_outside(
-                u64::from(first_row),
-                last,
-                self.options.height,
-            ));
-        }
-        Ok(())
     }
 
     /// Renders the whole image on the calling thread and returns its pixels
@@ -668,7 +652,7 @@ impl Renderer {
     /// buffer is then left unchanged.
     pub fn tile_rows(&self, tile: Tile, first_row: u32, coverage: &mut [u8]) -> Result<()> {
         let width = length(u64::from(self.options.width));
-        self.check_rows(first_row, coverage.len(), width)
+        check_rows(first_row, coverage.len(), width, self.options.height)
             .map_err(|error| error.during(TILE_ROWS))?;
         let mut sides = Vec::new();
         for (row, bytes) in (first_row..).zip(coverage.chunks_exact_mut(width)) {

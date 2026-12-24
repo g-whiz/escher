@@ -1,29 +1,42 @@
 use core::cell::{Cell, RefCell};
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use slint::{ComponentHandle as _, ModelRc, SharedString, VecModel};
 
 use super::{Controller, with_window};
 use crate::error::Result;
-use crate::export::{Export, Exported, Exporter};
+use crate::export::{Export, Exported, Exporter, Outcome, Work};
 use crate::files::{IMAGE_EXTENSION, Question, readable, shown_name, typed_path};
+use crate::masks::{ExportedMasks, MaskExport, MaskFiles, MaskStop};
 use crate::news::NewsSender;
 use crate::page::{Page, SAMPLES, SHAPES, Shape, Size, pixels};
-use crate::panel::shown_text;
+use crate::panel::{refusal, shown_text};
 use crate::save::{Agreement, Destination, Stop, not_saved, question, saved_in, with_extension};
 use crate::session::{Action, Session};
-use crate::ui::{ExportStage, ExportState, MainWindow};
+use crate::ui::{ExportStage, ExportState, FieldText, MainWindow};
 
 const NOTHING_CHOSEN: &str =
     "No file was chosen. If no dialog appeared, type the path of the file above.";
 const NO_PATH: &str = "Type the path of the file first.";
+const FIRST_MASK_SIDE: &str = "2048";
 
 #[derive(Debug)]
 pub(super) struct ExportPanel {
     exporter: Exporter,
     shown: Cell<Option<Page>>,
-    chosen: RefCell<Option<(SharedString, Destination)>>,
-    question: RefCell<Option<Destination>>,
+    chosen: ChosenPath<Destination>,
+    chosen_for_masks: ChosenPath<PathBuf>,
+    question: RefCell<Option<Asked>>,
+}
+
+#[derive(Debug)]
+struct ChosenPath<T>(RefCell<Option<(SharedString, T)>>);
+
+#[derive(Clone, Debug)]
+enum Asked {
+    Image(Destination),
+    Masks(MaskFiles),
 }
 
 pub(super) fn connect(window: &MainWindow, controller: &Rc<Controller>) {
@@ -80,14 +93,39 @@ pub(super) fn connect(window: &MainWindow, controller: &Rc<Controller>) {
     ));
     state.on_replace(with_window(controller, |controller, window| {
         let question = controller.export_panel.question.borrow().clone();
-        if let Some(destination) = question {
-            controller.start_export(window, destination);
+        match question {
+            Some(Asked::Image(destination)) => controller.start_export(window, destination),
+            Some(Asked::Masks(files)) => controller.start_masks(window, files),
+            None => {}
         }
     }));
     state.on_cancel(with_window(controller, |controller, window| {
         controller.export_panel.exporter.cancel();
         export_state(window).set_stage(ExportStage::Cancelling);
     }));
+    connect_masks(&state, controller);
+}
+
+fn connect_masks(state: &ExportState<'_>, controller: &Rc<Controller>) {
+    state.set_mask_side(shown_text(FIRST_MASK_SIDE));
+    state.on_mask_side_edited(with_window(controller, |controller, _| {
+        controller.change(|_| {});
+    }));
+    state.on_mask_side_entered(with_window(controller, |_, window| {
+        ExportPanel::accept_mask_side(window);
+    }));
+    state.on_mask_path_entered(with_window(controller, |_, window| {
+        let state = export_state(window);
+        state.set_mask_path(shown_text(state.get_mask_path().text));
+    }));
+    state.on_choose_mask_file(with_window(controller, Controller::choose_mask_target));
+    state.on_start_masks(with_window(
+        controller,
+        |controller, window| match controller.export_panel.mask_path(window) {
+            Some(path) => controller.start_masks(window, MaskFiles::unagreed(path)),
+            None => finish(window, ExportStage::Failed, NO_PATH.into()),
+        },
+    ));
 }
 
 fn export_state(window: &MainWindow) -> ExportState<'_> {
@@ -113,6 +151,11 @@ fn page_with_texts(page: Page, state: &ExportState<'_>) -> core::result::Result<
     }
 }
 
+fn mask_side(state: &ExportState<'_>) -> core::result::Result<u32, String> {
+    let side = state.get_mask_side().text;
+    Size::typed(&side, &side).map(|size| size.width)
+}
+
 fn finish(window: &MainWindow, stage: ExportStage, message: SharedString) {
     let shown = export_state(window);
     shown.set_stage(stage);
@@ -131,14 +174,52 @@ impl Controller {
     }
 
     fn choose_target(&self, window: &MainWindow) {
+        let last = self.export_panel.destination(window);
+        self.ask_for_target(window, last.map(|last| last.path), Question::Target);
+    }
+
+    fn choose_mask_target(&self, window: &MainWindow) {
+        let last = self.export_panel.mask_path(window);
+        self.ask_for_target(window, last, Question::MaskTarget);
+    }
+
+    fn ask_for_target(
+        &self,
+        window: &MainWindow,
+        last: Option<PathBuf>,
+        question: impl FnOnce(Option<PathBuf>) -> Question,
+    ) {
         if window.get_dialog_open() {
             return;
         }
         window.set_dialog_open(true);
         export_state(window).set_note(SharedString::new());
-        let last = self.export_panel.destination(window);
-        let last = last.and_then(|last| std::path::absolute(last.path).ok());
-        self.files.ask(Question::Target(last));
+        let last = last.and_then(|last| std::path::absolute(last).ok());
+        self.files.ask(question(last));
+    }
+
+    fn start_masks(&self, window: &MainWindow, files: MaskFiles) {
+        let state = export_state(window);
+        let Ok(side) = mask_side(&state) else {
+            return;
+        };
+        ExportPanel::accept_mask_side(window);
+        if state.get_busy() {
+            return;
+        }
+        let Some(request) = self.session.borrow().mask_request() else {
+            return;
+        };
+        state.set_mask_count(i32::try_from(request.count).unwrap_or(i32::MAX));
+        state.set_progress(0);
+        state.set_note(SharedString::new());
+        finish(window, ExportStage::Running, SharedString::new());
+        let export = MaskExport {
+            request,
+            side,
+            files,
+        };
+        self.export_panel.exporter.give(Work::Masks(export));
     }
 
     fn start_export(&self, window: &MainWindow, destination: Destination) {
@@ -151,17 +232,53 @@ impl Controller {
         let Some(request) = session.image_request() else {
             return;
         };
+        state.set_mask_count(0);
         state.set_progress(0);
         state.set_note(SharedString::new());
         finish(window, ExportStage::Running, SharedString::new());
-        if let Some((_, chosen)) = self.export_panel.chosen.borrow_mut().as_mut() {
+        if let Some((_, chosen)) = self.export_panel.chosen.0.borrow_mut().as_mut() {
             chosen.agreement = Agreement::None;
         }
-        self.export_panel.exporter.give(Export {
-            request,
-            samples: session.page().samples,
-            destination,
-        });
+        self.export_panel
+            .exporter
+            .give(Work::Image(Box::new(Export {
+                request,
+                samples: session.page().samples,
+                destination,
+            })));
+    }
+}
+
+impl<T> Default for ChosenPath<T> {
+    fn default() -> Self {
+        Self(RefCell::default())
+    }
+}
+
+impl<T: Clone> ChosenPath<T> {
+    fn shown_as(&self, text: &SharedString, typed: impl FnOnce(PathBuf) -> T) -> Option<T> {
+        match self.0.borrow().as_ref() {
+            Some((shown, chosen)) if shown == text => Some(chosen.clone()),
+            _ => typed_path(text).map(|path| typed(with_extension(path, IMAGE_EXTENSION))),
+        }
+    }
+
+    fn receive(
+        &self,
+        window: &MainWindow,
+        chosen: Option<T>,
+        path: impl FnOnce(&T) -> &Path,
+        show: impl FnOnce(&ExportState<'_>, FieldText),
+    ) {
+        let state = export_state(window);
+        let Some(chosen) = chosen else {
+            state.set_note(NOTHING_CHOSEN.into());
+            return;
+        };
+        let text = SharedString::from(readable(path(&chosen).as_os_str()));
+        show(&state, shown_text(text.clone()));
+        state.invoke_forget_result();
+        self.0.replace(Some((text, chosen)));
     }
 }
 
@@ -170,7 +287,8 @@ impl ExportPanel {
         Ok(Self {
             exporter: Exporter::start(sender)?,
             shown: Cell::default(),
-            chosen: RefCell::default(),
+            chosen: ChosenPath::default(),
+            chosen_for_masks: ChosenPath::default(),
             question: RefCell::default(),
         })
     }
@@ -199,6 +317,27 @@ impl ExportPanel {
         state.set_waiting(session.awaits_arrangement());
         state.set_size(text.into());
         state.set_size_problem(problem.into());
+        state.set_mask_side_problem(mask_side(&state).err().unwrap_or_default().into());
+        state.set_mask_refusal(refusal(session).unwrap_or_default().into());
+    }
+
+    fn accept_mask_side(window: &MainWindow) {
+        let state = export_state(window);
+        if mask_side(&state).is_ok() {
+            state.set_mask_side(shown_text(state.get_mask_side().text));
+        }
+    }
+
+    fn mask_path(&self, window: &MainWindow) -> Option<PathBuf> {
+        let text = export_state(window).get_mask_path().text;
+        self.chosen_for_masks.shown_as(&text, |path| path)
+    }
+
+    pub(super) fn receive_mask_target(&self, window: &MainWindow, chosen: Option<PathBuf>) {
+        let chosen = chosen.map(|path| with_extension(path, IMAGE_EXTENSION));
+        let show = |state: &ExportState<'_>, text| state.set_mask_path(text);
+        self.chosen_for_masks
+            .receive(window, chosen, |path| path, show);
     }
 
     fn accept_sizes(window: &MainWindow) {
@@ -212,56 +351,65 @@ impl ExportPanel {
 
     fn destination(&self, window: &MainWindow) -> Option<Destination> {
         let text = export_state(window).get_path().text;
-        let chosen = self.chosen.borrow().clone();
-        match chosen {
-            Some((shown, destination)) if shown == text => Some(destination),
-            _ => typed_path(&text)
-                .map(|path| Destination::unagreed(with_extension(path, IMAGE_EXTENSION))),
-        }
+        self.chosen.shown_as(&text, Destination::unagreed)
     }
 
     pub(super) fn receive_target(&self, window: &MainWindow, chosen: Option<Destination>) {
-        let state = export_state(window);
-        let Some(destination) = chosen else {
-            state.set_note(NOTHING_CHOSEN.into());
-            return;
-        };
-        let text = SharedString::from(readable(destination.path.as_os_str()));
-        state.set_path(shown_text(text.clone()));
-        state.invoke_forget_result();
-        self.chosen.replace(Some((text, destination)));
+        let show = |state: &ExportState<'_>, text| state.set_path(text);
+        self.chosen
+            .receive(window, chosen, |destination| &destination.path, show);
     }
 
     pub(super) fn receive(
         &self,
         window: &MainWindow,
         progress: Option<u32>,
-        exported: Option<Exported>,
+        exported: Option<Outcome>,
     ) {
         let state = export_state(window);
         if let Some(progress) = progress.and_then(|percent| i32::try_from(percent).ok()) {
             state.set_progress(progress.max(state.get_progress()));
         }
-        let Some(Exported { path, kind, result }) = exported else {
-            return;
+        let (outcome, message) = match exported {
+            Some(Outcome::Image(exported)) => self.receive_image(exported),
+            Some(Outcome::Masks(exported)) => self.receive_masks(exported),
+            None => return,
         };
+        finish(window, outcome, message.into());
+    }
+
+    fn receive_masks(&self, exported: ExportedMasks) -> (ExportStage, String) {
+        let message = exported.message();
+        let stage = match exported.result {
+            Ok(()) => ExportStage::Saved,
+            Err(MaskStop::Cancelled) => ExportStage::Cancelled,
+            Err(MaskStop::Exists(files)) => {
+                self.question.replace(Some(Asked::Masks(files)));
+                ExportStage::Asking
+            }
+            Err(MaskStop::Failed(_)) => ExportStage::Failed,
+        };
+        (stage, message)
+    }
+
+    fn receive_image(&self, exported: Exported) -> (ExportStage, String) {
+        let Exported { path, kind, result } = exported;
         let name = shown_name(&path);
-        let (outcome, message) = match result {
-            Ok(()) => (ExportStage::Saved, saved_in(&path)),
+        match result {
+            Ok(()) => (ExportStage::Saved, saved_in(&name, &path)),
             Err(Stop::Cancelled) => (
                 ExportStage::Cancelled,
                 format!("Export cancelled. {name} was not written."),
             ),
             Err(Stop::Exists(file)) => {
                 let message = question(&name, kind, &file);
-                self.question.replace(Some(Destination {
+                self.question.replace(Some(Asked::Image(Destination {
                     path,
                     agreement: Agreement::File(file),
-                }));
+                })));
                 (ExportStage::Asking, message)
             }
             Err(Stop::Failed(reason)) => (ExportStage::Failed, not_saved(&path, &reason)),
-        };
-        finish(window, outcome, message.into());
+        }
     }
 }

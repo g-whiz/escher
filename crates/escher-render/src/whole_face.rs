@@ -10,9 +10,9 @@ use glam::{DMat2, DMat3, DVec2, DVec3};
 use crate::colour::{Colour, Paint, check_colouring, decode_table};
 use crate::error::{EDGE_PAIRING, Error, FACE_MASK, Result, WHOLE_FACE, WHOLE_FACE_FILL};
 use crate::image::Placement;
-use crate::mask::{EdgeStyle, MASK_GRID, Tick, draw_mask, projected, seam_classes};
+use crate::mask::{EdgeStyle, MASK_GRID, Mask, Tick, projected, seam_classes};
 use crate::options::check_size;
-use crate::texture::Shown;
+use crate::texture::{SMALLEST_SCALE, Shown};
 use crate::wythoff::{Face, Wythoff};
 
 const VERTEX_MIRROR: usize = 1;
@@ -810,6 +810,21 @@ impl WholeFace {
         width: u32,
         height: u32,
     ) -> Result<Vec<u8>> {
+        let one_scale = |polygons: &[Vec<DVec2>], chosen: usize| {
+            Placement::arrangement(polygons, width, height)[chosen]
+        };
+        self.mask(arrangement, picture, width, height, one_scale)
+            .map(|mask| mask.render())
+    }
+
+    fn mask(
+        &self,
+        arrangement: &Colouring,
+        picture: u32,
+        width: u32,
+        height: u32,
+        placement: impl FnOnce(&[Vec<DVec2>], usize) -> Placement,
+    ) -> Result<Mask> {
         let reading = self.read(arrangement, FACE_MASK)?;
         let count = reading.pictures.len();
         let chosen = usize::try_from(picture)
@@ -820,11 +835,10 @@ impl WholeFace {
         let firsts = self.first_edges(&reading.pictures);
         let styles = face_mask_styles(&reading.edges, &firsts);
         let polygons = self.picture_polygons_of(&reading.pictures);
-        let placement = Placement::arrangement(&polygons, width, height)[chosen];
         let polygon = &polygons[chosen];
-        Ok(draw_mask(
+        Ok(Mask::new(
             polygon,
-            placement,
+            placement(&polygons, chosen),
             &styles[firsts[chosen]..firsts[chosen] + polygon.len()],
             Tick::OnEdgeZero,
             width,
@@ -1227,6 +1241,62 @@ impl WholeFaceFill {
             return None;
         }
         Some(Placement::fit(&self.polygons, picture, width, height))
+    }
+
+    /// Returns the mask of a picture, counted from 0, at the given size, at
+    /// the scale of [`picture_fit`](Self::picture_fit).
+    ///
+    /// It is the mask of [`WholeFace::render_mask`] with the polygon enlarged
+    /// about its centre by the inverse of that fit, and the border and the
+    /// tick as deep as there. A picture painted over it fills the faces when a
+    /// [`PicturePlacement`](crate::PicturePlacement) scales it by the fit. No
+    /// placement is smaller than 0.05, so the inverse of 0.05 is the largest
+    /// enlargement. Where the fit is 1, the pixels are those of
+    /// [`WholeFace::render_mask`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use escher_domain::FundamentalDomain;
+    /// use escher_group::{SearchBudget, free_classes_of_index};
+    /// use escher_render::{Colour, Paint, WholeFace, WholeFaceFill, Wythoff};
+    /// use escher_signature::Signature;
+    ///
+    /// let domain = FundamentalDomain::build(&"*632".parse::<Signature>()?)?;
+    /// let faces = WholeFace::new(&domain, Wythoff::new(&domain, [false, false, true])?)?;
+    /// let found = free_classes_of_index(
+    ///     faces.presentation(),
+    ///     faces.stabilizer(),
+    ///     faces.index(),
+    ///     SearchBudget::DEFAULT,
+    /// )?;
+    /// let arrangement = found.list().first().ok_or("no arrangement")?.clone();
+    /// let white = |pixels: Vec<u8>| pixels.iter().filter(|&&byte| byte == 255).count();
+    /// let one_scale = white(faces.render_mask(&arrangement, 1, 32, 32)?);
+    /// let paints = vec![Paint::Solid(Colour::WHITE); 3];
+    /// let fill = WholeFaceFill::new(faces, arrangement, paints)?;
+    /// let mut pixels = vec![0; 3 * 32 * 32];
+    /// fill.picture_mask(1, 32, 32)?.render_rows(0, &mut pixels)?;
+    /// assert!(white(pixels) > 3 * one_scale);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns an error of kind
+    /// [`ErrorKind::InvalidOption`](crate::ErrorKind::InvalidOption) for a
+    /// picture at or above the number of pictures of the arrangement, and then
+    /// the errors of
+    /// [`RenderOptionsBuilder::size`](crate::RenderOptionsBuilder::size) for
+    /// the size, with their kinds.
+    pub fn picture_mask(&self, picture: u32, width: u32, height: u32) -> Result<Mask> {
+        let fitted = |polygons: &[Vec<DVec2>], chosen: usize| {
+            let fit = Placement::fit(polygons, chosen, width, height);
+            Placement::arrangement(polygons, width, height)[chosen]
+                .magnified(1.0 / fit.max(SMALLEST_SCALE))
+        };
+        self.face
+            .mask(&self.arrangement, picture, width, height, fitted)
     }
 
     pub(crate) fn wythoff(&self) -> &Wythoff {

@@ -19,7 +19,7 @@ The core has these parts, and Section 12 lists the later steps:
 - The shape of the tiles, by sliders.
 - The look: the border, the background, and the shading of the ball.
 - Project files, to save the work and open it again.
-- PNG export.
+- PNG export, of the tiling and of masks on which the artist paints the pictures.
 
 Painting in Escher, dragging tile edges, animation, and rendering on the graphics processing unit (GPU) belong to later phases of `docs/design/roadmap.md`.
 
@@ -276,7 +276,7 @@ What follows a save depends on its end:
 
 - When a save failed or was skipped and nothing is unsaved, a closing does not go on. The window stays open with the reason, which the artist would otherwise never see.
 - A project that was read before a save is read again after it, because the save can have changed its file.
-- "Cancel" takes effect when the writing ends, and comes too late once the last check before the renaming is over. A cancelled save asks no question about replacing a file. An action clicked after "Cancel" waits as usual, and the cancelled end counts as a failure for it.
+- "Cancel" takes effect as for an export (Section 9), and comes too late once the sync is over. A cancelled save asks no question about replacing a file. An action clicked after "Cancel" waits as usual, and the cancelled end counts as a failure for it.
 
 GUI-33. An opened project MUST replace the whole document at once, after the file is read, its pictures are decoded, its domain is built, and its search has ended. A project that is refused changes nothing (GUI-11). When its stored colouring or arrangement is not found, also an arrangement kept behind plain colours (Section 6.6), the project opens without a file. "Save" then works as "Save as", because a save to the same file would destroy the stored one (Section 5.2 of `docs/design/project.md`).
 
@@ -516,7 +516,43 @@ A rename puts the image in the place of an agreed file. A new file gets its name
 
 An export through a symbolic link replaces the file behind it and keeps the link. While an export replaces a file, only the artist can read the temporary file, because the old file may be private. Before the rename, the temporary file takes the read, write, and execute bits of the old file, but not its special bits, owner, or access control list.
 
-A cancel takes effect after the rows in progress, and during the encoding or the writing only when that step ends. Closing the window cancels a running export and waits for it, because the export could otherwise not remove its temporary file. Section 6.7 covers a running save.
+A cancel takes effect after the rows or the chunk of the file in progress, and during the encoding or the sync only when that step ends. Closing the window cancels a running export and waits at most one second for it, so that the export can remove its temporary file and a stalled disk cannot keep the program running. Section 6.7 covers a running save, whose wait follows this one.
+
+### 9.1. Mask Export
+
+A mask is a template for one picture: the flat polygon of a tile in white on black, with a border on each edge in the same colour as the edges that it meets (Sections 5.19 and 5.32 of `docs/design/render.md`). The artist exports the masks, paints over them in another program, and opens each painted file in its slot.
+
+The choice "Contents" at the top of the export panel switches between "Image" and "Masks", except while an export runs. "Masks" replaces the settings of the image by these:
+
+| Setting | Default | Accepted |
+| --- | --- | --- |
+| Side in pixels | 2048 | 1 to 8192, because a mask is square and has the limits of an image |
+| Path | None. The save dialog suggests `mask.png` | As for an image, but the two paths are separate |
+
+The side is a setting of the panel and no part of the document.
+
+GUI-37. "Export masks" MUST write one mask for each slot that takes a picture, for the symmetry, shape, and colouring or arrangement on the canvas, because the colours of the edges match only among all masks of one colouring or arrangement. The look, the view, the pictures, their placements, and the settings of the image change no mask. The rules of GUI-14 on the start of an export and on a running search hold for masks too.
+
+Each file has the name of CLI-58 of `docs/design/cli.md`, with the letter of the slot in place of the colour, because the window shows letters. `mask.png` thus gives `mask-A.png` and `mask-B.png`, and a single slot also gives `mask-A.png`.
+
+GUI-38. A mask MUST show the polygon where the window reads the picture of that slot at the default placement, because the painting would otherwise miss the tile. The painted picture can have another size than the mask, but must keep its proportions.
+
+For basic tiles and for polygons of one kind, this is the mask that `escher render-masks` draws at the same size.
+
+For several kinds of polygon, the masks differ from those of `escher render-masks`. That command draws all polygons at one scale, so that all edges have the same length, and a small polygon fills only the middle of its mask. The window fits each picture to its polygon instead (GUI-36), so its masks have to show a small polygon larger. `WholeFaceFill::picture_mask` draws these masks (Section 5.32 of `docs/design/render.md`). Where the fit is less than 1, two consequences follow:
+
+- The edges are longer than in the masks of the largest polygons, so the artist has to scale the masks to lay them edge to edge.
+- A picture painted over such a mask appears too large in `escher render`, which keeps the one scale.
+
+A slot keeps its placement when a picture is opened in it (Section 7.1). The message at the end of an export therefore says to choose "Reset" for each slot whose mask was written and whose placement was not the default at the start, also after a failure or a cancel partway.
+
+The masks follow the steps and rules of an image export, with these differences:
+
+- Step 1 checks the paths of all masks, and refuses two names that lead to the same file through symbolic links. One question of GUI-18 names every file that exists. "Replace" agrees to exactly these files, and "Keep" writes no mask. The answer of the save dialog never counts as agreement, because no mask has the name that it gives.
+- Steps 2 and 3 draw and encode all masks, one at a time, before step 4 writes any, so a cancel or a failure until then changes no file. The progress bar counts masks.
+- Step 4 checks all paths again before it writes the first file. GUI-15 holds for each file, but not for all of them together. When another program has taken a name and no mask is written yet, the question returns and names every existing file, also those already agreed to. Once a mask is written, a taken name stops the export, and that file is not replaced. After a failure or a cancel partway, the message names the masks that were written.
+
+On a domain without a mask polygon and for polygons in plain colours, the slots take no pictures. "Export masks" is then disabled, and the panel shows the note that stands below the slot list (Section 7.4).
 
 ## 10. Dependencies
 
@@ -563,6 +599,8 @@ The development container lacks `libXcursor`, so the application runs there on W
 | Every thumbnail, without a window | The geometry of its tab, its default colours with the ball drawn without shading, and a list of the signatures without pictures written by hand | A signature in the wrong tab, a tiling without an arrangement, and a missing mark |
 | Window tests with `i-slint-backend-testing` | The canvas and the texts of the window after simulated input, and the keys of undo and redo in each field, before and after Enter | A control that is connected wrongly, a frame that never reaches the event loop, and a key that changes the artwork in place of the text |
 | Export | The pixels of the renderer and of the canvas for the same document, and the files in the folder after a cancel, a failure, and each answer about an existing file | A different view, a file that is damaged or replaced without agreement, and a temporary file that is left behind |
+| Placement of masks, for basic tiles, polygons of one kind, and every offered tiling with several kinds that takes pictures | The outline of the picture that the renderer gives at the default placement, compared with the edges of the polygon in the mask, and the bytes of `Masks::render` and `WholeFace::render_mask` where the fit is 1 | A painting that lands beside its tile or at another scale, and a mask in the wrong slot |
+| Files of masks | File names written by hand, and the files in the folder after a cancel, a failure at each file, and each answer about existing files | A file that is replaced without agreement, a missing mask, and a message that names the wrong files |
 | Projects, without a window | The document before the save and after the opening, the unsaved mark after each kind of change, undo, and redo, and the rules of Section 6.7, with changes that arrive during an opening or a save | A part that a project loses, a wrong mark, a project that applies in part, and a step into another project |
 | The stages of Section 6.7, without a window | A simulated disk, after every short sequence of events and random longer ones | Lost work, a save or closing that is dropped without a message, and an old state of the file that counts as saved |
 | Projects, in window tests | The title, and the document and the files after each answer to the questions, also when the window closes | Work that is lost without a question, and a file that is replaced without agreement, also after another window has changed it |
@@ -571,12 +609,11 @@ The owner judges the look and the feel of dragging at the end of each milestone.
 
 ## 12. Milestones
 
-Each milestone merges on its own. The table lists them in their order: G17 comes first, and G15 stays last. The order of G14 and G16 is a proposal.
+Each milestone merges on its own. The table lists them in their order: G17 comes first, and G15 stays last.
 
 | Milestone | Result | Needs |
 | --- | --- | --- |
 | G17 | Smoother pictures on the basic tiles of the hyperbolic plane, such as those of `*22222`. It is not designed yet, and its design has to settle whether `escher render` changes too | The owner's judgement of the images (Section 3) |
-| G14 | Mask export | None |
 | G16 | Automatic saving, so that a crash does not cost all the work since the last save. It is not designed yet | None |
 | G15 | Panning without a limit | A source or proof for its colour rule (Section 13) |
 
@@ -598,7 +635,7 @@ An export always creates its temporary file (`OpenOptions` with `create_new`), s
 - Whether the save dialog of the desktop portal asks before it accepts an existing file depends on the desktop, and an export trusts that answer.
 - An export recognizes the agreed file by its path, so it also replaces a file that another program has put there since the agreement. A "Save" without a new agreement makes the comparison of GUI-35 instead, which is weaker on systems other than Unix.
 - Where hard links do not work, an export replaces a file that another program creates at a new name between the last check and the rename.
-- A crash, a panic, a kill, a failed deletion, or "Close without saving" during a save that takes more than a second to end (Section 6.7) can leave the temporary file in the folder.
+- A crash, a panic, a kill, or a failed deletion can leave the temporary file in the folder. So can closing the window during an export, or "Close without saving" during a save, when the export or the save takes more than a second to end (Sections 9 and 6.7).
 
 ## 15. References
 

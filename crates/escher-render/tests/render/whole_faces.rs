@@ -1654,6 +1654,68 @@ fn the_fit_of_a_picture_fills_its_image_with_the_faces_of_its_type() {
 }
 
 #[test]
+fn the_picture_mask_enlarges_the_face_mask_by_the_fit_of_the_picture() {
+    const SIDE: u32 = 48;
+    let white = |pixels: &[u8]| {
+        let pixels = pixels.as_chunks::<3>().0.iter();
+        f64::from(u32::try_from(pixels.filter(|&&pixel| pixel == [255; 3]).count()).unwrap_or(0))
+    };
+    for (text, marks, types) in [
+        ("*442", REGULAR, 1),
+        ("*632", [false, false, true], 2),
+        ("*632", [true, true, true], 3),
+    ] {
+        let (_, face) = several_face(text, marks);
+        let arrangement = least_arrangements(&face).swap_remove(0);
+        let count = (1..100)
+            .find(|&count| face.render_mask(&arrangement, count, 1, 1).is_err())
+            .unwrap_or(0);
+        let paints = (0..count).map(|_| Paint::Solid(Colour::WHITE)).collect();
+        let fill = whole_face_fill(face.clone(), arrangement.clone(), paints);
+        let mut fits = BTreeSet::new();
+        for picture in 0..count {
+            let mask = fill
+                .picture_mask(picture, SIDE, SIDE)
+                .unwrap_or_else(|error| panic!("{text}: {error}"));
+            let row_bytes = 3 * usize::try_from(SIDE).unwrap_or(usize::MAX);
+            let mut pixels = vec![0; row_bytes * row_bytes / 3];
+            for (row, band) in (0..).zip(pixels.chunks_exact_mut(row_bytes)) {
+                mask.render_rows(row, band)
+                    .unwrap_or_else(|error| panic!("{text}: {error}"));
+            }
+            let common = face
+                .render_mask(&arrangement, picture, SIDE, SIDE)
+                .unwrap_or_else(|error| panic!("{text}: {error}"));
+            let fit = fill
+                .picture_fit(picture, SIDE, SIDE)
+                .unwrap_or_else(|| panic!("{text}: no fit"));
+            if fit < 1.0 {
+                assert!(
+                    white(&pixels) * fit > white(&common),
+                    "{text} {picture}: {fit}"
+                );
+            } else {
+                assert!(pixels == common, "{text} {picture}");
+            }
+            fits.insert(fit.to_bits());
+        }
+        assert_eq!(fits.len(), types, "{text}");
+        assert_eq!(
+            refusal(fill.picture_mask(count, 0, 0)).0,
+            ErrorKind::InvalidOption
+        );
+        assert_eq!(
+            refusal(fill.picture_mask(0, 16385, 1)),
+            (
+                ErrorKind::LimitExceeded,
+                "cannot render face mask: the image size 16385x1 is larger than 16384 pixels on a side"
+                    .to_owned()
+            )
+        );
+    }
+}
+
+#[test]
 fn the_face_mask_refuses_a_size_outside_the_limits_and_the_fill_another_number_of_paints() {
     let face = whole_face(&domain_with_settings("*632", &[]), REGULAR);
     let arrangement = arrangements(&face)
