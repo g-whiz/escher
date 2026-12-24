@@ -77,7 +77,7 @@ A change that alters what exists updates this section in the same short form, wi
 | `docs/rust-references.md` | The external sources behind the coding standard |
 | `docs/design/architecture.md` | The crates, the conventions between them, the owner's decisions (Section 10.1), and the proposed defaults, which stand until the owner changes them (Section 10.2) |
 | `docs/design/gui.md` | The design of the GUI application, with its planned milestones |
-| `docs/design/roadmap.md` | The phases after the proof of concept, and the owner's decisions for them |
+| `docs/design/roadmap.md` | The releases after the proof of concept, and the owner's decisions for them |
 | `docs/design/poc-plan.md` | The milestone labels and the unverified statements `UNV-n` |
 | `docs/design/tooling.md` | The recipes, hooks, checkers, CI, dependency policy, and container image |
 | `docs/research/` | The subject-matter references, the surveys, and the sources to supply |
@@ -95,8 +95,8 @@ A change updates this section only when it makes a row false or adds a path whos
 The owner's decisions for the product:
 
 - The workspace has several crates, each with one concern.
-- The GUI application uses Slint and is the phase after the proof of concept. Its first iteration renders on the CPU.
-- Live rendering on the GPU follows once the GUI works. It uses Slang through the crates `slango` and `slang-slint` of the sibling project slang-rust, once those crates are published.
+- The GUI application uses Slint, and its first iteration renders on the CPU.
+- Live rendering on the GPU comes in a later release (Section 3 of `docs/design/roadmap.md`). It uses Slang through the crates `slango` and `slang-slint` of the sibling project slang-rust, once those crates are published.
 - The platforms are Linux during development, then macOS and Windows with the first release, then Android and iOS.
 - All rendering is raster and per pixel. Escher has no vector output and no forward rendering path.
 - Aperiodic tilings are out of scope for now.

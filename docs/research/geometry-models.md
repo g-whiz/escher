@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Status | Draft |
-| Date | 2026-12-23 |
+| Date | 2026-12-24 |
 | Applies to | The representation of points and isometries in Escher, the model maps, the geometric constructions, and the distance computations |
 
 ## Abstract
@@ -309,7 +309,7 @@ A tiling in the band is periodic only under a condition on the group. These rema
 | Polygon | "Mapping of the disk onto (almost) polygonal area" |
 | Stairs | "I have no idea how I've got this." |
 
-These maps go from the disk, or from the band, to the model. No source gives the inverse of any of them, except the band, whose inverse Section 5.1 gives. [B3] says "Reflections in lines are replaced with inversions in circles" (P), but no Bulatov source gives a per-pixel algorithm.
+These maps go from the disk, or from the band, to the model. No source gives the inverse of any of them, except the band (Section 5.1) and the ring (Section 8.4 of `docs/research/rendering.md`). That section also says how the printed ring map differs from two other sources, and item 29 of Section 13.1 there records a suspected error in the printed bended band map. [B3] says "Reflections in lines are replaced with inversions in circles" (P), but no Bulatov source gives a per-pixel algorithm.
 
 [BUL11], p. 2, relates the Klein ball to the disk by an inversion (P). The inversion in the sphere with centre $(0, 0, 1)$ and radius $\sqrt{2}$ maps the boundary of the Klein ball to the plane, which is stereographic projection. The lower hemisphere goes to the tiling of the Poincare disk, and the upper hemisphere goes to its inversion in the unit circle, outside the disk.
 
@@ -1173,7 +1173,7 @@ Each open item is a candidate statement that no cited source states. It needs a 
 19. The reflection in a pure quaternion as $-nvn$, which has only [W-QUAT] as its source.
 20. The identity of `uhp2disc` in [SYMMHUB] with $w = (i - z)/(i + z)$, which is the Cayley map $(z - i)/(z + i)$ multiplied by $-1$, and the identity of its scale factor $2/D$ with $\lvert dw/dz \rvert = 2/\lvert z + i \rvert^2$. A research agent derived both by algebra, and the code states neither.
 21. The map of [KC19], p. 92, from the disk to the half-plane, and the conclusion of the research report that it is a typo (Section 14).
-22. The inverse of each of Bulatov's models other than the band (Section 5.4).
+22. The inverse of each of Bulatov's models other than the band and the ring (Section 5.4). Item 15 of Section 13.1 of `docs/research/rendering.md` covers the bent band and the star.
 23. The value $h = 1.090550$ that Table 2 of [HT] prints as the edge length of $\{7, 3\}$, against equation 29 of [HT] (Section 14). The value 1.090550 must not serve as a test value for $\{7, 3\}$, the tiling for which the table prints it, until a source settles which quantity it is. A research agent computed that the column $h^{(p,q)}$ of Table 2 equals equation 29 evaluated at $(q, p)$ for $\{7, 3\}$, $\{3, 7\}$, $\{6, 4\}$, $\{5, 4\}$, and $\{4, 5\}$, and that $1.090550 = 2 \operatorname{arcosh}(\cos\frac{\pi}{3} / \sin\frac{\pi}{7})$, which is equation 29 for $\{3, 7\}$. The same agent computed $h_r = 0.6206717$ for $\{7, 3\}$, against the printed 0.620673. These are computations, not source statements.
 24. The line through two points of the plane $x_3 = 1$: for $p = (p_1, p_2, 1)$ and $q = (q_1, q_2, 1)$ with $p \ne q$, the cross product $w = p \times q$ divided by $\sqrt{w_1^2 + w_2^2}$ is $(a_1, a_2, -t)$ for a unit vector $a$ and a number $t$ with $p$ and $q$ on $P(a, t)$ of Section 12. No source read states it. [RAT] states cross products only on the sphere, Section 2.1, pp. 36 to 37, and in Lorentzian space, Section 3.2, p. 64. A source or a Lean proof would close it.
 25. The area of a polygon with the vertices $(x_j, y_j)$, $j = 0, \dots, n - 1$, in order around its boundary, as $\frac{1}{2} \left\lvert \sum_j (x_j y_{j+1} - x_{j+1} y_j) \right\rvert$ with indexes modulo $n$. No source read states it, and a search of the text layer of [RAT] found no area of a polygon from its vertices. A source or a Lean proof would close it.

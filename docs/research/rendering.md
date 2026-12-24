@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Status | Draft |
-| Date | 2026-11-23 |
+| Date | 2026-12-24 |
 | Applies to | The CPU renderer of the Escher command-line tool, and the later Slang shader renderer |
 
 ## Abstract
@@ -27,6 +27,7 @@ Some code read for this document is under a licence that limits its reuse:
 | --- | --- | --- |
 | SymmHub, commit f2d19cb [SYMMHUB] | MIT, 2025, Vladimir Bulatov (`LICENSE:1-3`) | Readable, and reusable under the terms of the MIT licence |
 | Zucker, "Hyperbolic Wythoff explorer v2", pywonderland port [ZUCKER] | CC BY-NC-SA 3.0 | Reference only. No code is copied from it |
+| Nelson, Honeycombs, commit e874beb [NELSON-MODELS] | MIT, as the research reports | Reusable under the terms of the MIT licence, once its licence file is checked |
 | All other code cited here | Not recorded by the research | Reference only until its licence is checked |
 
 ## 2. Notation and Conventions
@@ -602,21 +603,31 @@ The research records the logarithm step as `scale/=|p|` without saying whether `
 
 SymmHub's band step is $z = \tanh(\pi w/4)$, and its code comment says that it "conformally maps infinite horizontal band -1 < y < 1 into unit disk" ([SYMMHUB], `lib/shaders/complex.glsl.mjs:77-82`). The version with a fraction $f$ reduces to it at $f = 1$ (lines 112-125). It agrees with the forward map $w = \frac{4}{\pi}\operatorname{artanh} z$ that Bulatov's page `math/1003` gives on the strip $\lvert \operatorname{Im} w \rvert < 1$ [BULATOV-RING]. The forward map in arXiv 2410.18420 is the same, with the metric $\frac{\pi}{2}\frac{\lvert dw \rvert}{\cos(\frac{\pi}{2}\operatorname{Im} w)}$ ([ARX2410], equation 1). Both are secondary.
 
-No published source writes the inverse explicitly, so SymmHub's code and its comment are the only primary statement of it. Section 2.3 gives the conflicting coefficients.
+No paper writes the inverse explicitly. SymmHub's code and its comment state it, and so does Nelson's code for the same strip, as $z = (e^{\pi w/2} - 1)/(e^{\pi w/2} + 1)$ ([NELSON-MODELS], `BandToPoincare`). Section 2.3 gives the conflicting coefficients.
 
 Bulatov advises evaluating $\operatorname{artanh}$ in the complex plane as $\frac12(\log(1 + z) - \log(1 - z))$: "Proper way to calculate mapping by tanh^-1 on complex plane is to use linear combination of log()" ([BULATOV10], secondary source only).
 
 ### 8.4. Logarithm-Based Models
 
-Bulatov gives these forward maps from the disk ([BULATOV10], secondary source only):
+The formulas and quotations of this section, of items 15 and 28 to 30 of Section 13.1, and of `BandToPoincare` in Section 8.3 were read through a tool that can change characters. Each one needs a check against its source, character by character, before use.
+
+Bulatov gives these forward maps, the first two from the disk and the ring from the band ([BULATOV10], secondary source only):
 
 | Model | Map | Condition |
 | --- | --- | --- |
 | Bent band | $w = \frac12\left(-a\log(1 - az) - \log(1 - z)\right)$ | $\lvert a \rvert = 1$ |
 | Star | $w = \sum_i b_i \log(1 - a_i z)$ | Take care with the locations of the branch cuts, and choose the appropriate branch of the logarithm (paraphrased) |
-| Ring | $w = \exp(z/a)$ | None stated |
+| Ring | $w = \exp(z/a)$ | $a$ is real |
 
-Bulatov gives no inverse, series, Newton method, or code for these maps. A renderer needs the inverse, from the screen point $w$ back to the disk point $z$, and no source states it (Section 13.1, item 15).
+Bulatov gives no inverse, series, Newton method, or code for these maps. A renderer needs the inverse, from the screen point back to the disk point.
+
+For the ring, Nelson's code gives both directions between the band $\lvert \operatorname{Im} w \rvert < 1$ of Section 8.3 and the ring point $\zeta$ ([NELSON-MODELS], `BandToRing` and `RingToBand`):
+
+$$\zeta = \exp\left(\frac{2\pi i (w + i)}{kP}\right), \qquad w = -\frac{i k P}{2\pi} \log \zeta - i$$
+
+Here $P$ is the period of the tiling along the band, and $k$ is the number of periods around the ring. The ring closes when $k$ is a whole number. Kopczynski and Celinska-Kopczynska print a map of the same form for the band $0 < \operatorname{Im} z < 1$, which is half as wide (Section 5.3 of `docs/research/geometry-models.md`), and state that the colour is well defined because the map has the period of the tiling ([KC19], p. 96). Both have a factor $i$ in the exponent, which Bulatov's printed map lacks, so an implementer uses Nelson's form. The period depends on the location and orientation of the tiling (Section 5.4 of `docs/research/geometry-models.md`).
+
+For the bent band and the star, no source states an inverse (Section 13.1, item 15). The nearest published method inverts Schwarz-Christoffel maps numerically: it solves an ordinary differential equation to low accuracy and improves the result with Newton's method ([TREFETHEN80], Section 3.2, and the toolbox of Section 8.5). Driscoll warns that this is "Much slower than forward mapping", because of "a small basin of attraction for Newton's method due to the nearby singularity in the map" ([SCGUIDE]). The segment from the image of the starting point to the target "must lie entirely inside the polygon" ([SCTB], `evalinv.m`).
 
 ### 8.5. Schwarz-Christoffel Maps Onto Polygons
 
@@ -750,8 +761,8 @@ The items marked "candidate" were derived by a researcher and found in no source
 11. Orthographic view of the sphere. The relation $z = \sqrt{1 - x^2 - y^2}$ is not named by any source, although SymmHub's sphere view uses it in code (Section 8.2).
 12. Scale factor of SymmHub's sphere view. The code multiplies the scale by the single factor $1/\zeta$ with $\zeta = \sqrt{1 - \lvert p \rvert^2}$ (Section 8.2). The view is not conformal, so whether one scalar is the right factor for borders and antialiasing is open. Candidate: a radial factor $1/(\zeta(1 + \zeta))$ and a tangential factor $1/(1 + \zeta)$, derived by a researcher and stated nowhere in the code.
 13. SymmHub's map from the upper half-plane to the disk. Candidate: `uhp2disc` is $w = \frac{i - z}{i + z}$, the Cayley map $\frac{z - i}{z + i}$ rotated by $\pi$, and its scale factor $2/(\lvert z \rvert^2 + 2y + 1)$ equals $\lvert dw/dz \rvert = 2/\lvert z + i \rvert^2$. A researcher derived this by algebra from the code in Section 8.2.
-14. Inverse of the band map. $z = \tanh(\pi w/4)$ is stated only in SymmHub's code and its comment (Section 8.3), not in a published source. The first pass of the research derived $z = \tanh(\pi w/2)$ for Bulatov's $\frac{2}{\pi}$ scaling, which the second pass treats as a typo (Section 2.3).
-15. Inverses of the ring, bent-band, and star maps of Section 8.4, with the handling of the branch cuts of the logarithm.
+14. Inverse of the band map. $z = \tanh(\pi w/4)$ is stated only in code, SymmHub's and Nelson's (Section 8.3), not in a paper. The first pass of the research derived $z = \tanh(\pi w/2)$ for Bulatov's $\frac{2}{\pi}$ scaling, which the second pass treats as a typo (Section 2.3).
+15. Inverses of the bent-band and star maps of Section 8.4. No source states one or applies the numerical method of that section to these maps. Also open are whether the segment from the image of the starting point to each target stays inside the picture, how to detect a pixel outside the picture, and how many digits are lost far along an arm. Candidate for the scale factor at curvature $-1$: the hyperbolic density at the picture point $f(z)$ of a one-to-one map $f$ is $2/\left((1 - \lvert z \rvert^2) \lvert f'(z) \rvert\right)$.
 16. Gans and hemisphere coordinate maps in the plane, beyond the maps of [CFKP] Section 7. The research derived them only.
 17. Regular $N$-gon Schwarz-Christoffel map. The constant $c_N$ is not recorded. Candidate: the power series $z\sum_k \frac{(2/N)_k}{k!\,(Nk + 1)} z^{Nk}$, whose slow convergence near the prevertices no source quantifies. An inverse suitable per pixel is also missing.
 18. Star polygons. Candidate: a general Schwarz-Christoffel disk map with alternating $\beta_k$ handles reflex vertices. No closed form was found.
@@ -764,6 +775,13 @@ The items marked "candidate" were derived by a researcher and found in no source
 25. Raw text of the specifications. The statements of Section 7.5 from [CSS-COLOUR-4], [PNG2], [PNG3], and [ICC-SRGB] were read through a summarizing fetch tool, not as raw text, and carry the mark "(secondary source only)". The section number of the decoder gamma handling in [PNG3] was not checked against its table of contents. Reading the raw HTML of the cited sections removes the mark.
 26. Distance from a point of the hyperboloid to a geodesic, with the time coordinate last. Candidate: $\operatorname{arsinh}\left(\lvert \langle x, u \rangle \rvert / \sqrt{-\langle x, x \rangle}\right)$ for a unit spacelike normal $u$ and a time-like vector $x$ of any length. [RATCLIFFE], first edition, equation (3.2.8), states the form with the time coordinate first, and no source read defines the norm for a vector of any length, so the design records this reading under `UNV-14` of `docs/design/geometry.md`.
 27. Distance in the Euclidean plane from a point to a line with a unit normal. Candidate: $\lvert c \cdot x \rvert$, the absolute value of the line covector $c$ applied to the point $x$ in homogeneous coordinates with last coordinate 1. No source read states it, so the geometry design records it as a statement of its own, which a test pins (Section 12 of `docs/design/geometry.md`).
+28. The ring of Section 8.4, with Nelson's map. Each of these statements is a candidate that the research inferred:
+    - A translation of hyperbolic length $L$ along the axis of the band has the period $P = 2L/\pi$.
+    - The translation has to preserve the colouring and the pictures as well as the tiling. A glide reflection does not close the ring, but its square does.
+    - When the ring closes, the cut of the principal logarithm is invisible.
+    - The ring fills $\exp(-4\pi/(kP)) < \lvert \zeta \rvert < 1$, and $\lvert dw/d\zeta \rvert = kP/(2\pi \lvert \zeta \rvert)$.
+29. Bulatov's printed bent-band map (Section 8.4). Candidate: the print has an error. For $a = e^{i\theta}$ with $0 < \lvert \theta \rvert < 120$ degrees, its derivative has a zero inside the disk, and the map is not one-to-one. Candidate for the intended map: $w = -\frac12\left(\bar a \log(1 - az) + \log(1 - z)\right)$, which agrees with the print at $a = -1$. Candidate: at $a = -1$ both equal $\operatorname{artanh} z$, so the factor $\frac{4}{\pi}$ gives the band of Section 8.3. The source of Bulatov's page or his code would show which form he used.
+30. Parameters for which the star map of Section 8.4 is one-to-one. Bulatov prints no values of $a_i$ and $b_i$ for his examples. Candidate: the map is one-to-one for $b_i = -c_i \bar a_i$ with $c_i > 0$ and $\lvert a_i \rvert = 1$, arm $i$ then runs in the direction $\bar a_i$ with the limiting width $\pi c_i$, and the principal logarithm never meets its cut for $\lvert z \rvert < 1$. The straight band and the candidate map of item 29 belong to this family. The research applied the Noshiro-Warschawski theorem ([PASCU09], Theorem 1.1), and no source states the result. A source or a Lean proof would close items 28 to 30.
 
 ### 13.2. Sources Not Read in Full
 
@@ -780,7 +798,10 @@ These sources could not be read in full, and the claims that depend on them are 
 | Low | [BEARDON], read in part for the statements cited here, and searched in full for a fold | Nothing further for this document |
 | Medium | [FARRIS15] | Appendices A and B, the polyhedral and stereographic chapter, and the half-plane chapter, pp. 189-199. Item 21 |
 | Medium | [FARRIS01] | The hyperbolic wave-function construction and its truncation |
-| Low | [DS02] | The chapters on the disk map and its inverse |
+| Medium | [DS02] | The chapters on the disk map and its inverse. Item 15 |
+| Medium | [TREFETHEN80], whose equations did not extract | Equations 3.1 to 3.3. Item 15 |
+| Medium | [HOWELL90] | The precision in long arms. Item 15 |
+| Medium | [BULATOV10], read only through a tool that extracts text | The raw formulas, and the image `band_transform_mod.png`. Item 29 |
 | Low | Shadertoy originals by mattz (3tsSzM, wtj3Ry), mla (WsfcRn), knighty, Shane, Zhao Liang (7dcXDB), and Bulatov (tt3cWH), which returned HTTP 403 | The original fold and antialiasing code |
 | Low | [EPSTEIN] | The chapters on the shortlex automatic structure |
 | Low | [LEVY] | The pipeline for tilings from automatic groups |
@@ -829,6 +850,7 @@ These sources could not be read in full, and the claims that depend on them are 
 - [GOLUS-GIST] Golus, B., gist on derivative seams. <https://gist.github.com/bgolus/a86365240e4b679a8717dcc3996d827a>
 - [HAINES] Haines, E., Gunther, J., and Akenine-Moller, T., "Precision Improvements for Ray/Sphere Intersection", Ray Tracing Gems, Chapter 7, 2019.
 - [HALFPLANE-VIS] Half-plane visualizer. <https://edmund.mathematicians.org.uk/visualisers/2dHalfplane/>
+- [HOWELL90] Howell, L. H. and Trefethen, L. N., "A modified Schwarz-Christoffel transformation for elongated regions", SIAM Journal on Scientific and Statistical Computing 11, 1990, DOI 10.1137/0911054. Not read. Some of these details rest on memory.
 - [HUMPHREYS] Humphreys, J. E., Reflection Groups and Coxeter Groups, Cambridge University Press, 1990, ISBN 978-0-521-43613-7.
 - [HYPERROGUE] HyperRogue, `source-doc.md`, Debian package 12.1q-1. <https://sources.debian.org/src/hyperrogue/12.1q-1/source-doc.md>
 - [HYPERTILING] Schrauth, M. and others, "hypertiling", SciPost Physics Codebases 34, 2024, arXiv:2309.10844v3, code version 1.3.5. <https://arxiv.org/html/2309.10844v3>
@@ -851,9 +873,11 @@ These sources could not be read in full, and the claims that depend on them are 
 - [MATTZ-GIST] mattz, Wythoff explorer, gist copy. <https://gist.github.com/andybak/e0ac5557362c4611fc4d9a4b1591189e>
 - [MOVABLE] Movable Type Scripts, page on vector-based geodesy.
 - [NELSON-CODE] Nelson, R., Honeycombs source code, `code/HyperbolicModels/CoxeterImages.cs` and `code/R3/R3.Core/Geometry/Circle.cs`. <https://raw.githubusercontent.com/roice3/Honeycombs/master/code/HyperbolicModels/CoxeterImages.cs>
+- [NELSON-MODELS] Nelson, R., Honeycombs source code, `code/R3/R3.Core/Geometry/HyperbolicModels.cs`, commit e874beb, 2025-02-08, MIT licence. <https://raw.githubusercontent.com/roice3/Honeycombs/e874beb386db31a09b910b6ef6c971b42b101f55/code/R3/R3.Core/Geometry/HyperbolicModels.cs>
 - [NEWCONFORMIST] Kopczynski, E., newconformist, README. <https://github.com/zenorogue/newconformist>
 - [NS] Nelson, R. and Segerman, H., "Visualizing Hyperbolic Honeycombs", arXiv:1511.02851, 2015 and 2016, Appendix A. <https://arxiv.org/abs/1511.02851>
 - [PADDY] paddywwoof, wallpaper, `shaders/farris_p6_6term.fs`. <https://raw.githubusercontent.com/paddywwoof/wallpaper/master/shaders/farris_p6_6term.fs>
+- [PASCU09] Pascu and Pascu, `Neighborhoods of univalent functions`, 2009, arXiv:0910.5456. <https://arxiv.org/abs/0910.5456>
 - [PNG2] W3C, "Portable Network Graphics (PNG) Specification (Second Edition)", W3C Recommendation, 2003, Sections 11.3.3.5, 13.12, 13.13, and 13.16. Read through a summarizing fetch tool. The header gives 2003-11-10, and the status text gives 2003-10-14. <https://www.w3.org/TR/2003/REC-PNG-20031110/>
 - [PNG3] W3C, "Portable Network Graphics (PNG) Specification (Third Edition)", W3C Recommendation, 2025-06-24, Sections 4.3 and 11.3.2.5, and the section "Decoder gamma handling". Read through a summarizing fetch tool. The latest version is at <https://www.w3.org/TR/png-3/>. <https://www.w3.org/TR/2025/REC-png-3-20250624/>
 - [POINCARE-SF] Poincare project. <https://poincare.sourceforge.net/>
@@ -869,6 +893,7 @@ These sources could not be read in full, and the claims that depend on them are 
 - [REGPOLY] Authors and title not recorded, paper on Dirichlet eigenvalues of regular polygons, Journal of Mathematical Analysis and Applications, 2024, arXiv:2103.01057, Section 3, equations 13 and 14. <https://arxiv.org/abs/2103.01057>
 - [SCIAM] Farris, F. A., guest blog post, Scientific American. <https://www.scientificamerican.com/blog/guest-blog/mathematical-art-takes-a-fresh-look-at-wallpaper/>
 - [SCRATCHAPIXEL] Scratchapixel, "Ray-sphere intersection". <https://www.scratchapixel.com/lessons/3d-basic-rendering/minimal-ray-tracer-rendering-simple-shapes/ray-sphere-intersection.html>
+- [SCGUIDE] Driscoll, T. A., Schwarz-Christoffel Toolbox User's Guide, version 2.3, 2002. <https://tobydriscoll.net/project/sc-toolbox/guide.pdf>
 - [SCTB] Driscoll, T. A., Schwarz-Christoffel Toolbox, 1998, branch `master`, files `@diskmap/private/dderiv.m`, `@diskmap/dmap.m`, `@diskmap/dinvmap.m`, and `evalinv.m`. <https://raw.githubusercontent.com/tobydriscoll/sc-toolbox/master/@diskmap/private/dderiv.m>
 - [SHANE] Shane, Poincare disc shader, WGSL port. <https://www.shadcn.io/shaders/poincare-disc-animation-shader>
 - [SHIRLEY] Shirley, P. and others, "Ray Tracing in One Weekend", current online edition, chapter "Adding a Sphere". <https://raytracing.github.io/books/RayTracingInOneWeekend.html>
@@ -880,6 +905,7 @@ These sources could not be read in full, and the claims that depend on them are 
 - [SYNTOPIA] Christensen, M., "Polytopia". <https://syntopia.github.io/Polytopia/polytopes.html>
 - [TD98] Trefethen, L. N. and Driscoll, T. A., "Schwarz-Christoffel mapping in the computer era", Documenta Mathematica, Extra Volume ICM 1998 III, pp. 533-542, 1998. <https://ems.press/books/dms/248/4841>
 - [THURN] Thurn, Schrauth, M., and Erdmenger, J., arXiv:2508.04765v1, 2025. <https://arxiv.org/html/2508.04765v1>
+- [TREFETHEN80] Trefethen, L. N., "Numerical computation of the Schwarz-Christoffel transformation", SIAM Journal on Scientific and Statistical Computing 1(1), 1980. Read in part, and the equations did not extract. The title rests on memory. <https://people.maths.ox.ac.uk/trefethen/publication/PDF/1980_1.pdf>
 - [TREFETHEN25] Trefethen, L. N., "Numerical Conformal Mapping", arXiv:2507.14872, 2025. <https://arxiv.org/abs/2507.14872>
 - [VGRG] von Gagern, M. and Richter-Gebert, J., "Hyperbolization of Euclidean Ornaments", Electronic Journal of Combinatorics 16(2), R12, 29 pp., 2009, DOI 10.37236/78, Section 4.2, pp. 21-22. <https://www.combinatorics.org/ojs/index.php/eljc/article/view/v16i2r12>
 - [WALLPAPER-HS] Rosenbluth, the Haskell package `wallpaper`, version 0.1.0.1, module `Recipes.Wallpaper`. <https://hackage.haskell.org/package/wallpaper-0.1.0.1/docs/src/Recipes-Wallpaper.html>

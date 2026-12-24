@@ -4,19 +4,19 @@
 | --- | --- |
 | Status | Living document |
 | Date | 2026-12-24 |
-| Applies to | The development of Escher after the proof of concept: its phases, workstreams, research, and the closing of unverified statements |
+| Applies to | The development of Escher after the proof of concept: its releases, workstreams, research, and the closing of unverified statements |
 
 ## 1. Scope
 
-This document orders the work after the proof of concept, states what each phase and workstream depends on and which research it starts from, and records the owner's decisions for that work. It designs none of it: each phase gets its own design document.
+This document orders the work after the proof of concept, states what each release and workstream depends on and which research it starts from, and records the owner's decisions for that work. It designs none of it: each release gets its design in the design documents.
 
-The owner's goal is a tool in which an artist draws a motif on one or more fundamental domains, sees it replicated live over the tiling, reshapes the tiles, animates parameters, and renders the result as raster images. The tool is first for the owner, who will use it to make art, and a public release follows at some point.
+The owner's goal is a tool in which an artist draws a motif on one or more fundamental domains, sees it replicated live over the tiling, reshapes the tiles, animates parameters, and renders the result as raster images. The tool is first for the owner, who will use it to make art, and then for the public.
 
 These topics are out of scope, by the owner's decision:
 
-- Vector output, and any rendering path that generates tiles forward. All rendering is raster and happens per pixel. Vector graphics are only an input, as one medium of a motif (Section 3.3).
+- Vector output, and any rendering path that generates tiles forward. All rendering is raster and happens per pixel. Vector graphics are only an input, as one medium of a motif (Section 3.4).
 - Tilings without a symmetry group, such as aperiodic tilings, for now, because in the owner's words they "don't fit with the orbifold idea".
-- Research on integrations with external tools (Section 3.3).
+- Research on integrations with external tools (Section 3.4).
 
 `docs/design/architecture.md` owns the decisions `DEC-n`, and `docs/design/poc-plan.md` the milestone labels, the research prerequisites `RP-n`, and the unverified statements `UNV-n`. Research documents are cited by file name, and each is in `docs/research/`.
 
@@ -28,8 +28,8 @@ The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "S
 
 ### 2.1. Terminology
 
-- phase: A unit of work that has a place in the order of Section 3.
-- workstream: A unit of work that no single phase contains, listed in Section 4.
+- release: A set of new abilities that ships to artists together, with a place in the order of Section 3. Its number is that place and not a version number.
+- workstream: A unit of work that no single release contains, listed in Section 4.
 - survey: A research document that maps a topic and is not an implementation reference, such as `export-and-animation.md`.
 - deep-research item: A research task that turns a survey, or part of one, into a subject-matter reference, or adds to a subject-matter reference what it lacks for a design (Section 5).
 - owner's decision: A statement that the owner made. A table marks it "Owner".
@@ -37,117 +37,132 @@ The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "S
 - motif: The artwork that the user draws on one or more fundamental domains and that the tiling replicates. How many domains the user draws on depends on the chosen subgroup.
 - colour sampler: The owner's abstraction of a motif, a source of colours for the points of a fundamental domain.
 - medium: A kind of content from which a colour sampler takes its colours, such as an image or a video.
-- truncated tiling: The owner's "truncated versions of tilings", made with adjustable parameters. Section 3.5 records the proposed reading.
+- truncated tiling: A tiling whose polygons have their corners cut off, so that new polygons appear where the corners were. A slider sets how much is cut off.
 
-## 3. Phases
+## 3. Releases
 
-On 2026-12-22 the owner decided that the development application with a graphical user interface (GUI) is the next phase, and that its first iteration renders on the central processing unit (CPU). Live rendering on the graphics processing unit (GPU) follows once the GUI works. The first release follows the GUI and does not wait for rendering on the GPU, and the later release follows the first release. Results come as PNG stills first, then as video.
+On 2026-12-24 the owner decided that Escher grows in several releases. Release 1 is the present window application with its graphical user interface (GUI), finished, and it comes before motif authoring, tile reshaping, and truncated tilings. It renders on the central processing unit (CPU) and does not wait for the graphics processing unit (GPU). The bent band, ring, and star models of the hyperbolic plane come immediately after release 1, before everything else. Animation comes "later down the roadmap", video after PNG stills, and Android and iOS after the first release.
 
-Every other position, and every dependency that the owner did not state, is a proposal.
+Everything else about the order, the contents, and the dependencies is a proposal, unless the table marks it "Owner".
 
-| Order | Phase | Platforms | Depends on | Basis |
-| --- | --- | --- | --- | --- |
-| 1 | Development GUI application with Slint, rendering on the CPU | Linux | The proof of concept | Owner |
-| 2 | Live rendering on the GPU | Linux | Phase 1, and the publication of `slango` and `slang-slint` | Owner |
-| 3 | Motif authoring: the colour sampler and its first media | As released | Phase 1 | Owner for the phase, proposal for its position and dependency |
-| 4 | Interactive tile reshaping by orbifold deformations | As released | Phase 1 and the deformation reference (Section 5) | Owner for the phase, proposal for its position and dependencies |
-| 5 | Truncated tilings by adjustable parameters | As released | Phase 1 and the truncation reference (Section 5) | Owner for the phase, proposal for its reading, position, and dependencies |
-| 6 | First release | Linux, macOS, and Windows | Phase 1 | Owner for the phase, for its order after phase 1, and for not waiting for phase 2, proposal for its order after phases 3 to 5 |
-| 7 | Animation with keyframes and Slang expressions of time | As released | Phase 2 and the animation reference (Section 5) | Owner for the phase and for its order "later down the roadmap", proposal for its position among phases 3 to 6 and its dependencies |
-| 8 | Video input and video output | As released | Phases 3 and 7 | Owner for video output after stills and for video as a medium, proposal for one phase and its dependencies |
-| 9 | Other outputs | As released | Phase 8 and the shader export reference (Section 5) | Owner for the phase as a possibility after video, proposal for its dependencies |
-| 10 | Later release | Adds Android and iOS | Phase 6 | Owner for the phase and for its order after phase 6, proposal for its order after phases 7 to 9 |
+| Release | What an artist can newly do | Depends on | Basis |
+| --- | --- | --- | --- |
+| 1. The window | Install Escher on Linux, macOS, or Windows, and make, save, and export tilings with their own pictures | The missing parts of Section 3.1 | Owner |
+| 2. Hyperbolic models | Show a hyperbolic tiling as a bent band, a ring, or a star | Release 1 and the reference on hyperbolic models | Owner, proposal for the reference |
+| 3. Live rendering | See the full picture at once while moving the view, a picture, or a slider | Release 2, and the publication of `slango` and `slang-slint` | Owner |
+| 4. Motifs | Draw on the tiles in Escher, across several tiles if they like, and fill tiles with patterns that Escher computes | Release 1 | Owner for the contents, proposal for the place |
+| 5. Shapes | Drag the edges of a tile, reshape more symmetries, and cut off the corners of the polygons with a slider | Release 1, `M15` for some of the symmetries, and the deformation and truncation references | Owner for reshaping and truncated tilings, proposal for the place and the joint release |
+| 6. Animation | Let shapes, colours, and pictures change over time | Release 3 and the animation reference | Owner for the contents, proposal for the place |
+| 7. Video | Save the result as a video, and fill tiles with a video | Releases 4 and 6 | Owner for the contents, proposal for the place |
 
-A phase whose dependency is missing waits, and no phase works around a missing dependency.
+Section 5 lists the references. A release whose dependency is missing waits, and no release works around a missing dependency. If `slango` and `slang-slint` are not published when release 2 is out, release 4 comes before release 3, by the owner's decision.
 
-These points are open for the owner:
+Every release needs these before it ships, the first two by the owner's decision and the last as a proposal:
 
-- Where the first release sits relative to phases 3 to 5. The table lists it after them, and its only dependency is phase 1.
-- What "truncated versions of tilings" means (Section 3.5).
-- The order of the media of a motif (Section 3.3).
-- Where the milestones of Section 4.1 sit relative to the phases.
-- Where the Wythoff constructions beyond their first version sit (Section 4.2).
+- The owner's explicit go-ahead, without which nothing is published.
+- From release 2 on, that it opens the project files of every earlier release (Section 6 of `docs/design/project.md`).
+- Passing checks on Linux, macOS, and Windows, which every release supports.
 
-### 3.1. Development GUI Application
+### 3.1. Release 1: The Window
 
-This phase builds the Slint application on Linux, and its first iteration renders on the CPU, by the owner's decision. It therefore does not wait for the slang-rust crates. `docs/design/gui.md` is its design document.
+This release has the window application of `docs/design/gui.md` and, as the planning proposes, the command-line tool. These parts are still missing:
 
-The owner accepted Slint under `GPL-3.0-only`. Section 16.2 of `rust-ecosystem.md` infers from the GNU FAQ that the combined application is then effectively distributed under GPL version 3, while Escher's own source keeps its `-or-later` grant, and Section 21 of the survey lists this as unverified.
+| Missing | What the documents say |
+| --- | --- |
+| The open milestones of the window | Section 12 of `docs/design/gui.md`, except `G15` (Section 3.8) |
+| Building and testing on macOS and Windows | The checks run on Linux only (Section 14.3 of `docs/design/tooling.md`), and Section 10 of `docs/design/gui.md` describes the file dialogs of Linux only. The planning proposes a continuous integration (CI) matrix over the three platforms |
+| Packages that an artist can install | Nothing. TQ-4 of `docs/design/tooling.md` asks only about publishing the crates |
+| The licence texts in each package, of Escher and of its dependencies | Section 8 of `docs/design/tooling.md` lists the licences. TQ-6 covers the crates, and nothing covers the packages |
+| Signatures on the packages for macOS and Windows, if the owner wants them (Section 3.9) | Nothing. Hard Rule 7 of `AGENTS.md` and TOOL-22 of `docs/design/tooling.md` let no workflow read a secret, such as a signing key |
 
-### 3.2. Live Rendering
+The owner accepted Slint under `GPL-3.0-only`. Section 16.2 of `rust-ecosystem.md` infers from the GNU FAQ that the combined application is then effectively distributed under GPL version 3, while Escher's own source keeps its `-or-later` grant, and its Section 21 lists this as unverified.
 
-This phase renders on the GPU with wgpu and Slang shaders, through the crates `slango` and `slang-slint` of the sibling project slang-rust, once those crates are published. That much is the owner's decision.
+If the library crates are published (Section 3.9), the planning proposes `cargo semver-checks` on them.
+
+### 3.2. Release 2: Hyperbolic Models
+
+This release adds the bent band, ring, and star models to the disk, half-plane, straight band, and Klein models that exist.
+
+The renderer needs the inverse of each map to find the point of the plane under each pixel. The ring has a published inverse, and the bent band and the star have none (Section 8.4 of `rendering.md`). The research that is still open (Section 5) therefore has to start before release 1 ships, or release 2 waits for it.
+
+### 3.3. Release 3: Live Rendering
+
+This release renders on the GPU with wgpu and Slang shaders, through the crates `slango` and `slang-slint` of the sibling project slang-rust, once those crates are published. That much is the owner's decision.
 
 Section 16.4 of `rust-ecosystem.md` recommends Slint with its feature `unstable-wgpu-30` and wgpu 30.0.2. Section 16.3 records that this feature "may be removed or changed in future minor releases". A survey's recommendation is not a decision.
 
 The planning proposes these points:
 
-- The CPU renderer stays the reference that GPU output is compared against.
+- The CPU renderer stays the reference that GPU output is compared against, and the release ships only when the two agree within a tolerance that the design states.
 - The precision design starts from Section 4.8 of `rendering.md` and Section 9.5 of `symmhub.md`. A group element computed in double precision on the CPU moves the view near the domain, so that only a small offset is evaluated in single precision on the GPU.
 - Every test that needs a GPU is tagged (TEST-3 of `docs/rust-coding-standards.md`) and stays out of `just check` (TOOL-8 of `docs/design/tooling.md`).
-- The backend abstraction between the CPU and GPU renderers is introduced in this phase, because a second backend exists only here (SIMP-2 of the coding standard).
+- The backend abstraction between the CPU and GPU renderers is introduced in this release, because a second backend exists only here (SIMP-2 of the coding standard).
 
-### 3.3. Motif Authoring
+### 3.4. Release 4: Motifs
 
-This phase lets the user draw a motif on one or more fundamental domains, depending on the chosen subgroup, and see it replicated live, which is the owner's decision. The planning proposes that the renderer folds each pixel into the fundamental domain and that the colour sampler gives the colour from the folded point and the coset of the tile. It also proposes that the image fills of `M22` (`DEC-66`) and `M24` (`DEC-110`) are the first form of the image medium.
+This release starts with drawing on a tile inside Escher, seen live over the whole tiling. The user draws the motif on one or more fundamental domains, depending on the chosen subgroup. All of this is the owner's decision. If this release comes before release 3, its design has to settle how the CPU renderer keeps up with a stroke.
 
-The owner listed seven media: hand-drawn raster, vector graphics, images, videos, procedural graphics, AI-generated graphics or style transfer, and a composite of these. Each arrives at its own stage, the owner set no order among them, and how each integrates into Escher is still to be explored. Section 10 of `rendering.md` surveys pattern fills, such as SymmHub's sampling of an image in a pattern box and Farris's wave functions.
+The planning proposes that the renderer folds each pixel into the fundamental domain and that the colour sampler gives the colour from the folded point and the coset of the tile. It also proposes that the image fills of `M22` (`DEC-66`) and `M24` (`DEC-110`) are the first form of the image medium.
 
-The planning proposes this order, from the least new machinery to the most: images, procedural graphics, hand-drawn raster, vector graphics, video, AI-generated graphics or style transfer, and composites. Phase 3 delivers the sampler with the first two, video arrives in phase 8 because it needs frames over time, and each other medium arrives as its own step.
+The owner listed seven media: hand-drawn raster, vector graphics, images, videos, procedural graphics, AI-generated graphics or style transfer, and a composite of these. Each arrives at its own stage, and how each integrates into Escher is still to be explored. After the images that exist, the owner puts drawing first, which is hand-drawn raster, and then procedural graphics, which are the patterns that Escher computes. Section 10 of `rendering.md` surveys pattern fills, such as SymmHub's sampling of an image in a pattern box and Farris's wave functions.
+
+The planning proposes that release 4 delivers the sampler with these three media, and that the others follow in this order: vector graphics, video in release 7 (Section 3.7), AI-generated graphics or style transfer, and composites.
 
 The owner named integrations with external tools as a possibility for some media, such as a Krita plugin for hand-painted graphics, a ComfyUI integration for AI, and a vector editor. Whether such an integration is worth its cost is undecided.
 
-### 3.4. Interactive Tile Reshaping
+### 3.5. Release 5: Shapes
 
-This phase lets the user reshape the tiles interactively by applying orbifold deformations, which is the owner's decision. The sliders of Section 6.5 of `docs/design/gui.md` already drive the shape parameters that exist. The planning proposes two further parts:
+This release lets the user reshape the tiles interactively by applying orbifold deformations, which is the owner's decision. The sliders of Section 6.5 of `docs/design/gui.md` already drive the shape parameters that exist. The planning proposes two further parts:
 
 - Dragging the edges of a tile on the canvas.
-- Shape parameters for the signatures that have a deformation but no parameter yet, such as the rotation signatures of the reflection polygons (`DEC-50` of `docs/design/architecture.md`), with the twists of its `DEC-14`.
+- Shape parameters for the signatures that have a deformation but no parameter yet, such as the rotation signatures of the reflection polygons (`DEC-50` of `docs/design/architecture.md`), with the twists of its `DEC-14`. The parameters of these rotation signatures need `M15` (Section 4.1).
 
 Section 10 of `orbifold-notation.md` and Section 6 of `fundamental-domains.md` give the deformation dimensions, the Fenchel-Nielsen coordinates, and which cuts carry a twist.
 
-### 3.5. Truncated Tilings
+The release also lets the user make truncated tilings (Section 2.1), which is the owner's decision.
 
-This phase lets the user make "truncated versions of tilings" with adjustable parameters, in the owner's words. The owner did not define "truncated".
+The planning proposes to build them by the Wythoff construction with a movable generator point. In a reflection triangle, the position of the generator point selects the regular, truncated, rectified, and other uniform forms of the family (Sections 10.1 to 10.3 of `colourings.md`), and the slider moves that point.
 
-The planning proposes to read it as the Wythoff construction with a movable generator point. In a reflection triangle, the position of the generator point selects the regular, truncated, rectified, and other uniform forms of the family (Sections 10.1 to 10.3 of `colourings.md`), and the adjustable parameter is that position. The owner confirms or replaces this reading before the design of the phase starts. Whether the work beyond `M23` (Section 4.2) is this phase is open.
+With this construction, the work starts from Section 10 of `colourings.md`, whose Section 10.7 gives the status of each part. The face rule at a corner of the triangle has primary sources for the sphere only, and the classification of each pixel into a face has none (items 10 and 11 of Section 14.1). Item 12 of that section records the construction beyond triangles as open.
 
-On this reading, the phase starts from Section 10 of `colourings.md`, whose Section 10.7 gives the status of each part. The face rule at a corner of the triangle has primary sources for the sphere only, and the classification of each pixel into a face has none (items 10 and 11 of Section 14.1). Item 12 of that section records the construction beyond triangles as open.
+### 3.6. Release 6: Animation
 
-### 3.6. First Release
-
-This phase releases the application on Linux, macOS, and Windows. The planning proposes a continuous integration (CI) matrix over the three platforms, a release procedure, a way for each crate to carry its licence text, and `cargo semver-checks` on the library crates. The release procedure and the licence text are the open questions TQ-4 and TQ-6 of `docs/design/tooling.md`.
-
-The library crates are published only with the owner's explicit go-ahead.
-
-### 3.7. Animation
-
-This phase adds a keyframing system, which is the owner's decision. The owner wants "pretty much anything that can be animatable" to be animatable, and names deformation parameters, raster frames, vector animations, and procedural parameters.
+This release adds a keyframing system, which is the owner's decision. The owner wants "pretty much anything that can be animatable" to be animatable, and names deformation parameters, raster frames, vector animations, and procedural parameters.
 
 The first way to configure a parameter that is a function of time is a mathematical expression, written as a Slang function. For a video, the parameter is the frame number.
 
-### 3.8. Video
+### 3.7. Release 7: Video
 
-This phase writes the result as video, which the owner placed after PNG stills, and takes video as a medium of a motif (Section 3.3). The planning proposes to deliver both in one phase, because both need frames over time, which phase 7 introduces. Section 4.4 of `export-and-animation.md` surveys the export of frames and their encoding.
+This release writes the result as video and takes video as a medium of a motif (Section 3.4). The planning proposes to deliver both together, because both need frames over time, which release 6 introduces. Section 4.4 of `export-and-animation.md` surveys the export of frames and their encoding.
 
-### 3.9. Other Outputs
+### 3.8. Releases Without a Number
+
+By the owner's decision, release 1 ships with a limit on how far a hyperbolic view can move. Moving without a limit (`G15` of `docs/design/gui.md`) comes in a later release, once its colour rule has a source or a proof.
+
+Android and iOS get a release of their own after release 1. No research document covers these platforms, and a deep-research item for them is a proposal.
 
 The owner names other outputs as a possibility after video, with the examples of a self-contained demo program and a module for a tool such as TouchDesigner. Which outputs Escher produces is undecided. The planning proposes that a self-contained program starts from the shader export reference of Section 5.
 
-### 3.10. Later Release
+### 3.9. Points for the Owner
 
-This phase adds Android and iOS. No research document covers these platforms, and a deep-research item for them is a proposal.
+| Question | Recommendation |
+| --- | --- |
+| macOS and Windows can warn people about a program whose maker is not confirmed. Confirming it is called signing, and it can cost money. Should Escher be signed? | Look up the present costs and rules first, then decide before the packages are built |
+| Should release 1 also contain the command-line tool? | Yes, because it exists and is tested |
+| Should the building blocks of Escher (the library crates) be published for other programmers with release 1? | No. Artists do not need them, and publishing them makes later changes harder |
+| When do more symmetries and smoother borders come (Section 4.1)? The first step, `M15`, changes the numbering behind saved colour patterns for some symmetries. If it comes after release 1, older projects with those symmetries need a conversion | `M15` with release 5, which needs it, and the others after that. Doing `M15` before release 1 saves the conversion, but release 1 then waits for mathematics that is still unverified |
+| When do more tilings by polygons come (Section 4.2)? | With release 5, whose truncated tilings use the same construction |
+| When do Android and iOS come? | Decide after release 3, because phones and tablets need fast drawing most |
 
 ## 4. Workstreams
 
-These items are not tied to one phase. Each is a proposal unless the table marks it "Owner", and the dependencies in the third column are always proposals.
+These items are not tied to one release. Each is a proposal unless the table marks it "Owner", and the dependencies in the third column are always proposals.
 
 | Workstream | Starts from | Dependency | Basis |
 | --- | --- | --- | --- |
-| The star, ring, and bent band models of the hyperbolic plane | Section 8.4 and item 15 of Section 13.1 of `rendering.md`, and item 22 of Section 15.1 of `geometry-models.md`. No source gives the inverses of these maps | None | Owner |
-| The Gans and hemisphere models, after the three above | Item 16 of Section 13.1 of `rendering.md`, and item 6 of Section 15.1 of `geometry-models.md` | None | Proposal |
 | View control: rotation, shift, and zoom, beyond the view centred on a corner of the domain (`DEC-130`) | Sections 5.34 and 5.38 of `docs/design/render.md` for the renderer, and Section 7.2 of `docs/design/gui.md` for the GUI. Options of `escher render` for it are not designed | None | Owner |
-| Colourings of the faces of truncated tilings, for which a source covers only the perfect colourings of the regular and Laves tilings (Frettloh's lemmas) | Sections 5.2 to 5.5 and 10.7 of `colourings.md`, and item 5 of its Section 14.1 | Phase 5 | Proposal |
+| The Gans and hemisphere models of the hyperbolic plane | Item 16 of Section 13.1 of `rendering.md`, and item 6 of Section 15.1 of `geometry-models.md` | None | Proposal |
+| Colourings of the faces of truncated tilings, for which a source covers only the perfect colourings of the regular and Laves tilings (Frettloh's lemmas) | Sections 5.2 to 5.5 and 10.7 of `colourings.md`, and item 5 of its Section 14.1 | The truncated tilings of release 5 | Proposal |
 | Further colourings: larger colour counts and classification of two-colourings | Items 8, 9, and 6 of Section 14.1 of `colourings.md` | None | Proposal |
 | Names of each group in other notations. `DEC-20` governs which names `info` shows | Item 11 of Section 12 of `orbifold-notation.md` | A primary source for the open parts of item 11, such as the names of the friezes | Proposal |
 | Selecting a tiling by another notation than the orbifold signature, such as a Schlafli symbol | None named | None | Owner, as one to consider |
@@ -157,7 +172,7 @@ These items are not tied to one phase. Each is a proposal unless the table marks
 | Mask polygons and image fills for the domains that have no mask polygon, which Section 5.22 of `docs/design/render.md` lists | None named | None | Owner for the deferral (`DEC-96`) |
 | Rendering of the general non-compact signatures, which Section 2.1 of `docs/design/architecture.md` defines | The deep-research item of Section 5 | `M18` | Owner (`DEC-19`) |
 | Code cleanups that reviews found and that break no rule of the repository, listed below this table | None named | None | Proposal |
-| Procedural textures from the simulation of partial differential equations (PDEs), built with the features of the application and not a core feature | Sections 4 and 10.2 of `pdes-on-orbifolds.md`, and Section 10 of `rendering.md`, which records SymmHub's reaction-diffusion simulation | Phase 3 with procedural graphics as a medium, and the PDE reference of Section 5 | Owner for the item and that it is not a core feature, proposal for the dependencies |
+| Procedural textures from the simulation of partial differential equations (PDEs), built with the features of the application and not a core feature | Sections 4 and 10.2 of `pdes-on-orbifolds.md`, and Section 10 of `rendering.md`, which records SymmHub's reaction-diffusion simulation | Release 4 with procedural graphics as a medium, and the PDE reference of Section 5 | Owner for the item and that it is not a core feature, proposal for the dependencies |
 
 The code cleanups are:
 
@@ -167,7 +182,9 @@ The code cleanups are:
 
 ### 4.1. Milestones Moved Out of the Proof of Concept
 
-The owner moved these milestones out of the proof of concept (`DEC-64`) and has not ordered them among themselves or among the phases of Section 3. The planning proposes that `M15`, `M16`, and `M17` run in that order, because each builds on the one before, that `M18` follows `M16`, and that `M14` depends on none of the others.
+The owner moved these milestones out of the proof of concept (`DEC-64`) and has not ordered them among themselves or among the releases of Section 3. The planning proposes that `M15`, `M16`, and `M17` run in that order, because each builds on the one before, that `M18` follows `M16`, and that `M14` depends on none of the others.
+
+`M15` renumbers the sides of some domains, which changes the meaning of stored colourings (PRJ-5 of `docs/design/project.md`). After release 1, its design therefore has to say how the project files of earlier releases keep their colourings.
 
 | Label | Goal | What it needs | Research prerequisite |
 | --- | --- | --- | --- |
@@ -183,7 +200,7 @@ The general non-compact signatures stay outside `M18` (`DEC-19`), because the re
 
 This section keeps the work beyond the first version `M23` (`DEC-68`), which the owner has not ordered:
 
-- A movable generator point, on the reading of truncated tilings of Section 3.5.
+- A movable generator point, which Section 3.5 proposes for truncated tilings.
 - Group colourings of the faces, the workstream on colourings of the faces of truncated tilings in the table of Section 4.
 - The construction beyond triangles, which item 12 of Section 14.1 of `colourings.md` records as open.
 - Wythoff constructions on the rotation signatures, such as `732`, which `M23` refuses (`DEC-107`), raised by the owner on 2026-11-23.
@@ -192,16 +209,17 @@ This section keeps the work beyond the first version `M23` (`DEC-68`), which the
 
 Each item below produces a subject-matter reference that follows Section 3.7 of the writing guide, or extends one, and the design cites the reference and not the survey. The owner asked for an item for each topic that the research only surveyed. A deep-research query leaves the machine, so it holds only generic questions, such as a library, a version, or a published result, and never project code.
 
-The planning proposes this rule, and the last two columns of the table are proposals too. A design of a phase or workstream that the table names MUST NOT start before its deep-research item has produced or extended a reference, because the design would rest on claims that no one has checked.
+The planning proposes this rule, and the last two columns of the table are proposals too. A design of a release or workstream that the table names MUST NOT start before its deep-research item has produced or extended a reference, because the design would rest on claims that no one has checked.
 
 | Topic | Basis | Research sections to start from | What the reference must settle first |
 | --- | --- | --- | --- |
-| Animation, for phase 7 | Owner for the item, proposal for its link to phase 7 | Section 4 of `export-and-animation.md` | Seamless loops, interpolation between isometries, band scrolling, deformation of a group, morphing between geometries, and frame timing (items 5 to 10 of Section 8.1) |
-| Shader export, for the other outputs of phase 9 | Owner for the item, proposal for its link to phase 9 | Section 5 of `export-and-animation.md` | Fold bounds and single precision near the limit circle, Slang's loop and precision behaviour on its targets, and the published hyperbolic shaders (items 11 to 13 of Section 8.1) |
+| Hyperbolic models, for release 2 | Proposal | Section 8.4 and items 15 and 28 to 30 of Section 13.1 of `rendering.md` | The inverses of the bent band and star maps, the parameters for which these maps are one-to-one, and when a ring closes with its colours |
+| Animation, for release 6 | Owner for the item, proposal for its link to release 6 | Section 4 of `export-and-animation.md` | Seamless loops, interpolation between isometries, band scrolling, deformation of a group, morphing between geometries, and frame timing (items 5 to 10 of Section 8.1) |
+| Shader export, for the other outputs of Section 3.8 | Owner for the item, proposal for its link to these outputs | Section 5 of `export-and-animation.md` | Fold bounds and single precision near the limit circle, Slang's loop and precision behaviour on its targets, and the published hyperbolic shaders (items 11 to 13 of Section 8.1) |
 | PDEs on orbifolds, for procedural textures | Owner for the item, proposal for its link to the PDE workstream of Section 4 | Sections 4 and 10 of `pdes-on-orbifolds.md` | The error of symmetrization, ghost cells across glide-reflection and hyperbolic pairings, smoothness at a cone point, and a sourced time-step bound (items 1, 3, 4, and 2 of Section 10.2) |
 | General non-compact signatures | Proposal, following `DEC-19` | Section 7 of `fundamental-domains.md` for Maskit's cusps, its Section 4.7 with gaps G1 and G6, item 15 of Section 12 of `orbifold-notation.md`, and item 3 of Section 13.1 of `rendering.md` | A construction of the fundamental domain and its side pairings for each such signature, the open points of the polygon theorem at ideal points (`UNV-5`), the geometry and parameters of these signatures (`UNV-21`), and the fold at ideal vertices (`UNV-23`) |
-| Orbifold deformations, for phase 4 | Proposal | Section 10 of `orbifold-notation.md`, Section 6 of `fundamental-domains.md`, and Section 4.2 of `export-and-animation.md` | The deformations of the Euclidean signatures and whether their counts include the scale (item 7 of Section 12 of `orbifold-notation.md`), and the twists, which Deaton's thesis states, with a caveat on its numbering of the cuts (Section 6.3 and gap G4 of `fundamental-domains.md`) |
-| Truncated tilings, on the reading of Section 3.5, for phase 5 | Proposal | Section 10 of `colourings.md` | Primary sources for the construction, the faces that each position of the generator point produces, the classification of each pixel into a face, and the construction beyond triangles (Section 10.7 and items 10 to 12 of Section 14.1) |
+| Orbifold deformations, for release 5 | Proposal | Section 10 of `orbifold-notation.md`, Section 6 of `fundamental-domains.md`, and Section 4.2 of `export-and-animation.md` | The deformations of the Euclidean signatures and whether their counts include the scale (item 7 of Section 12 of `orbifold-notation.md`), and the twists, which Deaton's thesis states, with a caveat on its numbering of the cuts (Section 6.3 and gap G4 of `fundamental-domains.md`) |
+| Truncated tilings, by the construction that Section 3.5 proposes, for release 5 | Proposal | Section 10 of `colourings.md` | Primary sources for the construction, the faces that each position of the generator point produces, the classification of each pixel into a face, and the construction beyond triangles (Section 10.7 and items 10 to 12 of Section 14.1) |
 
 ## 6. Closing Unverified Statements
 

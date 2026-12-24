@@ -13,7 +13,7 @@ This document fixes, once, what the crate design documents share: the crate boun
 These documents own the rest:
 
 - `docs/design/signature.md`, `geometry.md`, `group.md`, `domain.md`, `render.md`, `scene.md`, `project.md`, `cli.md`, and `gui.md` specify one crate each (`DEC-1`).
-- `docs/design/poc-plan.md` defines the milestone labels `M<n>` and the unverified statements `UNV-n`, and `docs/design/roadmap.md` the later phases.
+- `docs/design/poc-plan.md` defines the milestone labels `M<n>` and the unverified statements `UNV-n`, and `docs/design/roadmap.md` the later releases.
 - `docs/design/tooling.md` specifies the recipes, the continuous integration (CI) workflow, and the dependency policy.
 - The subject-matter references under `docs/research/` state the mathematics.
 
@@ -317,7 +317,7 @@ Each label `DEC-n` has one entry, in Section 10.1 when the owner decided it and 
 
 ### 10.1. Decisions of the Owner
 
-These decisions bind every design document until the owner changes them. Section 3 of `docs/design/roadmap.md` records those for the later phases, and Section 3 of `docs/design/gui.md` those for the window and its project files.
+These decisions bind every design document until the owner changes them. Section 3 of `docs/design/roadmap.md` records those for the later releases, and Section 3 of `docs/design/gui.md` those for the window and its project files.
 
 Goals of the proof of concept:
 
@@ -342,7 +342,7 @@ Image content:
 - The star, ring, and bent band models of the hyperbolic plane go to the roadmap.
 - The sphere is a lit ball in orthographic projection with a single light, and its viewing rotation is adjustable on the command line.
 - Each signature and model has one canonical view, centred on the fundamental domain, and a view centred on a corner (`DEC-130`). Other view control, which is rotation, shift, and zoom, is part of `escher-render` (Sections 5.34 and 5.38 of `docs/design/render.md`), and on the command line it is a roadmap item.
-- The proof of concept fills each polygon with a solid colour for its coset, except for the image fills of `DEC-66` and `DEC-110`. The owner abstracts a later motif as a colour sampler (Section 3.3 of `docs/design/roadmap.md`), and the proof of concept defines no interface for one (`DEC-88`).
+- The proof of concept fills each polygon with a solid colour for its coset, except for the image fills of `DEC-66` and `DEC-110`. The owner abstracts a later motif as a colour sampler (Section 3.4 of `docs/design/roadmap.md`), and the proof of concept defines no interface for one (`DEC-88`).
 
 Engineering:
 

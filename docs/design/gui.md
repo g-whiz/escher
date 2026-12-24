@@ -21,7 +21,7 @@ The core has these parts, and Section 12 lists the later steps:
 - Project files, to save the work and open it again.
 - PNG export, of the tiling and of masks on which the artist paints the pictures.
 
-Painting in Escher, dragging tile edges, animation, and rendering on the graphics processing unit (GPU) belong to later phases of `docs/design/roadmap.md`.
+Painting in Escher, dragging tile edges, animation, and rendering on the graphics processing unit (GPU) belong to later releases (Section 3 of `docs/design/roadmap.md`).
 
 `docs/design/render.md` specifies the renderer, and `docs/design/scene.md` the defaults and the choice of colourings and arrangements. This document states only what the GUI adds. The change that builds a planned part removes its mark, and moves what belongs to another crate into the design document of that crate (Hard Rule 1 of `AGENTS.md`).
 
@@ -60,7 +60,7 @@ The terms view, home view, screen map, pan limit, picture placement, mask polygo
 | Pictures are PNG or JPEG files | Owner |
 | Each colour has its own picture, with no switch that puts one picture on every tile | Owner |
 | A gap or a transparent part of a picture shows the plain colour of its slot in the GUI | Owner |
-| Panning stops at a limit in the core, and panning without a limit is the last step | Owner |
+| Panning stops at a limit, and panning without a limit (G15) comes later (Section 3.8 of `docs/design/roadmap.md`) | Owner |
 | No reload of a picture when its file changes, automatic or by a button | Owner |
 | Pictures and their placement carry over to a new symmetry where they fit, and extra tiles start with plain colours | Owner |
 | Slint under `GPL-3.0-only`, with the licences and duplicate crates that it needs | Owner |
@@ -568,7 +568,7 @@ On a domain without a mask polygon and for polygons in plain colours, the slots 
 
 The tilde pins Slint to 1.19, because the unreleased version after it moves `renderer-femtovg-wgpu` from wgpu 30, which slang-rust uses, to wgpu 31 (Section 16.3 of `docs/research/rust-ecosystem.md`).
 
-The application selects the software renderer by default, because the canvas is a finished image and this renderer needs the least work on the UI thread. It chooses in code only when the environment variable `SLINT_BACKEND` is absent, because Slint reads that variable only for what the code leaves open. `renderer-femtovg-wgpu` is compiled in for the GPU phase.
+The application selects the software renderer by default, because the canvas is a finished image and this renderer needs the least work on the UI thread. It chooses in code only when the environment variable `SLINT_BACKEND` is absent, because Slint reads that variable only for what the code leaves open. `renderer-femtovg-wgpu` is compiled in for live rendering on the GPU.
 
 The code of `slint::include_modules!()` fails lints of the workspace, though not `unsafe_code`. It sits in the private module `ui`, under the one lint exception for generated code that Section 4.4 of the coding standard describes. The crate exports only the component `MainWindow` from it. The lints that fire depend on the content of the `.slint` files. `build.rs` compiles with `with_debug_info(true)`, because the testing backend finds elements only then.
 
@@ -609,7 +609,7 @@ The owner judges the look and the feel of dragging at the end of each milestone.
 
 ## 12. Milestones
 
-Each milestone merges on its own. The table lists them in their order: G17 comes first, and G15 stays last.
+Each milestone merges on its own. The table lists them in their order: G17 comes first, and G15 stays last, in a release after the first.
 
 | Milestone | Result | Needs |
 | --- | --- | --- |
@@ -622,7 +622,7 @@ Each milestone merges on its own. The table lists them in their order: G17 comes
 | Statement | Used in | Handling |
 | --- | --- | --- |
 | Panning without a limit: the view is moved back near the origin by a group element, whose word is then put before the side sequence of each sample so that the colour stays right. SymmHub does the first part (Section 4.8 of `rendering.md`), and no source read states the rule for the colour (`UNV-17`) | G15 | Not built until a source or a Lean proof covers it |
-| Whether `renderer-femtovg-wgpu` stalls while the window is hidden | Section 10 | A test by hand before the GPU phase uses that renderer |
+| Whether `renderer-femtovg-wgpu` stalls while the window is hidden | Section 10 | A test by hand before live rendering on the GPU uses that renderer |
 
 ## 14. Security Considerations
 
