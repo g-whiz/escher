@@ -25,7 +25,7 @@ use crate::save::{Destination, PathKind, Stamp, Stop};
 use crate::setup::Setup;
 use crate::shape::TileShape;
 use crate::symmetry::{Symmetry, counted, reason};
-use crate::threads::{Cancel, spawn};
+use crate::threads::{CLOSING_LIMIT, Cancel, spawn};
 use crate::tiles::{Arrangement, Tiles};
 
 #[derive(Debug)]
@@ -112,8 +112,6 @@ struct Jobs {
     opening: Option<Opening>,
     is_last: bool,
 }
-
-const ABANDONED_LIMIT: Duration = Duration::from_secs(1);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Ending {
@@ -222,7 +220,7 @@ impl Projects {
     }
 
     pub(crate) fn close(&self) {
-        self.close_within(ABANDONED_LIMIT);
+        self.close_within(CLOSING_LIMIT);
     }
 
     fn close_within(&self, limit: Duration) {

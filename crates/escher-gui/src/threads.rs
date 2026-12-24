@@ -1,10 +1,11 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::JoinHandle;
-#[cfg(test)]
 use std::time::Duration;
 
 use crate::error::{Error, Result};
+
+pub(crate) const CLOSING_LIMIT: Duration = Duration::from_secs(1);
 
 #[cfg(test)]
 pub(crate) const PATIENCE: Duration = Duration::from_secs(300);

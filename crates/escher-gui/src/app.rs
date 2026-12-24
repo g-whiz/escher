@@ -64,7 +64,7 @@ const MODELS: [(HyperbolicModel, &str); 4] = [
 /// and how the pictures lie on the polygons of a tiling, and one writes the
 /// tiling to a file when the artist exports it. Each thread ends after the
 /// value is dropped and its present work is done, and a running export is
-/// cancelled. [`close`](Self::close) also waits until that export has ended.
+/// cancelled. [`close`](Self::close) also gives that export a moment to end.
 ///
 /// The type is neither `Send` nor `Sync`, because a window belongs to the
 /// thread that made it.
@@ -114,11 +114,11 @@ impl App {
         Ok(Self { window, controller })
     }
 
-    /// Cancels a running export and waits until it has ended, so that no
-    /// temporary file stays beside the file that it was to write. A running
-    /// save of a project is not cancelled, and this waits until the file is
-    /// complete. When the artist chose to close without it, this waits about a
-    /// second at most, so that the save can remove its temporary file.
+    /// Cancels a running export and waits about a second at most until it has
+    /// ended, so that it can remove its temporary file. A running save of a
+    /// project is not cancelled, and this waits until the file is complete.
+    /// When the artist chose to close without it, this waits as long as for an
+    /// export.
     ///
     /// Call it after the event loop ends. The threads end without it as well,
     /// but a process that ends first can leave the temporary file or lose the
