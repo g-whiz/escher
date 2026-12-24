@@ -9,7 +9,7 @@ use slint::PlatformError;
 /// ```no_run
 /// use escher_gui::{App, ErrorKind};
 ///
-/// if let Err(error) = App::new() {
+/// if let Err(error) = App::new(None) {
 ///     assert_ne!(error.kind(), ErrorKind::Threads, "{error}");
 /// }
 /// ```

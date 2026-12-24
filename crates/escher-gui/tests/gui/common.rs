@@ -22,8 +22,12 @@ impl Fixture {
     }
 
     pub(crate) fn open_another() -> Self {
+        Self::open_with(None)
+    }
+
+    pub(crate) fn open_with(recovery_folder: Option<PathBuf>) -> Self {
         let fixture = Self {
-            app: App::new().expect("the window opens"),
+            app: App::new(recovery_folder).expect("the window opens"),
         };
         let window = fixture.window();
         window.show().expect("the window is shown");

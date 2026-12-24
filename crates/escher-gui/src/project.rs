@@ -21,6 +21,7 @@ use crate::look::Look;
 use crate::mailbox::{Delivery, Mailbox};
 use crate::news::NewsSender;
 use crate::page::Page;
+use crate::recovery::Offer;
 use crate::save::{Destination, PathKind, Stamp, Stop};
 use crate::setup::Setup;
 use crate::shape::TileShape;
@@ -64,6 +65,7 @@ pub(crate) struct ProjectFile {
 pub(crate) enum Source {
     Start(&'static str),
     File(PathBuf),
+    Copy(Offer),
 }
 
 impl Source {
@@ -71,6 +73,14 @@ impl Source {
         match self {
             Self::Start(_) => "a new project".to_owned(),
             Self::File(path) => shown_name(path),
+            Self::Copy(offer) => format!("the recovery copy of {}", offer.name()),
+        }
+    }
+
+    pub(crate) fn copy(&self) -> Option<u32> {
+        match self {
+            Self::Start(_) | Self::File(_) => None,
+            Self::Copy(offer) => Some(offer.number),
         }
     }
 }
@@ -78,7 +88,23 @@ impl Source {
 #[derive(Debug)]
 pub(crate) struct Ready<C = Contents> {
     pub(crate) contents: C,
-    pub(crate) file: Option<ProjectFile>,
+    pub(crate) origin: Origin,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Origin {
+    Start,
+    File(ProjectFile),
+    Copy(Offer),
+}
+
+impl Origin {
+    pub(crate) fn copy(&self) -> Option<u32> {
+        match self {
+            Self::Start | Self::File(_) => None,
+            Self::Copy(offer) => Some(offer.number),
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -274,11 +300,11 @@ impl Save {
     }
 }
 
-fn write_project(project: &Project, writer: impl Write) -> io::Result<()> {
+pub(crate) fn write_project(project: &Project, writer: impl Write) -> io::Result<()> {
     escher_project::write(project, writer).map_err(|error| cause(&error))
 }
 
-fn caught<T>(job: impl FnOnce() -> T) -> core::result::Result<T, String> {
+pub(crate) fn caught<T>(job: impl FnOnce() -> T) -> core::result::Result<T, String> {
     catch_unwind(AssertUnwindSafe(job))
         .ok()
         .ok_or_else(|| "an internal error of Escher occurred".to_owned())
@@ -299,18 +325,19 @@ impl Source {
                 .flatten()
                 .map(|contents| Ready {
                     contents,
-                    file: None,
+                    origin: Origin::Start,
                 })
                 .map_err(Halt::Refused),
-            Self::File(path) => caught(|| open(path, cancel))
-                .unwrap_or_else(|reason| Err(Halt::Refused(reason)))
-                .map_err(|halt| match halt {
-                    Halt::Cancelled => halt,
-                    Halt::Refused(reason) => {
-                        let name = shown_name(path);
-                        Halt::Refused(format!("Escher cannot open {name}: {reason}."))
-                    }
-                }),
+            Self::File(path) => opened(caught(|| open(path, cancel)), &shown_name(path)),
+            Self::Copy(offer) => {
+                let copy = caught(|| open(&offer.copy, cancel)).map(|copy| {
+                    copy.map(|Ready { contents, .. }| Ready {
+                        contents,
+                        origin: Origin::Copy(offer.clone()),
+                    })
+                });
+                opened(copy, &self.name())
+            }
         };
         match opened {
             Ok(ready) => Some(Ok(Box::new(ready))),
@@ -324,6 +351,14 @@ impl Source {
 enum Halt {
     Cancelled,
     Refused(String),
+}
+
+fn opened(result: core::result::Result<Halting<Ready>, String>, name: &str) -> Halting<Ready> {
+    let result = result.unwrap_or_else(|reason| Err(Halt::Refused(reason)));
+    result.map_err(|halt| match halt {
+        Halt::Cancelled => halt,
+        Halt::Refused(reason) => Halt::Refused(format!("Escher cannot open {name}: {reason}.")),
+    })
 }
 
 impl From<String> for Halt {
@@ -353,7 +388,7 @@ fn open(path: &Path, cancel: &Cancel) -> Halting<Ready> {
         stamp: Stamp::from(&metadata),
     };
     Ok(Ready {
-        file: Some(file),
+        origin: Origin::File(file),
         contents,
     })
 }
@@ -700,6 +735,11 @@ pub(crate) mod tests {
             )
             .expect("the parts fit together")
         }
+    }
+
+    pub(crate) fn project_of(signature: &'static str) -> Project {
+        let parts = Parts::new();
+        Parts { signature, ..parts }.project()
     }
 
     fn slot(name: &str, bytes: &Arc<[u8]>) -> Slot {

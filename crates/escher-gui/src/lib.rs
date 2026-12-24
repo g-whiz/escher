@@ -2,7 +2,9 @@
 //! the shape and the colouring of its tiles, fills the tiles or the polygons
 //! that they form with pictures, moves about the tiling, undoes and redoes
 //! changes, saves the work as a project file and opens it again, and exports
-//! the tiling and the masks of its pictures as PNG files.
+//! the tiling and the masks of its pictures as PNG files. Unsaved work is
+//! copied to a recovery folder after about a minute, and the next start offers
+//! a copy that a crash left behind.
 //!
 //! The crate sits on top of the others. `escher-domain` builds the
 //! fundamental domain of the typed signature, `escher-scene` picks its
@@ -16,7 +18,7 @@
 //! ```no_run
 //! use slint::ComponentHandle as _;
 //!
-//! let app = escher_gui::App::new()?;
+//! let app = escher_gui::App::new(escher_gui::recovery_folder())?;
 //! app.window().run()?;
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
@@ -48,6 +50,7 @@ mod painter;
 mod panel;
 mod preview;
 mod project;
+mod recovery;
 mod save;
 mod search;
 mod session;
@@ -80,6 +83,7 @@ mod ui {
 
 pub use app::{App, run};
 pub use error::{Error, ErrorKind, Result};
+pub use recovery::recovery_folder;
 pub use ui::MainWindow;
 
 #[cfg(test)]

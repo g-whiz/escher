@@ -3,7 +3,7 @@ import { PanelState } from "panels.slint";
 import { Heading, Link, Note, Problem } from "parts.slint";
 import { FieldText, FocusState, PassingButton, Section, TextField } from "steps.slint";
 
-export enum ProjectQuestion { none, unsaved, replace, leave }
+export enum ProjectQuestion { none, unsaved, replace, leave, recover }
 
 export enum ProjectWork { none, opening, saving, cancelling }
 
@@ -18,9 +18,10 @@ export global ProjectState {
     in property <string> work-name;
     in property <string> message;
     in property <bool> failed;
+    in property <string> copy-problem;
     in property <bool> has-file;
     out property <string> progress: self.work == ProjectWork.opening ? "Opening " + self.work-name : self.work == ProjectWork.saving ? "Saving " + self.work-name : self.work == ProjectWork.cancelling ? "Cancelling the save" : "";
-    out property <string> status: self.question != ProjectQuestion.none ? self.question-text : self.work != ProjectWork.none && self.message == "" ? self.progress : self.message;
+    out property <string> status: self.question != ProjectQuestion.none ? self.question-text : self.work != ProjectWork.none && self.message == "" ? self.progress : self.message != "" ? self.message : self.copy-problem;
     out property <bool> can-cancel: self.work == ProjectWork.opening || self.work == ProjectWork.saving;
 
     callback start-new();
@@ -31,6 +32,10 @@ export global ProjectState {
     callback replace();
     callback keep();
     callback withdraw-question();
+    callback recover();
+    callback delete-copy();
+    callback leave-copy();
+    callback copy-due();
     callback cancel-work();
     callback path-edited();
     callback path-entered();
@@ -57,7 +62,7 @@ export component ProjectPanel inherits ScrollView {
     in property <bool> dialog-open;
     private property <ProjectQuestion> question: ProjectState.question;
     private property <ProjectWork> work: ProjectState.work;
-    private property <bool> answers-without-path: ProjectState.question == ProjectQuestion.replace || ProjectState.question == ProjectQuestion.leave || (ProjectState.question == ProjectQuestion.unsaved && ProjectState.has-file);
+    private property <bool> answers-without-path: ProjectState.question == ProjectQuestion.replace || ProjectState.question == ProjectQuestion.leave || ProjectState.question == ProjectQuestion.recover || (ProjectState.question == ProjectQuestion.unsaved && ProjectState.has-file);
     function lose-buttons() {
         FocusState.end-control("Path of the project", Section.project);
         FocusState.end-control("New", Section.project);
@@ -69,6 +74,9 @@ export component ProjectPanel inherits ScrollView {
         FocusState.end-control("Keep", Section.project);
         FocusState.end-control("Close without saving", Section.project);
         FocusState.end-control("Wait", Section.project);
+        FocusState.end-control("Recover", Section.project);
+        FocusState.end-control("Delete", Section.project);
+        FocusState.end-control("Not now", Section.project);
         FocusState.end-control("Cancel", Section.project);
     }
     changed question => {
@@ -233,6 +241,40 @@ export component ProjectPanel inherits ScrollView {
             }
         }
 
+        if ProjectState.question == ProjectQuestion.recover: HorizontalLayout {
+            spacing: 8px;
+            PassingButton {
+                horizontal-stretch: 1;
+                text: "Recover";
+                section: Section.project;
+                enabled: ProjectState.answers-ready;
+                primary: true;
+                clicked => {
+                    ProjectState.recover();
+                }
+            }
+
+            PassingButton {
+                horizontal-stretch: 1;
+                text: "Delete";
+                section: Section.project;
+                enabled: ProjectState.answers-ready;
+                clicked => {
+                    ProjectState.delete-copy();
+                }
+            }
+
+            PassingButton {
+                horizontal-stretch: 1;
+                text: "Not now";
+                section: Section.project;
+                enabled: ProjectState.answers-ready;
+                clicked => {
+                    ProjectState.leave-copy();
+                }
+            }
+        }
+
         if !root.answers-without-path: TextField {
             name: "Path of the project";
             section: Section.project;
@@ -270,6 +312,10 @@ export component ProjectPanel inherits ScrollView {
         if ProjectState.message != "" && !ProjectState.failed: Note {
             quiet: false;
             text: ProjectState.message;
+        }
+
+        if ProjectState.copy-problem != "": Problem {
+            text: ProjectState.copy-problem;
         }
     }
 }

@@ -1,3 +1,4 @@
+mod keeper;
 mod work;
 
 use core::cell::{Cell, RefCell};
@@ -12,22 +13,27 @@ use crate::error::Result;
 use crate::files::{PROJECT_EXTENSION, Question, shown_name, typed_path};
 use crate::news::NewsSender;
 use crate::panel::shown_text;
-use crate::project::{Contents, Opened, Projects, Saved, Source};
+use crate::project::{Contents, Opened, Origin, Projects, Saved, Source};
+use crate::recovery::{Offer, Recovery, Report};
 use crate::save::{Destination, with_extension};
-use crate::session::{Document, Session};
+use crate::session::{Document, Session, Standing};
 use crate::ui::{MainWindow, ProjectState};
 use work::{Desk, Goal, Next, Purpose, Said, Work};
 
 const UNTITLED: &str = "Untitled";
 const ANSWER_DELAY: Duration = Duration::from_millis(500);
+const COPY_DELAY: Duration = Duration::from_secs(60);
 
 pub(super) struct ProjectPanel {
     projects: Projects,
+    recovery: Recovery,
     work: Work<Controller>,
     said: Cell<Said>,
     text: RefCell<SharedString>,
     typed: RefCell<Option<(PathBuf, SharedString)>>,
     answer_delay: Timer,
+    asked_copy: Cell<Option<u32>>,
+    copy_delay: Timer,
 }
 
 pub(super) fn connect(window: &MainWindow, controller: &Rc<Controller>) {
@@ -62,6 +68,18 @@ pub(super) fn connect(window: &MainWindow, controller: &Rc<Controller>) {
     }));
     state.on_withdraw_question(with_window(controller, |controller, _| {
         controller.change_work(|work| work.withdraw_question(controller));
+    }));
+    state.on_recover(with_window(controller, |controller, _| {
+        controller.change_work(|work| work.recover(controller));
+    }));
+    state.on_delete_copy(with_window(controller, |controller, _| {
+        controller.change_work(|work| work.delete_offer(controller));
+    }));
+    state.on_leave_copy(with_window(controller, |controller, _| {
+        controller.change_work(|work| drop(work.answer_offer()));
+    }));
+    state.on_copy_due(with_window(controller, |controller, _| {
+        controller.change_work(|work| work.wait_ended(controller));
     }));
     state.on_cancel_work(with_window(controller, |controller, _| {
         controller.change_work(|work| work.cancel(controller));
@@ -112,8 +130,22 @@ impl Controller {
         Some(Destination::unagreed(path))
     }
 
-    pub(super) fn withdraw_needless_question(&self) {
-        self.project_panel.work.withdraw_needless_question(self);
+    pub(super) fn follow_changes(&self) {
+        let ProjectPanel { work, recovery, .. } = &self.project_panel;
+        work.follow_changes(self);
+        recovery.use_only(work.offers_in_use());
+    }
+
+    pub(super) fn receive_offers(&self, offers: Vec<Offer>) {
+        let work = &self.project_panel.work;
+        work.receive_offers(offers);
+        if work.has_offers() {
+            self.change(|_| {});
+        }
+    }
+
+    pub(super) fn receive_copied(&self, report: Report) {
+        self.change_work(|work| work.receive_report(report));
     }
 
     fn forget_typed(&self, used: &Path) {
@@ -150,7 +182,7 @@ impl Controller {
         }
         self.project_panel.projects.end_opening();
         if let Ok(ready) = &result
-            && let Some(file) = &ready.file
+            && let Origin::File(file) = &ready.origin
         {
             self.forget_typed(&file.path);
         }
@@ -179,6 +211,14 @@ impl Desk for Controller {
         session.has_unsaved_work() || session.awaits_artwork()
     }
 
+    fn has_unsaved_changes(&self) -> bool {
+        self.session.borrow().has_unsaved_work()
+    }
+
+    fn has_same_work(&self, document: &Document) -> bool {
+        self.session.borrow().has_same_work(document)
+    }
+
     fn mark_saved(&self, document: Document) {
         self.session.borrow_mut().mark_saved(document);
     }
@@ -187,8 +227,8 @@ impl Desk for Controller {
         contents.missing.is_none()
     }
 
-    fn show_project(&self, contents: Contents) {
-        self.session.borrow_mut().replace(contents);
+    fn show_project(&self, contents: Contents, standing: Standing) {
+        self.session.borrow_mut().replace(contents, standing);
         self.typed_opening.set(None);
         if let Some(window) = self.window.upgrade() {
             self.forget_texts(&window);
@@ -274,22 +314,61 @@ impl Desk for Controller {
             let _ = window.hide();
         }
     }
+
+    fn start_wait(&self) {
+        let window = self.window.clone();
+        let delay = &self.project_panel.copy_delay;
+        delay.start(TimerMode::SingleShot, COPY_DELAY, move || {
+            if let Some(window) = window.upgrade() {
+                project_state(&window).invoke_copy_due();
+            }
+        });
+    }
+
+    fn end_wait(&self) {
+        self.project_panel.copy_delay.stop();
+    }
+
+    fn write_copy(
+        &self,
+        document: &Document,
+        file: Option<PathBuf>,
+    ) -> core::result::Result<u64, String> {
+        let project = document.to_project()?;
+        Ok(self.project_panel.recovery.write(project, file))
+    }
+
+    fn remove_copy(&self) -> u64 {
+        self.project_panel.recovery.remove()
+    }
+
+    fn adopt_copy(&self, number: u32) -> u64 {
+        self.project_panel.recovery.adopt(number)
+    }
+
+    fn delete_copy(&self, offer: Offer) {
+        self.project_panel.recovery.delete(offer);
+    }
 }
 
 impl ProjectPanel {
-    pub(super) fn start(sender: NewsSender) -> Result<Self> {
+    pub(super) fn start(recovery_folder: Option<PathBuf>, sender: NewsSender) -> Result<Self> {
         Ok(Self {
-            projects: Projects::start(sender)?,
+            projects: Projects::start(sender.clone())?,
+            recovery: Recovery::start(recovery_folder, sender)?,
             work: Work::default(),
             said: Cell::default(),
             text: RefCell::default(),
             typed: RefCell::default(),
             answer_delay: Timer::default(),
+            asked_copy: Cell::default(),
+            copy_delay: Timer::default(),
         })
     }
 
     pub(super) fn close(&self) {
         self.projects.close();
+        self.recovery.close();
     }
 
     pub(super) fn show(&self, session: &Session, window: &MainWindow) {
@@ -306,7 +385,8 @@ impl ProjectPanel {
         }
         let shown = self.work.shown();
         state.set_question_text(shown.question_text.into());
-        if state.get_question() != shown.question {
+        let is_other_copy = self.asked_copy.replace(shown.copy) != shown.copy;
+        if state.get_question() != shown.question || is_other_copy {
             state.set_answers_ready(false);
             let window = window.as_weak();
             self.answer_delay
@@ -321,6 +401,13 @@ impl ProjectPanel {
         state.set_work(shown.work);
         let text = self.text.borrow().clone();
         state.set_failed(shown.notice.is_none() && self.said.get() == Said::Problem);
+        state.set_copy_problem(
+            self.work
+                .copy_failure()
+                .map_or_else(SharedString::new, |reason| {
+                    format!("Escher cannot keep a recovery copy: {reason}.").into()
+                }),
+        );
         state.set_message(shown.notice.map_or(text, SharedString::from));
     }
 }

@@ -23,6 +23,7 @@ use crate::news::{News, NewsSender};
 use crate::painter::Painter;
 use crate::panel::{Panel, picked_colour, shown_text, source_size};
 use crate::project::Missing;
+use crate::recovery::recovery_folder;
 use crate::search::Searcher;
 use crate::session::{Action, Area, DragPath, Message, NextTiles, Session};
 use crate::slots::Picture;
@@ -61,8 +62,9 @@ const MODELS: [(HyperbolicModel, &str); 4] = [
 /// it and hands each picture to the event loop, so the canvas stays empty
 /// until the event loop runs. Another thread reads the pictures that the artist
 /// opens, one shows the file dialogs, one searches the colourings of the tiles
-/// and how the pictures lie on the polygons of a tiling, and one writes the
-/// tiling or the masks of its pictures to files when the artist exports them.
+/// and how the pictures lie on the polygons of a tiling, one writes the
+/// tiling or the masks of its pictures to files when the artist exports them,
+/// and one keeps a recovery copy of unsaved work.
 /// Each thread ends after the
 /// value is dropped and its present work is done, and a running export is
 /// cancelled. [`close`](Self::close) also gives that export a moment to end.
@@ -75,7 +77,7 @@ const MODELS: [(HyperbolicModel, &str); 4] = [
 /// ```no_run
 /// use slint::ComponentHandle as _;
 ///
-/// let app = escher_gui::App::new()?;
+/// let app = escher_gui::App::new(escher_gui::recovery_folder())?;
 /// app.window().run()?;
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
@@ -93,11 +95,18 @@ impl fmt::Debug for App {
 impl App {
     /// Creates the window, without showing it, and starts the threads that
     /// draw the tiling, open the pictures, search the colourings and the
-    /// arrangements, export the tiling, and open and save the projects.
+    /// arrangements, export the tiling, open and save the projects, and keep
+    /// the recovery copies.
     ///
     /// The window asks the artist before it closes with unsaved work, and it
     /// stays open until a running save has ended or the artist chooses to
     /// close without it.
+    ///
+    /// About a minute after a change, it writes a copy of the unsaved work to
+    /// `recovery_folder`, which it creates when it is missing, and it asks at
+    /// the start about the copies that a crash left there. Pass the result of
+    /// [`recovery_folder`] to share the folder with the program. With `None`,
+    /// the window keeps no copy and tells the artist so.
     ///
     /// Uses the Slint platform of the process, and the default one of Slint
     /// when none is set.
@@ -110,8 +119,8 @@ impl App {
     ///   created, such as without a display,
     /// - [`ErrorKind::Threads`](crate::ErrorKind::Threads) when a thread
     ///   cannot be started.
-    pub fn new() -> Result<Self> {
-        let (window, controller) = assemble()?;
+    pub fn new(recovery_folder: Option<PathBuf>) -> Result<Self> {
+        let (window, controller) = assemble(recovery_folder)?;
         Ok(Self { window, controller })
     }
 
@@ -119,7 +128,8 @@ impl App {
     /// ended, so that it can remove its temporary file. A running save of a
     /// project is not cancelled, and this waits until the file is complete.
     /// When the artist chose to close without it, this waits as long as for an
-    /// export.
+    /// export. At the end, it waits about a second at most until the recovery
+    /// copy of the work is written or removed.
     ///
     /// Call it after the event loop ends. The threads end without it as well,
     /// but a process that ends first can leave the temporary file or lose the
@@ -130,7 +140,7 @@ impl App {
     /// ```no_run
     /// use slint::ComponentHandle as _;
     ///
-    /// let app = escher_gui::App::new()?;
+    /// let app = escher_gui::App::new(escher_gui::recovery_folder())?;
     /// app.window().run()?;
     /// app.close();
     /// # Ok::<(), Box<dyn std::error::Error>>(())
@@ -147,14 +157,14 @@ impl App {
     }
 }
 
-fn assemble() -> Result<(MainWindow, Rc<Controller>)> {
+fn assemble(recovery_folder: Option<PathBuf>) -> Result<(MainWindow, Rc<Controller>)> {
     let window = MainWindow::new().map_err(Error::window)?;
     let weak = window.as_weak();
     let sender = NewsSender::new(move || announce(&weak));
     let painter = Painter::start(sender.clone())?;
     let files = Files::start(&sender)?;
     let export_panel = ExportPanel::start(sender.clone())?;
-    let project_panel = ProjectPanel::start(sender.clone())?;
+    let project_panel = ProjectPanel::start(recovery_folder, sender.clone())?;
     let searcher = Searcher::start(sender.clone())?;
     let controller = Rc::new(Controller {
         window: window.as_weak(),
@@ -212,7 +222,7 @@ fn open() -> Result<()> {
             .select()
             .map_err(Error::window)?;
     }
-    let app = App::new()?;
+    let app = App::new(recovery_folder())?;
     app.window().show().map_err(Error::window)?;
     let ended = slint::run_event_loop().map_err(Error::event_loop);
     app.close();
@@ -455,7 +465,7 @@ impl Controller {
 
     fn change(&self, change: impl FnOnce(&mut Session)) {
         change(&mut self.session.borrow_mut());
-        self.withdraw_needless_question();
+        self.follow_changes();
         let mut session = self.session.borrow_mut();
         let window = self.window.upgrade();
         if let Some(window) = &window {
@@ -611,6 +621,8 @@ impl Controller {
             exported,
             saved,
             opened,
+            offers,
+            copied,
         } = self.sender.take();
         if let Some((number, built)) = built {
             self.receive(&window, number, built);
@@ -681,6 +693,10 @@ impl Controller {
         if let Some(opened) = opened {
             self.receive_opened(opened);
         }
+        if let Some(report) = copied {
+            self.receive_copied(report);
+        }
+        self.receive_offers(offers);
     }
 
     fn receive(
@@ -809,7 +825,7 @@ mod tests {
     #[test]
     fn result_of_an_older_signature_changes_nothing() {
         init_no_event_loop();
-        let (window, controller) = assemble().expect("the window opens");
+        let (window, controller) = assemble(None).expect("the window opens");
         let number = controller
             .session
             .borrow_mut()
@@ -833,7 +849,7 @@ mod tests {
     #[test]
     fn click_on_the_shown_symmetry_drops_the_one_that_is_being_built() {
         init_no_event_loop();
-        let (window, controller) = assemble().expect("the window opens");
+        let (window, controller) = assemble(None).expect("the window opens");
         let built = |text: &str| Symmetry::build(text.parse().expect("the signature is valid"));
         let number = controller
             .session
@@ -856,7 +872,7 @@ mod tests {
     #[test]
     fn thumbnails_are_drawn_again_only_for_another_size() {
         init_no_event_loop();
-        let (window, controller) = assemble().expect("the window opens");
+        let (window, controller) = assemble(None).expect("the window opens");
         let pixels = window.get_thumbnail_pixels();
         let panel = &controller.symmetry_panel;
         assert_eq!(panel.new_side(pixels), None);
@@ -867,7 +883,7 @@ mod tests {
     #[test]
     fn answer_of_the_save_dialog_names_the_masks_and_agrees_to_no_file() {
         init_no_event_loop();
-        let (window, controller) = assemble().expect("the window opens");
+        let (window, controller) = assemble(None).expect("the window opens");
         let folder = format!("escher-mask-dialog-{}", std::process::id());
         let folder = std::env::temp_dir().join(folder);
         std::fs::create_dir_all(&folder).expect("the folder is made");
@@ -929,7 +945,7 @@ mod tests {
     #[test]
     fn answer_of_the_save_dialog_agrees_to_one_file_and_one_export() {
         init_no_event_loop();
-        let (window, controller) = assemble().expect("the window opens");
+        let (window, controller) = assemble(None).expect("the window opens");
         let folder = format!("escher-dialog-{}", std::process::id());
         let folder = std::env::temp_dir().join(folder);
         std::fs::create_dir_all(&folder).expect("the folder is made");
@@ -977,7 +993,7 @@ mod tests {
     #[test]
     fn answers_of_the_dialogs_reach_only_the_project_that_asked() {
         init_no_event_loop();
-        let (window, controller) = assemble().expect("the window opens");
+        let (window, controller) = assemble(None).expect("the window opens");
         let folder = format!("escher-answers-{}", std::process::id());
         let folder = std::env::temp_dir().join(folder);
         std::fs::create_dir_all(&folder).expect("the folder is made");
@@ -1083,7 +1099,7 @@ mod tests {
     #[test]
     fn window_closes_without_a_save_that_does_not_end() {
         init_no_event_loop();
-        let (window, controller) = assemble().expect("the window opens");
+        let (window, controller) = assemble(None).expect("the window opens");
         window.show().expect("the window is shown");
         let start = Instant::now();
         while controller.session.borrow().symmetry().is_none() {
@@ -1150,7 +1166,7 @@ mod tests {
         let button = PointerEventButton::Left;
         for changes in [false, true] {
             for uses_key in [false, true] {
-                let (window, controller) = assemble().expect("the window opens");
+                let (window, controller) = assemble(None).expect("the window opens");
                 ask_to_leave_a_save(&window, &controller);
                 let state = window.global::<ProjectState<'_>>();
                 let send = |event| window.window().dispatch_event(event);
@@ -1212,7 +1228,7 @@ mod tests {
     #[test]
     fn missing_arrangement_is_explained_until_the_basic_tiles_return() {
         init_no_event_loop();
-        let (window, controller) = assemble().expect("the window opens");
+        let (window, controller) = assemble(None).expect("the window opens");
         let number = controller
             .session
             .borrow_mut()
@@ -1256,7 +1272,7 @@ mod tests {
     #[test]
     fn plain_colours_and_pictures_of_several_kinds_are_explained() {
         init_no_event_loop();
-        let (window, controller) = assemble().expect("the window opens");
+        let (window, controller) = assemble(None).expect("the window opens");
         let receive = |text: &str| {
             let number = controller
                 .session
@@ -1302,7 +1318,7 @@ mod tests {
     #[test]
     fn export_and_replace_wait_for_the_arrangement() {
         init_no_event_loop();
-        let (window, controller) = assemble().expect("the window opens");
+        let (window, controller) = assemble(None).expect("the window opens");
         window.show().expect("the window is shown");
         let start = Instant::now();
         let wait = |done: &dyn Fn() -> bool| {
@@ -1378,7 +1394,7 @@ mod tests {
     #[test]
     fn keys_move_and_turn_the_view_in_the_direction_that_they_show() {
         init_no_event_loop();
-        let (window, controller) = assemble().expect("the window opens");
+        let (window, controller) = assemble(None).expect("the window opens");
         window.show().expect("the window is shown");
         window.invoke_area_changed();
         let start = Instant::now();
