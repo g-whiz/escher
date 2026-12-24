@@ -13,6 +13,8 @@ mod pictures;
 #[cfg(test)]
 mod polygons;
 #[cfg(test)]
+mod shape;
+#[cfg(test)]
 mod steps;
 #[cfg(test)]
 mod symmetries;

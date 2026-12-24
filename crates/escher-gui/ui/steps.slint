@@ -1,8 +1,8 @@
-import { LineEdit } from "std-widgets.slint";
+import { LineEdit, Slider } from "std-widgets.slint";
 
 export struct FieldText { text: string, applied: string }
 
-export enum Section { none, placement, picture, colour, border, background, export }
+export enum Section { none, placement, picture, colour, border, background, look, shape, export }
 
 export global StepState {
     in property <bool> can-undo;
@@ -22,14 +22,38 @@ export global StepState {
 }
 
 export global FocusState {
-    in-out property <string> field;
-    in-out property <Section> section;
-    in-out property <int> losses;
+    private property <string> holder;
+    private property <Section> section;
+    out property <int> losses;
+
+    pure function is-held-by(name: string, section: Section) -> bool {
+        return self.holder == name && self.section == section;
+    }
+
+    public function take(name: string, section: Section) {
+        if !self.is-held-by(name, section) {
+            StepState.slider-released();
+            self.holder = name;
+            self.section = section;
+        }
+    }
+
+    public function leave(name: string, section: Section) {
+        if self.is-held-by(name, section) {
+            StepState.slider-released();
+            self.section = Section.none;
+        }
+    }
+
+    public function return-to-canvas() {
+        self.losses += 1;
+    }
 
     public function end-section(section: Section) {
         if self.section == section {
+            StepState.slider-released();
             self.section = Section.none;
-            self.losses += 1;
+            self.return-to-canvas();
         }
     }
 }
@@ -62,13 +86,31 @@ export component TextField inherits LineEdit {
     }
     changed has-focus => {
         if self.has-focus {
-            FocusState.field = root.name;
-            FocusState.section = root.section;
+            FocusState.take(root.name, root.section);
         } else {
-            if FocusState.field == root.name {
-                FocusState.section = Section.none;
-            }
+            FocusState.leave(root.name, root.section);
             root.left();
+        }
+    }
+}
+
+export component StepSlider inherits Slider {
+    in property <string> name;
+    in property <Section> section;
+    callback moved(position: float);
+    accessible-label: root.name;
+    changed(position) => {
+        FocusState.take(root.name, root.section);
+        root.moved(position);
+    }
+    released => {
+        StepState.slider-released();
+    }
+    changed has-focus => {
+        if self.has-focus {
+            FocusState.take(root.name, root.section);
+        } else {
+            FocusState.leave(root.name, root.section);
         }
     }
 }

@@ -2,13 +2,17 @@ import { Button, ComboBox, Palette, ScrollView } from "std-widgets.slint";
 import { ColourEditor } from "colour.slint";
 import { ExportBrief, ExportPanel, ExportState } from "export.slint";
 import { LookPanel, LookState } from "look.slint";
+import { Panel, PanelState } from "panels.slint";
 import { Entry, Heading, Link, Note, Problem } from "parts.slint";
+import { ShapePanel, ShapeState } from "shape.slint";
 import { FieldText, FocusState, Section, StepState, TextField } from "steps.slint";
 import { SymmetryChoice, SymmetryState } from "symmetry.slint";
 import { TilesChoice } from "tiles.slint";
 
 export { ExportStage, ExportState } from "export.slint";
 export { LookState } from "look.slint";
+export { Panel, PanelState } from "panels.slint";
+export { ShapeRow, ShapeState } from "shape.slint";
 export { FieldText, StepState } from "steps.slint";
 export { SymmetryState, ThumbnailGroup, ThumbnailItem } from "symmetry.slint";
 
@@ -171,8 +175,8 @@ export component MainWindow inherits Window {
     private property <bool> actions-shown: root.height >= 720px;
     private property <bool> space-held;
     private property <bool> over-tile;
-    private property <bool> look-open: LookState.open;
-    private property <bool> export-open: ExportState.open;
+    private property <Panel> open-panel: PanelState.open;
+    private property <int> shape-layouts: ShapeState.layouts;
     private property <int> focus-losses: FocusState.losses;
 
     callback signature-entered(text: string);
@@ -198,23 +202,17 @@ export component MainWindow inherits Window {
     callback placement-entered(field: PlacementField, text: string);
     callback reset-placement();
 
-    function show-export() {
-        root.panels-shown = true;
-        LookState.open = false;
-        ExportState.open = true;
-        keys.focus();
+    function show(panel: Panel) {
+        if panel != Panel.export {
+            ExportState.forget-result();
+        }
+        PanelState.open = panel;
     }
 
-    function show-look() {
-        root.close-export();
+    function show-beside-canvas(panel: Panel) {
+        root.show(panel);
         root.panels-shown = true;
-        LookState.open = true;
         keys.focus();
-    }
-
-    function close-export() {
-        ExportState.open = false;
-        ExportState.forget-result();
     }
 
     public function mark-signature(start: int, end: int) {
@@ -247,16 +245,21 @@ export component MainWindow inherits Window {
             FocusState.end-section(Section.colour);
         }
     }
-    changed look-open => {
-        if !root.look-open {
+    changed open-panel => {
+        if root.open-panel != Panel.look {
+            FocusState.end-section(Section.look);
             FocusState.end-section(Section.border);
             FocusState.end-section(Section.background);
         }
-    }
-    changed export-open => {
-        if !root.export-open {
+        if root.open-panel != Panel.shape {
+            FocusState.end-section(Section.shape);
+        }
+        if root.open-panel != Panel.export {
             FocusState.end-section(Section.export);
         }
+    }
+    changed shape-layouts => {
+        FocusState.end-section(Section.shape);
     }
     changed pixel-width => {
         root.area-changed();
@@ -287,13 +290,12 @@ export component MainWindow inherits Window {
                 return accept;
             }
             if event.modifiers.control && event.text.to-lowercase() == "o" {
-                root.close-export();
-                LookState.open = false;
+                root.show(Panel.none);
                 root.open-picture();
                 return accept;
             }
             if event.modifiers.control && event.text.to-lowercase() == "e" {
-                root.show-export();
+                root.show-beside-canvas(Panel.export);
                 return accept;
             }
             return reject;
@@ -349,21 +351,29 @@ export component MainWindow inherits Window {
                     horizontal-stretch: 1;
                 }
 
-                if !root.panels-shown || !ExportState.open: ExportBrief { }
+                if !root.panels-shown || PanelState.open != Panel.export: ExportBrief { }
+
+                if ShapeState.rows.length > 0: Button {
+                    text: "Shape";
+                    enabled: !root.panels-shown || PanelState.open != Panel.shape;
+                    clicked => {
+                        root.show-beside-canvas(Panel.shape);
+                    }
+                }
 
                 Button {
                     text: "Look";
-                    enabled: !root.panels-shown || !LookState.open;
+                    enabled: !root.panels-shown || PanelState.open != Panel.look;
                     clicked => {
-                        root.show-look();
+                        root.show-beside-canvas(Panel.look);
                     }
                 }
 
                 Button {
                     text: "Export";
-                    enabled: !root.panels-shown || !ExportState.open;
+                    enabled: !root.panels-shown || PanelState.open != Panel.export;
                     clicked => {
-                        root.show-export();
+                        root.show-beside-canvas(Panel.export);
                     }
                 }
             }
@@ -600,18 +610,22 @@ export component MainWindow inherits Window {
                     width: root.panels-shown ? 280px : 0px;
                     visible: root.panels-shown;
                     clip: true;
-                    if ExportState.open: ExportPanel {
+                    if PanelState.open == Panel.export: ExportPanel {
                         width: 280px;
                         drawable: root.summary != "";
                         dialog-open: root.dialog-open;
                     }
 
-                    if LookState.open: LookPanel {
+                    if PanelState.open == Panel.look: LookPanel {
+                        width: 280px;
+                    }
+
+                    if PanelState.open == Panel.shape: ShapePanel {
                         width: 280px;
                     }
 
                     ScrollView {
-                        visible: !ExportState.open && !LookState.open;
+                        visible: PanelState.open == Panel.none;
                         width: 280px;
                         content-width: 280px;
                         content-height: tools.preferred-height;

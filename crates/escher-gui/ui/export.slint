@@ -1,11 +1,11 @@
 import { Button, ComboBox, ProgressIndicator, ScrollView } from "std-widgets.slint";
+import { PanelState } from "panels.slint";
 import { Entry, Heading, Link, Note, Problem } from "parts.slint";
 import { FieldText, Section, TextField } from "steps.slint";
 
 export enum ExportStage { idle, asking, running, cancelling, cancelled, saved, failed }
 
 export global ExportState {
-    in-out property <bool> open;
     in property <[string]> shapes;
     in-out property <int> shape;
     in property <bool> typed;
@@ -95,7 +95,7 @@ export component ExportPanel inherits ScrollView {
             Link {
                 text: "Close";
                 clicked => {
-                    ExportState.open = false;
+                    PanelState.close();
                     ExportState.forget-result();
                 }
             }

@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Status | Living document |
-| Date | 2026-12-22 |
+| Date | 2026-12-24 |
 | Applies to | The development of Escher after the proof of concept: its phases, workstreams, research, and the closing of unverified statements |
 
 ## 1. Scope
@@ -99,7 +99,10 @@ The owner named integrations with external tools as a possibility for some media
 
 ### 3.4. Interactive Tile Reshaping
 
-This phase lets the user reshape the tiles interactively by applying orbifold deformations, which is the owner's decision. The planning proposes that it drives the named shape parameters of each signature (Section 5.6 and `DEC-14` of `docs/design/architecture.md`) from the GUI and renders each change live.
+This phase lets the user reshape the tiles interactively by applying orbifold deformations, which is the owner's decision. The sliders of Section 6.5 of `docs/design/gui.md` already drive the shape parameters that exist. The planning proposes two further parts:
+
+- Dragging the edges of a tile on the canvas.
+- Shape parameters for the signatures that have a deformation but no parameter yet, such as the rotation signatures of the reflection polygons (`DEC-50` of `docs/design/architecture.md`), with the twists of its `DEC-14`.
 
 Section 10 of `orbifold-notation.md` and Section 6 of `fundamental-domains.md` give the deformation dimensions, the Fenchel-Nielsen coordinates, and which cuts carry a twist.
 

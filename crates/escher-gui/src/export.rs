@@ -229,6 +229,7 @@ mod tests {
         Export {
             request: Request {
                 number: 1,
+                formed: 1,
                 version: 1,
                 place: 1,
                 symmetry: Arc::new(symmetry),

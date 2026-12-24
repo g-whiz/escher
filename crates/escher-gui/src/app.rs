@@ -1,5 +1,6 @@
 mod export;
 mod look;
+mod shape;
 mod symmetry;
 
 use core::cell::{Cell, RefCell};
@@ -27,6 +28,7 @@ use crate::tiles::{Arrangement, Tiles};
 use crate::ui::{Command, FieldText, MainWindow, StepState, Wheel};
 use export::ExportPanel;
 use look::LookPanel;
+use shape::ShapePanel;
 use symmetry::SymmetryPanel;
 
 const FIRST_SIGNATURE: &str = "*642";
@@ -137,6 +139,7 @@ fn assemble() -> Result<(MainWindow, Rc<Controller>)> {
         files,
         export_panel,
         look_panel: LookPanel::default(),
+        shape_panel: ShapePanel::new(&window),
         symmetry_panel: SymmetryPanel::new(&window),
         searcher,
         sender,
@@ -197,6 +200,7 @@ struct Controller {
     files: Files,
     export_panel: ExportPanel,
     look_panel: LookPanel,
+    shape_panel: ShapePanel,
     symmetry_panel: SymmetryPanel,
     searcher: Searcher,
     sender: NewsSender,
@@ -273,6 +277,7 @@ fn connect(window: &MainWindow, controller: &Rc<Controller>) {
     connect_steps(window, controller);
     export::connect(window, controller);
     look::connect(window, controller);
+    shape::connect(window, controller);
     symmetry::connect(window, controller);
 }
 
@@ -351,7 +356,11 @@ fn connect_steps(window: &MainWindow, controller: &Rc<Controller>) {
     let handler = Rc::clone(controller);
     state.on_redo(move || handler.go_to_step(Session::redo));
     let handler = Rc::clone(controller);
-    state.on_slider_released(move || handler.act(Action::Single, |_| {}));
+    state.on_slider_released(move || {
+        if handler.session.borrow().is_sliding() {
+            handler.act(Action::Single, |_| {});
+        }
+    });
 }
 
 fn action_of(command: Command) -> Action {
@@ -395,6 +404,7 @@ impl Controller {
         }
         self.panel.forget();
         self.look_panel.forget();
+        self.shape_panel.forget();
         if let Some(window) = self.window.upgrade() {
             if !self.session.borrow().awaits_symmetry() {
                 window.set_signature(shown_text(self.present_signature()));
@@ -419,6 +429,7 @@ impl Controller {
             self.panel.show(&session, &window);
             self.export_panel.show(&session, &window);
             self.look_panel.show(&session, &window);
+            self.shape_panel.show(&session, &window);
             self.symmetry_panel.show(&session, &window);
             let typed = self.typed_opening.get();
             if typed.is_some_and(|opening| !session.waits_for(opening)) {
@@ -621,6 +632,7 @@ impl Controller {
         match built {
             Ok(symmetry) => {
                 window.set_signature_error(SharedString::new());
+                self.shape_panel.forget();
                 self.change(|session| session.receive_symmetry(symmetry));
                 let field = window.get_signature();
                 if field.text == field.applied {
@@ -712,7 +724,7 @@ mod tests {
     use crate::symmetry::Symmetry;
     use crate::threads::PATIENCE;
     use crate::tiles::Arrangement;
-    use crate::ui::{ExportStage, ExportState, SymmetryState};
+    use crate::ui::{ExportStage, ExportState, Panel, PanelState, SymmetryState};
 
     #[test]
     fn result_of_an_older_signature_changes_nothing() {
@@ -892,7 +904,7 @@ mod tests {
         let file = std::env::temp_dir().join(file);
         std::fs::write(&file, "old").expect("the file is written");
         let state = window.global::<ExportState<'_>>();
-        state.set_open(true);
+        window.global::<PanelState<'_>>().set_open(Panel::Export);
         state.set_longer_side(shown_text("20"));
         state.invoke_size_edited();
         state.set_path(shown_text(file.to_string_lossy().as_ref()));

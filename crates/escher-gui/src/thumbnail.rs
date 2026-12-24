@@ -96,6 +96,7 @@ fn request(entry: Entry, side: u32, stops: impl Fn() -> bool) -> Result<Option<R
     let view = View::new(View::HOME.centre(), 0.0, zoom);
     Ok(Some(Request {
         number: 0,
+        formed: 0,
         version: 0,
         place: 0,
         tiles,

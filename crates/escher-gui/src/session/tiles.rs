@@ -160,6 +160,7 @@ mod tests {
         let renderer = Renderer::new(&request.symmetry.domain, options);
         let renderer = Arc::new(renderer.expect("the domain has a renderer"));
         assert!(session.show(Shown {
+            formed: request.formed,
             number: request.number,
             place: request.place,
             asked: request.view,

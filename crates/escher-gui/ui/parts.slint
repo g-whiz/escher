@@ -1,5 +1,5 @@
-import { Palette, Slider } from "std-widgets.slint";
-import { FieldText, Section, StepState, TextField } from "steps.slint";
+import { Palette } from "std-widgets.slint";
+import { FieldText, Section, StepSlider, TextField } from "steps.slint";
 
 export component Note inherits Text {
     in property <bool> quiet: true;
@@ -72,6 +72,7 @@ export component Link inherits Text {
 
 export component Channel inherits HorizontalLayout {
     in property <string> name;
+    in property <Section> section;
     in property <float> maximum;
     in-out property <float> value;
     callback moved;
@@ -83,21 +84,14 @@ export component Channel inherits HorizontalLayout {
         accessible-role: none;
     }
 
-    Slider {
-        accessible-label: root.name;
+    StepSlider {
+        name: root.name;
+        section: root.section;
         minimum: 0;
         maximum: root.maximum;
         value <=> root.value;
-        changed => {
+        moved => {
             root.moved();
-        }
-        released => {
-            StepState.slider-released();
-        }
-        changed has-focus => {
-            if !self.has-focus {
-                StepState.slider-released();
-            }
         }
     }
 }

@@ -85,6 +85,7 @@ export component ColourEditor inherits VerticalLayout {
         spacing: 8px;
         Channel {
             name: "Hue";
+            section: root.section;
             maximum: 359;
             value <=> root.hue;
             moved => {
@@ -94,6 +95,7 @@ export component ColourEditor inherits VerticalLayout {
 
         Channel {
             name: "Saturation";
+            section: root.section;
             maximum: 1;
             value <=> root.saturation;
             moved => {
@@ -103,6 +105,7 @@ export component ColourEditor inherits VerticalLayout {
 
         Channel {
             name: "Brightness";
+            section: root.section;
             maximum: 1;
             value <=> root.brightness;
             moved => {

@@ -78,6 +78,31 @@ impl Fixture {
         self.send(WindowEvent::PointerReleased { position, button });
     }
 
+    pub(crate) fn hold_slider(&self, label: &str, shares: &[f32]) -> LogicalPosition {
+        let slider = self.element(label);
+        let (corner, size) = (slider.absolute_position(), slider.size());
+        let mut positions = shares.iter().map(|share| {
+            LogicalPosition::new(corner.x + share * size.width, corner.y + size.height / 2.0)
+        });
+        let button = PointerEventButton::Left;
+        let mut position = positions.next().expect("the drag has a start");
+        self.send(WindowEvent::PointerPressed { position, button });
+        for next in positions {
+            position = next;
+            self.send(WindowEvent::PointerMoved { position });
+        }
+        position
+    }
+
+    pub(crate) fn release(&self, position: LogicalPosition) {
+        let button = PointerEventButton::Left;
+        self.send(WindowEvent::PointerReleased { position, button });
+    }
+
+    pub(crate) fn drag_slider(&self, label: &str, shares: &[f32]) {
+        self.release(self.hold_slider(label, shares));
+    }
+
     pub(crate) fn element(&self, label: &str) -> ElementHandle {
         let mut found = ElementHandle::find_by_accessible_label(self.window(), label);
         found

@@ -1,4 +1,5 @@
 use escher_gui::MainWindow;
+use slint::platform::Key;
 
 use crate::common::{Fixture, has};
 
@@ -56,6 +57,49 @@ fn look_panel_changes_the_canvas_and_stays_for_the_next_symmetry() {
     });
     fixture.activate(BALL);
     fixture.wait("the flat ball", |window| share(window, orange) > 0.2);
+}
+
+#[test]
+fn slides_in_the_look_panel_are_one_step_each_and_end_with_the_panel() {
+    let fixture = Fixture::open();
+    fixture.resize(1240.0, 1600.0);
+    let undo = || fixture.press_with(&[Key::Control], "z");
+    let border = "Border as #rrggbb";
+    let value = |label: &str| fixture.element(label).accessible_value();
+    fixture.activate("Look");
+    fixture.activate("Border 9");
+    fixture.activate("More");
+    let [width, colour] = ["Border", border].map(value);
+    fixture.drag_slider("Border", &[0.6, 0.7]);
+    let wide = value("Border");
+    assert_ne!(wide, width);
+    fixture.drag_slider("Hue", &[0.2, 0.4]);
+    let first = value(border);
+    fixture.drag_slider("Saturation", &[0.3, 0.4, 0.5]);
+    for expected in [&first, &colour] {
+        assert_ne!(&value(border), expected);
+        undo();
+        assert_eq!(&value(border), expected);
+        assert_eq!(value("Border"), wide);
+    }
+    fixture.drag_slider("Hue", &[0.2, 0.4]);
+    fixture.activate("Fewer");
+    undo();
+    fixture.activate("More");
+    assert_eq!(value(border), colour);
+    undo();
+    assert_eq!(value("Border"), width);
+    for closes in [
+        |fixture: &Fixture| fixture.press_with(&[Key::Control], "e"),
+        |fixture: &Fixture| fixture.activate("Close"),
+    ] {
+        fixture.hold_slider("Border", &[0.6, 0.7]);
+        closes(&fixture);
+        undo();
+        fixture.activate("Look");
+        assert_eq!(value("Border"), width);
+        fixture.release(fixture.middle_of("Tiling"));
+    }
 }
 
 #[test]

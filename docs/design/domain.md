@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Status | Living document |
-| Date | 2026-12-22 |
+| Date | 2026-12-24 |
 | Applies to | `crates/escher-domain` |
 
 ## 1. Scope
@@ -157,10 +157,15 @@ impl Error {
 
 #[must_use] pub fn parameters(signature: &escher_signature::Signature) -> Vec<ParameterSpec>;
 
+#[expect(clippy::exhaustive_enums, reason = "a program that shows the parameters needs a label and a scale for each kind, so a new kind must stop its build")]
+pub enum ParameterKind { Aspect, Skew, CornerPair(u8), Slice(u8) }
+// derives Clone, Copy, Debug, PartialEq, Eq, Hash
+
 pub struct ParameterSpec { /* private */ }
 // derives Clone, Debug, PartialEq
 impl ParameterSpec {
     #[must_use] pub fn name(&self) -> &str;
+    #[must_use] pub fn kind(&self) -> ParameterKind;
     #[must_use] pub fn minimum(&self) -> f64;
     #[must_use] pub fn maximum(&self) -> f64;
     #[must_use] pub fn default_value(&self) -> f64;
@@ -204,7 +209,7 @@ Each item guarantees its invariant by construction, so no caller checks it:
 | `side_presentation()` | Pure and never panics. Returns `InvalidPairing` for a domain whose sides give no presentation (DOM-35), which no domain that `build_with` returns does |
 | `Check::passed` | `residual() <= tolerance()`, so an infinite residual fails |
 | `parameters` | Total. The shape parameters of a signature in a fixed order (Section 6.6), and an empty list for a signature that is unsupported or over a limit |
-| `ParameterSpec` | `minimum() <= default_value() <= maximum()`, each finite. The name is the plain name of Section 5.6 of the architecture |
+| `ParameterSpec` | `minimum() <= default_value() <= maximum()`, each finite. The name is the plain name of Section 5.6 of the architecture. The number in `CornerPair` and `Slice` is the one in the name, from 1 |
 | `ShapeParameters` | Holds each name at most once. `set` returns the value that it replaces and checks nothing, because `build_with` validates |
 
 `PairingKind` has a variant for each kind that `escher info` names. In the Euclidean plane, an orientation-reversing isometry other than a reflection is a glide reflection (item 32 of Section 15.1 of the geometry reference). On the sphere it is a rotary reflection (item 33 of that section), so the two have separate names (`DEC-57` of the architecture).

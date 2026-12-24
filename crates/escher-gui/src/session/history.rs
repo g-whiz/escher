@@ -34,7 +34,7 @@ pub(super) struct History {
 }
 
 impl History {
-    fn is_running(&self, action: Action) -> bool {
+    pub(super) fn is_running(&self, action: Action) -> bool {
         self.running
             .as_ref()
             .is_some_and(|running| running.action == action)
@@ -95,7 +95,9 @@ impl Session {
         self.gesture = None;
         self.source_hold = None;
         if let Some(Running { before, .. }) = self.history.running.take() {
-            self.artwork = before.artwork.settled(&self.arrangements);
+            let artwork = before.artwork.settled(&self.arrangements);
+            let left = core::mem::replace(&mut self.artwork, artwork);
+            self.follow_shape(&left);
             self.change_image();
             self.replace_view(before.view);
         }
@@ -146,11 +148,12 @@ impl Session {
     fn restore(&mut self, Moment { artwork, view }: Moment) -> Moment {
         let left = self.moment();
         self.artwork = artwork;
-        if left.artwork.symmetry != self.artwork.symmetry {
+        if left.artwork.signature() != self.artwork.signature() {
             self.start_symmetry(view);
         } else if left.artwork.tiles != self.artwork.tiles {
             self.start_tiles();
         } else {
+            self.follow_shape(&left.artwork);
             self.artwork.settle(&self.arrangements);
             if !self.slots().is_listed(self.selected) {
                 self.select(0);
@@ -163,6 +166,7 @@ impl Session {
 
     fn clear_messages(&mut self) {
         self.entry_refused = false;
+        self.shape_problem = None;
         self.problems.clear();
     }
 

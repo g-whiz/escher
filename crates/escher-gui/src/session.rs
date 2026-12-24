@@ -2,6 +2,7 @@ mod artwork;
 mod history;
 mod pictures;
 mod requests;
+mod shape;
 mod tiles;
 
 use std::collections::BTreeMap;
@@ -60,6 +61,8 @@ pub(crate) struct Session {
     marked: Option<Marked>,
     source_hold: Option<source::Hold>,
     entry_refused: bool,
+    formed: u64,
+    shape_problem: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -72,6 +75,7 @@ pub(crate) struct Area {
 #[derive(Clone, Debug)]
 pub(crate) struct Shown {
     pub(crate) number: u64,
+    pub(crate) formed: u64,
     pub(crate) place: u64,
     pub(crate) asked: View,
     pub(crate) view: View,
@@ -88,6 +92,7 @@ pub(crate) struct Failure {
 #[derive(Clone, Debug)]
 pub(crate) struct Request {
     pub(crate) number: u64,
+    pub(crate) formed: u64,
     pub(crate) version: u64,
     pub(crate) place: u64,
     pub(crate) symmetry: Arc<Symmetry>,
@@ -168,6 +173,8 @@ impl Session {
             marked: None,
             source_hold: None,
             entry_refused: false,
+            formed: 0,
+            shape_problem: None,
         }
     }
 
@@ -241,6 +248,7 @@ impl Session {
         self.view = view;
         self.shown = None;
         self.gesture = None;
+        self.shape_problem = None;
         self.start_tiles();
         self.change_place();
     }
@@ -249,7 +257,10 @@ impl Session {
         let current = shown.number == self.laid;
         if current {
             self.frame_problem = None;
-            if self.view == shown.asked && self.view != shown.view {
+            if self.is_of_present_shape(&shown)
+                && self.view == shown.asked
+                && self.view != shown.view
+            {
                 self.view = shown.view;
                 self.at_pan_limit = false;
                 self.restart_gesture();
@@ -280,6 +291,7 @@ impl Session {
         let Area { width, height, .. } = self.area;
         Some(Request {
             number: self.laid,
+            formed: self.formed,
             version: self.version,
             place: self.place,
             symmetry: self.artwork.symmetry.clone()?,
@@ -579,6 +591,7 @@ mod tests {
             .expect("the options are valid");
         Shown {
             number,
+            formed: session.formed,
             place: session.place,
             asked: session.view(),
             view: session.view(),

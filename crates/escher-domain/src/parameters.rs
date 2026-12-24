@@ -13,15 +13,47 @@ const ASPECT_DEFAULT: f64 = 1.0;
 
 const SKEW_DEFAULT: f64 = 0.0;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Parameter {
+/// What a shape parameter changes about the domain, for a caller that treats
+/// the parameters differently, such as one that labels them for a reader.
+///
+/// [`ParameterSpec::kind`] returns it, and [`parameters`] describes each kind.
+///
+/// # Examples
+///
+/// ```
+/// use escher_domain::{ParameterKind, parameters};
+/// use escher_signature::Signature;
+///
+/// let label = |kind| match kind {
+///     ParameterKind::Aspect => "proportions".to_owned(),
+///     ParameterKind::Skew => "slant".to_owned(),
+///     ParameterKind::CornerPair(number) => format!("side {number}"),
+///     ParameterKind::Slice(number) => format!("width {number}"),
+/// };
+/// let hexagon = parameters(&"*222222".parse::<Signature>()?);
+/// let labels: Vec<_> = hexagon.iter().map(|spec| label(spec.kind())).collect();
+/// assert_eq!(labels, ["side 1", "side 2", "side 3"]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "a program that shows the parameters needs a label and a scale for each kind, so a new kind must stop its build"
+)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ParameterKind {
+    /// The proportions of a rectangle or a parallelogram, named `aspect`.
     Aspect,
+    /// The slant of a parallelogram, named `skew`.
     Skew,
+    /// The length of the side of a corner pair, named `cornerpair<k>.length`,
+    /// with its number, which counts from 1.
     CornerPair(u8),
+    /// The length of a cut through a polygon, named `slice<i>.length`, with
+    /// its number, which counts from 1.
     Slice(u8),
 }
 
-impl Parameter {
+impl ParameterKind {
     pub(crate) fn name(self) -> String {
         match self {
             Self::Aspect => "aspect".to_owned(),
@@ -136,7 +168,7 @@ pub fn parameters(signature: &Signature) -> Vec<ParameterSpec> {
         .collect()
 }
 
-fn listed(supported: Supported, cuts: Option<&Cuts>) -> Vec<(Parameter, Option<Feature>)> {
+fn listed(supported: Supported, cuts: Option<&Cuts>) -> Vec<(ParameterKind, Option<Feature>)> {
     match supported {
         Supported::Reflection(Shape::Rectangle)
         | Supported::Wallpaper(
@@ -146,9 +178,9 @@ fn listed(supported: Supported, cuts: Option<&Cuts>) -> Vec<(Parameter, Option<F
             | Wallpaper::TwoTwoMirror
             | Wallpaper::TwoTwoCrossCap
             | Wallpaper::TwoMirrorTwoTwo,
-        ) => vec![(Parameter::Aspect, None)],
+        ) => vec![(ParameterKind::Aspect, None)],
         Supported::Wallpaper(Wallpaper::Torus) | Supported::Rotation(Shape::Rectangle) => {
-            vec![(Parameter::Aspect, None), (Parameter::Skew, None)]
+            vec![(ParameterKind::Aspect, None), (ParameterKind::Skew, None)]
         }
         Supported::Reflection(Shape::HyperbolicPolygon { .. }) => cuts
             .map_or_default(Cuts::parameters)
@@ -188,15 +220,15 @@ impl Defaults {
         }
     }
 
-    fn of(&self, parameter: Parameter, feature: Option<Feature>) -> f64 {
+    fn of(&self, parameter: ParameterKind, feature: Option<Feature>) -> f64 {
         match (parameter, feature) {
-            (Parameter::Aspect, _) => ASPECT_DEFAULT,
-            (Parameter::Skew, _) => SKEW_DEFAULT,
-            (Parameter::CornerPair(_) | Parameter::Slice(_), Some(feature)) => {
+            (ParameterKind::Aspect, _) => ASPECT_DEFAULT,
+            (ParameterKind::Skew, _) => SKEW_DEFAULT,
+            (ParameterKind::CornerPair(_) | ParameterKind::Slice(_), Some(feature)) => {
                 let vertices = self.inscribed.get_or_init(|| inscribed(&self.orders));
                 default_length(vertices.as_deref(), feature)
             }
-            (Parameter::CornerPair(_) | Parameter::Slice(_), None) => SHORTEST,
+            (ParameterKind::CornerPair(_) | ParameterKind::Slice(_), None) => SHORTEST,
         }
     }
 }
@@ -223,7 +255,7 @@ impl Defaults {
 /// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct ParameterSpec {
-    parameter: Parameter,
+    parameter: ParameterKind,
     name: String,
     default_value: f64,
 }
@@ -237,6 +269,13 @@ impl ParameterSpec {
     #[must_use]
     pub fn name(&self) -> &str {
         &self.name
+    }
+
+    /// Returns the kind of the parameter, with its number if a signature can
+    /// have several of the kind.
+    #[must_use]
+    pub fn kind(&self) -> ParameterKind {
+        self.parameter
     }
 
     /// Returns the smallest value of the parameter.
@@ -347,7 +386,7 @@ pub(crate) fn validate(
         Supported::Reflection(_) | Supported::Wallpaper(_) | Supported::Sphere(..) => supported,
     };
     let defaults = Defaults::new(supported.shape());
-    let value = |parameter: Parameter, feature: Option<Feature>| {
+    let value = |parameter: ParameterKind, feature: Option<Feature>| {
         settings
             .values
             .get(&parameter.name())
@@ -355,8 +394,8 @@ pub(crate) fn validate(
             .unwrap_or_else(|| defaults.of(parameter, feature))
     };
     let shear = matches!(supported, Supported::Rotation(Shape::Rectangle)).then(|| Shear {
-        aspect: value(Parameter::Aspect, None),
-        skew: value(Parameter::Skew, None),
+        aspect: value(ParameterKind::Aspect, None),
+        skew: value(ParameterKind::Skew, None),
     });
     Ok(Values {
         generating: listed(generating, cuts)

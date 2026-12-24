@@ -180,6 +180,11 @@ pub(crate) fn placement_text(placement: PicturePlacement, field: PlacementField)
     }
 }
 
+pub(crate) fn typed_number(text: &str) -> Option<f64> {
+    let number = text.trim().replace(',', ".").parse::<f64>().ok();
+    number.filter(|number| !number.is_nan())
+}
+
 pub(crate) fn letter(index: usize) -> String {
     ('A'..='Z')
         .nth(index)

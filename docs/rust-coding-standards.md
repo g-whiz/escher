@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Status | Living document |
-| Date | 2026-12-22 |
+| Date | 2026-12-24 |
 | Applies to | All Rust code in this repository, and the agents that write or review it |
 
 ## 1. Scope
@@ -556,11 +556,15 @@ Reason: the orphan rule stops users from adding these implementations later, and
 
 **API-8.** Seal every public trait that users are not meant to implement, with a private supertrait in a private module, and say in the trait's documentation that it is sealed. Reason: a sealed trait can gain methods without a breaking change, and an unsealed one cannot. [IR-8] [IR-10]
 
-**API-9.** When `clippy::exhaustive_enums` or `clippy::exhaustive_structs` asks for a decision, add `#[non_exhaustive]` to every public enum or struct that describes errors or holds options. Add a lint exception instead only in two cases.
+**API-9.** When `clippy::exhaustive_enums` or `clippy::exhaustive_structs` asks for a decision, add `#[non_exhaustive]` to every public enum or struct that describes errors or holds options. Add a lint exception instead only in three cases:
 
-One is a type whose set of values its meaning closes, such as a choice between two directions. The other is a struct that other crates must construct with a struct literal.
+- A type whose set of values its meaning closes, such as a choice between two directions.
+- A struct that other crates must construct with a struct literal.
+- An enum, other than an error kind, that a front end must handle variant by variant, because a wildcard arm would have no sensible action. An example is `ParameterKind`, because a front end needs a label and a scale for each kind. The `reason` of the exception says what the front end must supply.
 
 Reason: error kinds and options grow between releases, and `#[non_exhaustive]` lets the crates add them without a breaking release, at the cost of a wildcard arm in users' matches, while on a struct it stops every other crate from writing a struct literal of it. [IR-5] [IR-3] [IR-90]
+
+In the third case, a new variant stops the build of each front end until it handles the variant, at the cost of a breaking release. [IR-5] often prefers this cost, and warns that a wildcard arm without a sensible action may lead to awkward code. The limit to front ends is this project's own choice.
 
 **API-10.** Keep struct fields private unless the struct is a passive record of data, keep each public item reachable through exactly one path, and do not write glob re-exports or preludes. Share code between modules with `pub(crate)`, not `pub`.
 
@@ -1059,7 +1063,7 @@ The identifiers FFI-1 to FFI-11, SYS-1 to SYS-8, and COM-1 to COM-13 are reserve
 | API-6 | A builder for four or more options, with infallible setters and a validating `build`. |
 | API-7 | Public types implement the common traits that apply, `Copy` never on resource owners. |
 | API-8 | Traits that users must not implement are sealed and documented as sealed. |
-| API-9 | `#[non_exhaustive]` on types that describe errors or hold options, and a lint exception on closed types and on structs that other crates construct with a literal. |
+| API-9 | `#[non_exhaustive]` on types that describe errors or hold options, and a lint exception on closed types, on structs that other crates construct with a literal, and on enums, other than error kinds, for which a front end has no sensible wildcard arm. |
 | API-10 | Private fields, one path per item, and no glob re-exports or preludes. |
 | API-11 | Each trait's object safety is decided, documented, and tested when `dyn` is intended. |
 | API-12 | Generic bounds over stored trait objects, no derivable bounds on structs, least restrictive closure bounds. |

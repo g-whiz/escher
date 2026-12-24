@@ -8,7 +8,7 @@ use slint::Image;
 use super::requests::Subject;
 use super::{DragPath, Session, Shown, WHEEL_STEP};
 use crate::outline::{Seen, Spot, Target, Trace};
-use crate::slots::{Picture, Slots, placement_text};
+use crate::slots::{Picture, Slots, placement_text, typed_number};
 use crate::source::{Source, mean, reshaped};
 use crate::ui::PlacementField;
 
@@ -185,7 +185,7 @@ impl Session {
     }
 
     pub(super) fn choose_tile(&mut self, at: DVec2) {
-        let Some(shown) = self.shown_tiles() else {
+        let Some(shown) = self.present_shape() else {
             return;
         };
         let at = self.pixels(shown, at);
@@ -248,6 +248,11 @@ impl Session {
         self.shown
             .as_ref()
             .filter(|shown| shown.number == self.laid)
+    }
+
+    fn present_shape(&self) -> Option<&Shown> {
+        self.shown_tiles()
+            .filter(|shown| self.is_of_present_shape(shown))
     }
 
     fn shows_the_place(&self) -> bool {
@@ -415,21 +420,17 @@ impl Session {
         if text == placement_text(placement, field) {
             return;
         }
-        let entered = text
-            .replace(',', ".")
-            .parse::<f64>()
-            .ok()
-            .and_then(|value| {
-                let (mut offset, mut angle, mut scale) =
-                    (placement.offset(), placement.angle(), placement.scale());
-                match field {
-                    PlacementField::Right => offset.x = value / 100.0,
-                    PlacementField::Down => offset.y = value / 100.0,
-                    PlacementField::Angle => angle = value.to_radians(),
-                    PlacementField::Scale => scale = value / 100.0,
-                }
-                PicturePlacement::nearest(offset, angle, scale)
-            });
+        let entered = typed_number(text).and_then(|value| {
+            let (mut offset, mut angle, mut scale) =
+                (placement.offset(), placement.angle(), placement.scale());
+            match field {
+                PlacementField::Right => offset.x = value / 100.0,
+                PlacementField::Down => offset.y = value / 100.0,
+                PlacementField::Angle => angle = value.to_radians(),
+                PlacementField::Scale => scale = value / 100.0,
+            }
+            PicturePlacement::nearest(offset, angle, scale)
+        });
         self.place_selected(entered);
         self.entry_refused = entered.is_none();
     }
@@ -443,7 +444,8 @@ impl Session {
 
     pub(crate) fn grab_source(&mut self, size: DVec2, at: DVec2) {
         self.source_hold = self
-            .source(size)
+            .present_shape()
+            .and_then(|_| self.source(size))
             .zip(self.artwork.slots.get(self.selected))
             .map(|(source, slot)| source.grab(slot.placement, at));
     }
@@ -1054,6 +1056,20 @@ mod tests {
             session.enter_placement(field, &placement_text(placement(&session, 0), field));
             assert!(!session.entry_refused(), "{text}");
         }
+        for (field, text) in [
+            (PlacementField::Right, "1e999"),
+            (PlacementField::Down, "-inf"),
+            (PlacementField::Scale, "inf"),
+        ] {
+            session.enter_placement(field, text);
+            assert!(!session.entry_refused(), "{text}");
+        }
+        let nearest = PicturePlacement::nearest(
+            DVec2::new(f64::INFINITY, f64::NEG_INFINITY),
+            90_f64.to_radians(),
+            f64::INFINITY,
+        );
+        assert_eq!(Some(placement(&session, 0)), nearest);
         session.enter_placement(PlacementField::Scale, "wide");
         session.place_selected(Some(PicturePlacement::default()));
         assert!(!session.entry_refused());

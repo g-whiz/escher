@@ -3,12 +3,12 @@
 | Field | Value |
 | --- | --- |
 | Status | Living document |
-| Date | 2026-12-23 |
+| Date | 2026-12-24 |
 | Applies to | The first iteration of the GUI application of Escher, the crate `escher-gui` |
 
 ## 1. Scope
 
-This document specifies the first iteration of the graphical user interface (GUI) of Escher, which runs on Linux and renders on the central processing unit (CPU). A part marked with a milestone of Section 12, such as (G11), is planned. When the mark is on a heading, it covers the whole section. Every other part exists.
+This document specifies the first iteration of the graphical user interface (GUI) of Escher, which runs on Linux and renders on the central processing unit (CPU). A part marked with a milestone of Section 12, such as (G10), is planned. When the mark is on a heading, it covers the whole section. Every other part exists.
 
 The core has these parts, and Section 12 lists the later steps:
 
@@ -16,6 +16,7 @@ The core has these parts, and Section 12 lists the later steps:
 - View control: pan, zoom, rotation, turning the sphere, and the hyperbolic models.
 - Plain and picture fills on the basic tiles, and whole pictures on the polygons of a regular tiling.
 - Placing pictures by dragging.
+- The shape of the tiles, by sliders.
 - The look: the border, the background, and the shading of the ball.
 - PNG export.
 
@@ -78,7 +79,7 @@ The application state is one document, which holds everything that the image on 
 
 | Part | Contents | Default |
 | --- | --- | --- |
-| Symmetry | The signature and its shape parameters. The parameters have their defaults until G11 | `*642`, with the default parameters |
+| Symmetry | The signature and its shape parameters (Section 6.5) | `*642`, with the default parameters |
 | Tiles | The basic tiles with a colouring, or the polygons of a regular construction, `010` or `100`, with an arrangement | The basic tiles with the default colouring of SCN-5 of `docs/design/scene.md`. For polygons, the default arrangement of its SCN-13 |
 | Slots | For each: a plain colour, an optional picture, and its placement | The default colours, no picture |
 | Look | The border width and colour, the background, and the shading of the ball. The direction of the light is fixed | Border 2 thousandths of the shorter side of the picture area, in black, with the other defaults of `escher render` |
@@ -97,7 +98,7 @@ GUI-9. The GUI MUST give the border width relative to the shorter side of the pi
 | --- | --- |
 | View, model, window size, shape of the page, look, plain colour, picture, placement | The fill and the renderer |
 | Tiles | The colouring or the arrangement, by a search where it needs one, then the fill and the renderer |
-| Shape parameter (G11) | The domain, the coset fill on it with the same colouring id, and the renderer |
+| Shape parameter | The domain and its mask polygon, then the fill and the renderer. The colouring stays (Section 6.5) |
 | Symmetry | Everything |
 
 ### 6.2. Change of Symmetry
@@ -123,7 +124,7 @@ The window keeps a copy of the artwork and the view from before each step, which
 
 GUI-19. Undo and redo MUST restore the whole artwork and nothing else, except that the view returns with the symmetry. Movements of the view would otherwise bury the changes of the artwork, but a change of symmetry resets the view. The view therefore stays when both states have the same signature, and otherwise it is the one from the moment when the artist left the restored state.
 
-The selected slot and the edited tile stay as they are, unless the restored state has another symmetry, other tiles, or no such slot. The rules of Sections 7 and 7.2 then apply as for any such change.
+The selected slot and the edited tile stay as they are, unless the restored state has another symmetry, other tiles, or no such slot. The rules of Sections 7 and 7.2 then apply as for any such change. Another shape ends only the editing.
 
 After undo and redo, the fields show the restored artwork, and the messages about refused entries and pictures disappear, because no copy holds them. The signature field keeps the entered text while its request runs. The path field shows no part of the artwork, so it always keeps its text.
 
@@ -134,7 +135,7 @@ A typed value, a chosen colour, a removed picture, or other tiles are an action 
 | Action | From | To |
 | --- | --- | --- |
 | Drag of a picture, on the canvas or in the source panel | The press | The release, the end of the editing (Section 7.2), or `Escape`, which restores the placement |
-| Change by a slider | Its first change | The release of the slider or its key, the loss of its focus, or the next action |
+| Change by a slider | Its first change | The release of the slider or its key, the loss of its focus, its disappearance, for example with its panel, or the next action |
 | Run of wheel steps or arrow keys on one picture | The first of them | The next press on the canvas or the source panel, movement of the view, entry, or choice, or `Escape` |
 
 Scaling, turning, and moving a picture are runs of their own. A picture or a symmetry that arrives and changes the artwork also ends the running action. If a drag or a slider change then goes on, the rest is a new action, and `Escape` takes a drag back only to the arrival.
@@ -153,15 +154,40 @@ GUI-23. While the text in the focused field is not applied, the keys of undo and
 
 The applied text is the last one that the window put there or accepted on Enter. An entered signature or path counts as applied while its request runs, so that undo can withdraw it. When the request is refused, or a path is withdrawn, the text in the field is no longer applied.
 
-A field keeps the focus after Enter, so that the artist can try several values in it. When the focused field disappears or is disabled, the canvas takes the focus, so that the keys still work.
+A field keeps the focus after Enter, so that the artist can try several values in it. When the focused field disappears or is disabled, or the focused slider disappears, the canvas takes the focus, so that the keys still work. The link "Close" of a panel always gives it the focus.
+
+### 6.5. Shape
+
+The shape is the set of values of the parameters that `parameters` of `escher-domain` lists for the signature (Section 6.6 of `docs/design/domain.md`). The shape panel has one row for each, in that order, with a slider and a number field. It takes the ranges and defaults from there and adds no limit. A signature has at most five parameters.
+
+| Parameter | Name in the panel | Slider |
+| --- | --- | --- |
+| `aspect` | Proportions | Logarithmic, so that the default 1 is in the middle |
+| `skew` | Slant | Linear |
+| `cornerpair<k>.length` | Side k | Linear |
+| `slice<i>.length` | Width i | Linear |
+
+A name has no number when the panel has only one of its kind. Each row also shows the name of the parameter in small grey text, for users of the option `--set` of `escher render`. "Width" rests on the meaning that `UNV-27` leaves unverified.
+
+Every value is rounded to three decimals, so the field shows all of it and `--set` can repeat the shape. A typed value outside the range moves to the nearest limit. The fields read a text and refuse it as those of Section 7.3 do. The link "Reset" returns all parameters to their defaults in one action.
+
+A change of shape is not a change of symmetry. It keeps the view, the look, the tiles, the colouring, and the slots. The colouring needs no new search, because the numbering of the sides does not depend on the shape (DOM-37 of `docs/design/domain.md`). The placement of a picture keeps its numbers, which count from the fit of the picture to the mask polygon, so the tile can show another part of the picture. The editing ends, because a `Tile` is a point in the tiling of one domain and cannot be found again in another.
+
+Each change builds the domain at once on the UI thread (GUI-12). The window then checks again whether the domain takes pictures. If it takes none, the pictures are greyed, as in step 4 of Section 6.2.
+
+GUI-25. A shape that cannot be built MUST leave the last one in the document, because some values within the ranges fail for polygons with many corners or high orders, and the artist would otherwise lose the last good shape. When the slider change ends, in whatever way, the slider returns to the shape of the document. A refused text stays in its field until the next accepted value, reset, undo, or redo, or until a symmetry applies.
+
+GUI-26. A click and a change of a placement, on the canvas or in the source panel, MUST NOT use the frame of an earlier shape, because they would find another tile or another part of the picture there. Such frames still appear, so the canvas keeps moving when drawing is slower than the slider. Until the frame of the present shape appears, a click does nothing, as after a change of tiles (Section 7.2). The placement fields stay in place meanwhile, so that the focus does not jump, and typed values apply at once, because they need no frame.
+
+The shape is part of the artwork, so two shapes of one signature differ for undo, although the view stays (GUI-19). A new signature starts with its default shape. So does the present signature when the artist enters it again, which is one step if the shape was another one. A thumbnail of the present symmetry keeps the shape.
 
 ## 7. Window
 
 The window has the canvas in the middle and these parts around it:
 
 - Left panel: the signature field, the symmetry thumbnails, and a short list of pointer and key actions. Until the artist shows or hides this list, it is hidden while the window is low, to leave room for the thumbnails.
-- Right panel: the choice of the tiles, the slot list, and for the selected slot the controls that open and remove a picture, the source panel, and the colour editor. The panel scrolls when they do not fit. The look panel or the export panel (Section 9) takes its place while it is open, and opening one closes the other.
-- Toolbar above: Undo, Redo, Home, Model, Look, and Export.
+- Right panel: the choice of the tiles, the slot list, and for the selected slot the controls that open and remove a picture, the source panel, and the colour editor. The panel scrolls when they do not fit. The look panel, the export panel (Section 9), or the shape panel takes its place while it is open, and opening one closes the others. Five rows of the shape panel then fit in the lowest window without scrolling.
+- Toolbar above: Undo, Redo, Home, Model, Shape, Look, and Export.
 - Status line below: the signature, the geometry, the number of colours, the zoom, and messages. For polygons, the tiling and, once it is known, the number of pictures replace the number of colours.
 
 The side panels have a fixed width.
@@ -176,6 +202,7 @@ At the start, the canvas shows the default symmetry in its default colours, and 
 | Undo, Redo | Take back the last step, and restore it (Section 6.4). Each is disabled during a drag and when it has nothing to do. Undo also counts a running action that has changed something and a request that it can withdraw (GUI-24) |
 | Home | Returns to the home view. Disabled while the view is the home view |
 | Model | Poincare disk, half-plane, band, or Klein disk. Shown for a hyperbolic symmetry only |
+| Shape | Opens the shape panel (Section 6.5), and shows the side panels when they are hidden. Shown only for a symmetry with shape parameters. The panel closes when the symmetry has none |
 | Symmetry thumbnails | One tab each for the plane, the sphere, and the hyperbolic plane. A new symmetry opens its tab. A click applies the symmetry with the polygons or the basic tiles of the thumbnail. Within the present symmetry, it changes only the tiles |
 | Pictures on | A list with "Basic tiles" and the polygons by name, such as "Heptagons {7,3}" and "Triangles {3,7}". Shown where polygons are available (Section 6.3) |
 | Slot list | One row for each slot, with its letter, swatch, and thumbnail, and the file name of its picture, the reason why the picture has no place, or "New picture not opened" after a refused file. The reason can be that a search still runs. A click selects the slot |
@@ -195,7 +222,7 @@ A thumbnail shows the default colouring of its signature or the default arrangem
 
 A click on the canvas selects the slot of the tile under the pointer, which is `Location::colour`, and makes that tile the edited tile. The tile is outlined with or without a picture, so the artist sees which tile an opened picture will fill. On a domain without a mask polygon, which takes no pictures, a click only selects the slot.
 
-The editing ends with `Escape`, with a click in the picture area outside the tiling, and with the choice of another slot in the slot list, because the tile does not belong to that slot. It also ends with a change of symmetry, tiles, or shape (G11), because the tile then no longer exists, and with the result of a search for the present polygons, because the tile can then belong to another slot.
+The editing ends with `Escape`, with a click in the picture area outside the tiling, and with the choice of another slot in the slot list, because the tile does not belong to that slot. It also ends with a change of symmetry, tiles, or shape, because the tile then no longer exists, and with the result of a search for the present polygons, because the tile can then belong to another slot.
 
 | Action | Effect |
 | --- | --- |
@@ -215,7 +242,7 @@ The editing ends with `Escape`, with a click in the picture area outside the til
 | Arrow keys, when the slot of the edited tile has a picture | Move the picture by a hundredth of its shorter side |
 | `Ctrl+Z` | Undo |
 | `Ctrl+Shift+Z`, `Ctrl+Y` | Redo |
-| `Ctrl+O` | Closes the look panel or the export panel, which would hide the messages about the picture, and opens a picture |
+| `Ctrl+O` | Closes the look panel, the export panel, or the shape panel, which would hide the messages about the picture, and opens a picture |
 | `Ctrl+E` | Opens the export panel |
 
 The wheel scales and turns a picture about the middle of the part that the tile takes from it, which is the mean of the corners of its polygon. The visible part then stays in place, while about the centre of the picture, which can lie far outside the tile, it would move away.
@@ -228,7 +255,7 @@ The frame on screen keeps its renderer, which serves these methods, `shows`, `lo
 
 When the view, the model, or the size of the picture area changes during a drag, such as by the wheel, the gesture starts again at the present pointer position and from the new view. A picture drag starts again from the present placement in the same way, and takes a new derivative when the frame of the new view arrives. So does a picture drag that starts while the canvas still shows an older view.
 
-A change of the model or the size of the picture area can leave the view beyond the pan limit. The render thread then draws the view that `Renderer::within_pan_limit` returns, and the document takes that view when the frame arrives, unless its own view has changed since the request.
+A change of the model or the size of the picture area can leave the view beyond the pan limit. The render thread then draws the view that `Renderer::within_pan_limit` returns, and the document takes that view when the frame arrives, unless its own view or shape has changed since the request.
 
 During a picture drag, the GUI converts the pointer movement to a change of the `offset` with the derivative of `Location::picture` (Section 5.39 of `docs/design/render.md`) at the start of the drag. It takes that derivative by differences over at most half a pixel inside the tile. The drag can then leave the tile and continue without a jump. The picture follows the pointer exactly in the plane, and to first order elsewhere. When the tile is too small for the differences, the drag pans.
 
@@ -246,6 +273,7 @@ The panel applies the inverse of these movements to the picture placement. The n
 | --- | --- |
 | The signature does not parse | A message under the field with the reason, and the wrong characters selected in the field. The message starts with the position of the first of them, unless the whole text is wrong |
 | The signature is valid, but its tiling cannot be built | A message under the field that names the signature, and says that Escher cannot draw it yet or gives the reason |
+| A shape cannot be built, or a typed value of it is not a number | The last shape, and a message with the reason in the shape panel, until the artist sets a shape that can be built, even the present one, or uses undo or redo, or the symmetry changes |
 | The search for the default colouring stops at its limit | The tiles in one colour, and the reason in the status line while the basic tiles of this symmetry are chosen |
 | The view reaches a pan limit | "The view cannot move further." in the status line, with a link to the home view, until the view next changes or the artist chooses Home |
 | A frame cannot be drawn | A message in the status line with the reason, until a frame succeeds |
@@ -269,7 +297,7 @@ The application has these threads:
 | Thread | Work |
 | --- | --- |
 | UI thread | The Slint event loop, and the only writer of the document |
-| Render thread | Builds domains, searches the default colouring, takes render requests, draws the thumbnails, and renders the rows on its own rayon pool with one thread fewer than the machine has, and at least one |
+| Render thread | Builds the domains of new symmetries, searches the default colouring, takes render requests, draws the thumbnails, and renders the rows on its own rayon pool with one thread fewer than the machine has, and at least one |
 | Search thread | The searches for the arrangements of the canvas and, from G10, for other colourings |
 | File thread | Reads and decodes the pictures, in the order in which they were opened, and shrinks a copy of each for the panels. A newer opening for the same slot replaces one that the thread has not taken yet |
 | Dialog thread | The file dialogs, one at a time |
@@ -277,7 +305,7 @@ The application has these threads:
 
 The search for the default colouring is short, so it needs no thread of its own. Domains are not built on the search thread, because a new symmetry would otherwise wait behind a search. File dialogs and exports have threads of their own, so that neither an open dialog nor a long export blocks a typed path. The libraries start no threads, so the pools belong to `escher-gui` (RND-2).
 
-GUI-12. The UI thread MUST NOT render, build a domain, search, or read or write a file, because each of these can take longer than a frame and would freeze the window.
+GUI-12. The UI thread MUST NOT render, build a domain, search, or read or write a file, because each of these can take longer than a frame and would freeze the window. The one exception is a new shape: building its domain and checking whether it takes pictures need no search and take well under a frame.
 
 ### 8.1. Preview
 
@@ -385,6 +413,7 @@ The development container lacks `libXcursor`, so the application runs there on W
 | --- | --- | --- |
 | State tests, without a window | The rules of Sections 6.2, 7.2, 7.4, and 8.2, and the table of Section 6.1 | A wrong movement of the view, stale parts, lost pictures or placements, and a search that is repeated or changes other tiles than its own |
 | Undo and redo, without a window | The artwork before and after each kind of action, compared after undo and redo, with each late result arriving before and after an undo or a redo | A part that a step leaves out, an action with no step or two, an undone change that returns, a lost picture, and a view that moves without a change of symmetry |
+| Changes of shape, without a window | The image of the domain that `build_with` gives for the same values, the artwork before and after, and the rules of Section 6.5 | A slide without a step or with two, a refused shape that applies, a changed colouring or view, and a click that uses the frame of an earlier shape |
 | Picture drags, wheel steps, and arrow keys, without a window | The image positions that `Renderer::locate` gives before and after, on straight and mirrored tiles and, for drags, on polygons | A picture that does not follow the pointer, or moves or turns the wrong way on a mirrored tile |
 | The outline of the edited tile, and the drawing commands and the movements of the outline in the source panel | Pixels, commands, and movements written by hand | A line at the wrong place, and a drag in the panel that moves the picture the wrong way |
 | Reading of picture files | Files that the test writes, each wrong in one way | A damaged, large, or foreign file that is accepted, and a message without its reason |
@@ -403,12 +432,9 @@ Each milestone merges on its own.
 | Milestone | Result | Needs |
 | --- | --- | --- |
 | G10 | Choice of a colouring and an arrangement, and tilings with several kinds of polygon | None |
-| G11 | Shape sliders | None |
 | G13 | Project files, with a format designed in its own section first | None |
 | G14 | Mask export | G10 |
 | G15 | Panning without a limit | A source or proof for its colour rule (Section 13) |
-
-The owner decided that G11 comes before G10.
 
 ## 13. Unverified Statements
 

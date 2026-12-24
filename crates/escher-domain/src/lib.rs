@@ -153,7 +153,7 @@ mod reference;
 
 pub use domain::{FundamentalDomain, Orientation, PairingKind, Side};
 pub use error::{Error, ErrorKind, Result};
-pub use parameters::{ParameterSpec, ShapeParameters, parameters};
+pub use parameters::{ParameterKind, ParameterSpec, ShapeParameters, parameters};
 pub use verify::{Check, Verification};
 
 #[cfg(test)]

@@ -1,4 +1,6 @@
-use escher_domain::{ErrorKind, FundamentalDomain, ShapeParameters, parameters};
+use escher_domain::{
+    ErrorKind, FundamentalDomain, ParameterKind, ParameterSpec, ShapeParameters, parameters,
+};
 
 use crate::common::{assert_same_domain, signature};
 use crate::euclidean::VERTEX_BOUND;
@@ -190,6 +192,24 @@ fn parameters_of_polygons_have_their_names_ranges_and_rounded_defaults() {
             "cornerpair2.length",
             "cornerpair3.length",
             "slice1.length"
+        ]
+    );
+}
+
+#[test]
+fn kinds_of_the_parameters_match_their_names() {
+    let kinds = |text: &str| -> Vec<_> {
+        let listed = parameters(&signature(text));
+        listed.iter().map(ParameterSpec::kind).collect()
+    };
+    assert_eq!(kinds("o"), [ParameterKind::Aspect, ParameterKind::Skew]);
+    assert_eq!(
+        kinds("*2222222"),
+        [
+            ParameterKind::CornerPair(1),
+            ParameterKind::CornerPair(2),
+            ParameterKind::CornerPair(3),
+            ParameterKind::Slice(1)
         ]
     );
 }

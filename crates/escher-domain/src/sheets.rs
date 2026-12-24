@@ -4,7 +4,7 @@ use std::collections::VecDeque;
 use escher_geometry::hyperbolic::{ORIGIN, boost, distance, form, rotation, wall_through};
 use glam::DVec3;
 
-use crate::parameters::Parameter;
+use crate::parameters::ParameterKind;
 
 pub(crate) const SHORTEST: f64 = 0.5;
 
@@ -93,13 +93,13 @@ impl Cuts {
         }
     }
 
-    pub(crate) fn parameters(&self) -> Vec<(Feature, Parameter)> {
+    pub(crate) fn parameters(&self) -> Vec<(Feature, ParameterKind)> {
         let pairs = (1..)
             .zip(&self.pairs)
-            .map(|(number, &pair)| (pair, Parameter::CornerPair(number)));
+            .map(|(number, &pair)| (pair, ParameterKind::CornerPair(number)));
         let slices = (1..)
             .zip(&self.slices)
-            .map(|(number, &slice)| (slice, Parameter::Slice(number)));
+            .map(|(number, &slice)| (slice, ParameterKind::Slice(number)));
         pairs.chain(slices).collect()
     }
 
@@ -253,7 +253,7 @@ mod tests {
         Cuts, Feature, Kind, LONGEST, SHORTEST, angle_sum, default_length, exact_default, inradius,
         inscribed, rounded, side_lengths,
     };
-    use crate::parameters::Parameter;
+    use crate::parameters::ParameterKind;
     use crate::shared::{NAMED_POLYGONS, corner_orders, small_polygons};
 
     fn corner(index: usize) -> Feature {
@@ -336,10 +336,10 @@ mod tests {
         assert_eq!(
             cuts.parameters(),
             [
-                (pair(0, 0), Parameter::CornerPair(1)),
-                (pair(1, 2), Parameter::CornerPair(2)),
-                (pair(2, 4), Parameter::CornerPair(3)),
-                (slice(4, 6), Parameter::Slice(1)),
+                (pair(0, 0), ParameterKind::CornerPair(1)),
+                (pair(1, 2), ParameterKind::CornerPair(2)),
+                (pair(2, 4), ParameterKind::CornerPair(3)),
+                (slice(4, 6), ParameterKind::Slice(1)),
             ]
         );
     }

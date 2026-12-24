@@ -1,0 +1,105 @@
+import { Palette, ScrollView } from "std-widgets.slint";
+import { PanelState } from "panels.slint";
+import { Heading, Link, Problem } from "parts.slint";
+import { FieldText, Section, StepSlider, TextField } from "steps.slint";
+
+export struct ShapeRow {
+    label: string,
+    parameter: string,
+    minimum: float,
+    maximum: float,
+    position: float,
+    text: FieldText,
+}
+
+export global ShapeState {
+    in property <[ShapeRow]> rows;
+    in property <int> layouts;
+    in property <string> problem;
+
+    callback slid(index: int, position: float);
+    callback entered(index: int, text: string);
+    callback reset();
+}
+
+export component ShapePanel inherits ScrollView {
+    content-width: 280px;
+    content-height: content.preferred-height;
+    content := VerticalLayout {
+        width: 280px;
+        height: self.preferred-height;
+        padding: 16px;
+        spacing: 8px;
+        alignment: start;
+        HorizontalLayout {
+            spacing: 12px;
+            Heading {
+                horizontal-stretch: 1;
+                text: "Shape";
+            }
+
+            Link {
+                text: "Reset";
+                accessible-label: "Reset the shape";
+                clicked => {
+                    ShapeState.reset();
+                }
+            }
+
+            Link {
+                text: "Close";
+                clicked => {
+                    PanelState.close();
+                }
+            }
+        }
+
+        for row[index] in ShapeState.rows: VerticalLayout {
+            spacing: 2px;
+            HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    text: row.label;
+                    accessible-role: none;
+                }
+
+                Text {
+                    horizontal-stretch: 1;
+                    text: row.parameter;
+                    font-size: 11px;
+                    color: Palette.foreground.transparentize(35%);
+                    vertical-alignment: center;
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 8px;
+                StepSlider {
+                    name: row.label;
+                    section: Section.shape;
+                    minimum: row.minimum;
+                    maximum: row.maximum;
+                    step: (row.maximum - row.minimum) / 100;
+                    value <=> row.position;
+                    moved(position) => {
+                        ShapeState.slid(index, position);
+                    }
+                }
+
+                TextField {
+                    width: 72px;
+                    name: row.label + " as a number";
+                    section: Section.shape;
+                    content <=> row.text;
+                    accepted(text) => {
+                        ShapeState.entered(index, text);
+                    }
+                }
+            }
+        }
+
+        if ShapeState.problem != "": Problem {
+            text: ShapeState.problem;
+        }
+    }
+}

@@ -1,5 +1,7 @@
 use std::sync::Arc;
 
+use escher_signature::Signature;
+
 use super::tiles::Arrangements;
 use crate::look::Look;
 use crate::slots::{Pictures, Slots};
@@ -22,6 +24,10 @@ impl Artwork {
             slots: Slots::default(),
             look: Look::DEFAULT,
         }
+    }
+
+    pub(super) fn signature(&self) -> Option<&Signature> {
+        self.symmetry.as_ref().map(|symmetry| &symmetry.signature)
     }
 
     pub(super) fn settle(&mut self, arrangements: &Arrangements) {

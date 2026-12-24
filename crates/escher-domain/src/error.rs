@@ -2,7 +2,7 @@ use core::fmt;
 
 use escher_signature::Signature;
 
-use crate::parameters::Parameter;
+use crate::parameters::ParameterKind;
 use crate::presentation::MAX_SIDES;
 use crate::triangle::MOST_ORDERS;
 
@@ -107,7 +107,7 @@ impl Error {
         }
     }
 
-    pub(crate) fn parameter_out_of_range(parameter: Parameter) -> Self {
+    pub(crate) fn parameter_out_of_range(parameter: ParameterKind) -> Self {
         Self {
             operation: OPERATION,
             detail: Detail::ParameterOutOfRange(parameter),
@@ -314,7 +314,7 @@ enum Detail {
         .0.minimum(),
         .0.maximum()
     )]
-    ParameterOutOfRange(Parameter),
+    ParameterOutOfRange(ParameterKind),
     #[error("{0}")]
     InvalidPairing(PairingDefect),
     #[error("the side relators do not form a presentation")]
@@ -338,7 +338,7 @@ mod tests {
     use escher_signature::Signature;
 
     use super::{Error, ErrorKind, PairingDefect};
-    use crate::parameters::Parameter;
+    use crate::parameters::ParameterKind;
 
     fn signature(text: &str) -> Signature {
         match text.parse() {
@@ -368,14 +368,14 @@ mod tests {
             Error::numerical(Some(geometry_error())),
             Error::numerical(None),
             Error::unknown_parameter(&signature("*236")),
-            Error::parameter_out_of_range(Parameter::Aspect),
+            Error::parameter_out_of_range(ParameterKind::Aspect),
             Error::too_many_orders(9),
             Error::refused(),
-            Error::parameter_out_of_range(Parameter::Slice(1)),
-            Error::parameter_out_of_range(Parameter::CornerPair(2)),
+            Error::parameter_out_of_range(ParameterKind::Slice(1)),
+            Error::parameter_out_of_range(ParameterKind::CornerPair(2)),
             Error::refused_double(),
             Error::refused_wallpaper(),
-            Error::parameter_out_of_range(Parameter::Skew),
+            Error::parameter_out_of_range(ParameterKind::Skew),
             Error::limit_exceeded(51, 50),
             Error::refused_spherical(),
         ]

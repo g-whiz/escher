@@ -1,6 +1,7 @@
-//! Opens the window of Escher, in which an artist chooses a symmetry, fills
-//! its tiles or the polygons that they form with pictures, moves about its
-//! tiling, undoes and redoes changes, and exports it as a PNG file.
+//! Opens the window of Escher, in which an artist chooses a symmetry and
+//! the shape of its tiles, fills the tiles or the polygons that they form with
+//! pictures, moves about the tiling, undoes and redoes changes, and exports it
+//! as a PNG file.
 //!
 //! The crate sits on top of the others. `escher-domain` builds the
 //! fundamental domain of the typed signature, `escher-scene` picks its
@@ -44,6 +45,7 @@ mod preview;
 mod save;
 mod search;
 mod session;
+mod shape;
 mod slots;
 mod source;
 mod symmetry;

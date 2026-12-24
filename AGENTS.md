@@ -42,7 +42,7 @@ The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "S
 
 ## Project Status
 
-As of 2026-12-23, the proof of concept is complete: milestones `M1` to `M13` and `M19` to `M27` of `docs/design/poc-plan.md`. `M14` to `M18` moved to the roadmap. The tool `escher` has three commands, which `docs/design/cli.md` specifies:
+As of 2026-12-24, the proof of concept is complete: milestones `M1` to `M13` and `M19` to `M27` of `docs/design/poc-plan.md`. `M14` to `M18` moved to the roadmap. The tool `escher` has three commands, which `docs/design/cli.md` specifies:
 
 - `escher info` reports on a signature: its classification, domain, shape parameters, valid colourings, presentations, and Wythoff arrangements.
 - `escher render` writes the tiling of a signature to a PNG file, with solid colours, image fills, or the faces of a Wythoff construction.
@@ -50,7 +50,7 @@ As of 2026-12-23, the proof of concept is complete: milestones `M1` to `M13` and
 
 They support the compact hyperbolic reflection triangles, the reflection polygons with four to eight corners, the rotation signatures of both, all 17 Euclidean groups, and every spherical signature, with corner orders up to 100. Section 4 of `docs/design/domain.md` gives the exact set and limits, and Section 5.22 of `docs/design/render.md` the domains without masks and image fills.
 
-The window application `escher-gui`, which `just gui` starts, shows the tiling of a signature, typed or chosen from thumbnails, in its default colouring, for the same signatures. It fills the tiles with plain colours and with PNG and JPEG pictures that the user places by dragging, and puts whole pictures on the polygons of a regular tiling. It also pans, turns, and zooms the view, switches the hyperbolic model, changes the border, the background, and the shading, undoes and redoes changes, and exports the tiling to a PNG file. Section 12 of `docs/design/gui.md` lists the milestones that remain.
+The window application `escher-gui`, which `just gui` starts, shows the tiling of a signature, typed or chosen from thumbnails, in its default colouring, for the same signatures. It fills the tiles with plain colours and with PNG and JPEG pictures that the user places by dragging, and puts whole pictures on the polygons of a regular tiling. Sliders change the shape of the tiles, for the signatures with shape parameters. It also pans, turns, and zooms the view, switches the hyperbolic model, changes the border, the background, and the shading, undoes and redoes changes, and exports the tiling to a PNG file. Section 12 of `docs/design/gui.md` lists the milestones that remain.
 
 | Crate | Purpose | Design document in `docs/design/` |
 | --- | --- | --- |

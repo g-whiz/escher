@@ -97,8 +97,8 @@ impl Panel {
         };
         window.set_source_outline(commands(&source.outline(slot.placement)).into());
         window.set_source_picture(picture.preview.clone());
-        window.set_source_width(length(source.picture.x));
-        window.set_source_height(length(source.picture.y));
+        window.set_source_width(to_f32(source.picture.x));
+        window.set_source_height(to_f32(source.picture.y));
     }
 
     fn show_tiles(&self, session: &Session, window: &MainWindow) {
@@ -232,9 +232,9 @@ pub(crate) fn shown_colour(colour: Colour) -> slint::Color {
 
 #[expect(
     clippy::cast_possible_truncation,
-    reason = "a length in the window needs no more digits than an f32 has"
+    reason = "a number that the window shows needs no more digits than an f32 has"
 )]
-fn length(value: f64) -> f32 {
+pub(crate) fn to_f32(value: f64) -> f32 {
     value as f32
 }
 

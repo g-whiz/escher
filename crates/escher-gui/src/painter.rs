@@ -189,6 +189,7 @@ impl RenderWorker {
                 pixels,
                 shown: Shown {
                     number: request.number,
+                    formed: request.formed,
                     place: request.place,
                     asked: request.view,
                     view,
@@ -400,6 +401,7 @@ mod tests {
         let paints = symmetry.colours.iter().copied().map(Paint::Solid).collect();
         Request {
             number: 1,
+            formed: 1,
             version: 1,
             place: 1,
             symmetry: Arc::new(symmetry),
@@ -432,6 +434,20 @@ mod tests {
             .iter()
             .map(|pixel| [pixel.r, pixel.g, pixel.b])
             .collect()
+    }
+
+    #[test]
+    fn frame_carries_the_numbers_of_its_request() {
+        let mut worker = worker();
+        let request = Request {
+            number: 3,
+            formed: 5,
+            ..request("o", 40, 30)
+        };
+        worker.draw(&request, Pass::Fast);
+        let frame = worker.sender.take().frame.expect("a frame is sent");
+        let shown = frame.expect("the frame is drawn").shown;
+        assert_eq!((shown.number, shown.formed), (3, 5));
     }
 
     #[test]

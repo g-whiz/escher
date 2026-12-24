@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/g-whiz/escher/actions/workflows/ci.yml/badge.svg)](https://github.com/g-whiz/escher/actions/workflows/ci.yml)
 
-Escher is a command-line tool that renders symmetric tilings, like those in some works of M. C. Escher, into PNG images. You name a symmetry in Conway's orbifold notation, such as `*632`, and Escher draws its tiling in the Euclidean plane, on a shaded ball for a spherical symmetry, or in the Poincare disk or another model of the hyperbolic plane for a hyperbolic one. It also counts and lists the colourings of a tiling that respect its symmetry and give neighbouring tiles different colours, and draws any of them in colours that you choose. A second program, `escher-gui`, shows a tiling in a window, where you can pick a symmetry from small images, put your own pictures on the tiles or on whole polygons, change the view, the borders, and the background, and save the result as a PNG image.
+Escher is a command-line tool that renders symmetric tilings, like those in some works of M. C. Escher, into PNG images. You name a symmetry in Conway's orbifold notation, such as `*632`, and Escher draws its tiling in the Euclidean plane, on a shaded ball for a spherical symmetry, or in the Poincare disk or another model of the hyperbolic plane for a hyperbolic one. It also counts and lists the colourings of a tiling that respect its symmetry and give neighbouring tiles different colours, and draws any of them in colours that you choose. A second program, `escher-gui`, shows a tiling in a window, where you can pick a symmetry from small images, put your own pictures on the tiles or on whole polygons, change the shape of the tiles, the view, the borders, and the background, and save the result as a PNG image.
 
 ## Status
 
@@ -16,7 +16,7 @@ The workspace holds the command-line tool, the window application, six libraries
 | Crate | Use it to |
 | --- | --- |
 | [escher-cli](https://github.com/g-whiz/escher/tree/main/crates/escher-cli) | Run the command-line tool `escher`, with its commands `info`, `render`, and `render-masks`. |
-| [escher-gui](https://github.com/g-whiz/escher/tree/main/crates/escher-gui) | Fill the tiles of a signature, or the polygons of a regular tiling, with pictures and colours in a window, change the view, the borders, and the background, undo and redo changes, and export the tiling as a PNG file. |
+| [escher-gui](https://github.com/g-whiz/escher/tree/main/crates/escher-gui) | Fill the tiles of a signature, or the polygons of a regular tiling, with pictures and colours in a window, change the shape of the tiles, the view, the borders, and the background, undo and redo changes, and export the tiling as a PNG file. |
 | [escher-scene](https://github.com/g-whiz/escher/tree/main/crates/escher-scene) | Choose the default colours, colourings, and arrangements of a tiling and build its fills, in a program that lets a user pick them. |
 | [escher-render](https://github.com/g-whiz/escher/tree/main/crates/escher-render) | Render the tiling of a fundamental domain into an image and encode it as a PNG file. |
 | [escher-domain](https://github.com/g-whiz/escher/tree/main/crates/escher-domain) | Build and verify the fundamental domain of a signature and the side pairings of its group. |
@@ -88,7 +88,9 @@ The panel also shows the whole picture with the outline of the tile over it. You
 
 To give the tiles of a letter a plain colour, click one of the colours at the bottom of the panel, or click `More` to mix your own. This colour also shows where a picture is transparent or does not cover the tile.
 
-To change the width and the colour of the borders, the background, or the shading of a ball, click `Look` above the tiling. `Close` brings the panel for the pictures back.
+The tiles of some symmetries, such as `*2222`, `o`, and `*3333`, can change their shape. For these, the button `Shape` appears above the tiling. Click it and move the sliders, or type a number beside one and press Enter. `Proportions` makes the tiles wider or taller, and `Slant` leans them to one side. `Side` and `Width`, with a number when there are several, stretch the tiles of a hyperbolic tiling. The pictures stay on their tiles, but a tile can then show another part of its picture. For a symmetry under `Plane`, the picture keeps its proportions. In a hyperbolic tiling, it bends with the tile. `Reset` brings back the shape that the symmetry starts with.
+
+To change the width and the colour of the borders, the background, or the shading of a ball, click `Look` above the tiling. In this panel and in the one for the shape, `Close` brings the panel for the pictures back.
 
 To take back a change, click `Undo` above the tiling or press Ctrl+Z. `Redo` or Ctrl+Shift+Z restores it.
 

@@ -1,0 +1,12 @@
+import { FocusState } from "steps.slint";
+
+export enum Panel { none, look, shape, export }
+
+export global PanelState {
+    in-out property <Panel> open;
+
+    public function close() {
+        self.open = Panel.none;
+        FocusState.return-to-canvas();
+    }
+}

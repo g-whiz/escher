@@ -8,11 +8,13 @@ use escher_render::{Colour, Fill, Masks, Paint};
 use escher_scene::{ChosenColouring, ColouringChoice, RegularTiling, default_colours};
 use escher_signature::Signature;
 
+use crate::shape::TileShape;
 use crate::slots::Pictures;
 
 #[derive(Clone, Debug)]
 pub(crate) struct Symmetry {
     pub(crate) signature: Signature,
+    pub(crate) shape: TileShape,
     pub(crate) domain: Arc<FundamentalDomain>,
     pub(crate) colours: Vec<Colour>,
     pub(crate) pictures: Pictures,
@@ -25,6 +27,7 @@ impl PartialEq for Symmetry {
     fn eq(&self, other: &Self) -> bool {
         let Self {
             signature,
+            shape,
             domain: _,
             colours: _,
             pictures: _,
@@ -32,7 +35,7 @@ impl PartialEq for Symmetry {
             chosen: _,
             problem: _,
         } = self;
-        *signature == other.signature
+        (signature, shape) == (&other.signature, &other.shape)
     }
 }
 
@@ -42,7 +45,9 @@ impl Symmetry {
     }
 
     fn build_with(signature: Signature, budget: SearchBudget) -> Result<Self, String> {
-        let domain = FundamentalDomain::build(&signature).map_err(|error| match error.kind() {
+        let shape = TileShape::default_of(&signature);
+        let built = FundamentalDomain::build_with(&signature, &shape.settings());
+        let domain = built.map_err(|error| match error.kind() {
             ErrorKind::UnsupportedSignature => format!("Escher cannot draw {signature} yet."),
             _ => format!(
                 "Escher cannot draw {signature}: {}.",
@@ -56,21 +61,14 @@ impl Symmetry {
         let colours = default_colours(chosen.choice().colours())
             .map_err(|error| format!("Escher cannot colour {signature}: {}.", explained(&error)))?;
         let chosen = chosen.clone().resolved(&domain, budget).unwrap_or(chosen);
-        let has_masks = chosen
-            .clone()
-            .resolve(&domain, budget)
-            .is_ok_and(|colouring| Masks::new(&domain, &colouring).is_ok());
-        let pictures = if has_masks {
-            Pictures::Shown
-        } else {
-            Pictures::Refused
-        };
+        let pictures = shown_pictures(&domain, &chosen, budget);
         let tilings = RegularTiling::all(&domain).unwrap_or_else(|error| {
             problem.get_or_insert(explained(&error));
             Vec::new()
         });
         Ok(Self {
             signature,
+            shape,
             domain: Arc::new(domain),
             colours,
             pictures,
@@ -80,11 +78,35 @@ impl Symmetry {
         })
     }
 
+    pub(crate) fn reshaped(&self, shape: TileShape) -> Result<Self, String> {
+        let domain = FundamentalDomain::build_with(&self.signature, &shape.settings())
+            .map_err(|error| sentence(&reason(&error, "cannot build fundamental domain: ")))?;
+        Ok(Self {
+            shape,
+            pictures: shown_pictures(&domain, &self.chosen, SearchBudget::DEFAULT),
+            domain: Arc::new(domain),
+            ..self.clone()
+        })
+    }
+
     pub(crate) fn fill(&self, paints: Vec<Paint>) -> Result<Fill, String> {
         self.chosen
             .clone()
             .fill(&self.domain, paints, SearchBudget::DEFAULT)
             .map_err(|error| explained(&error))
+    }
+}
+
+fn shown_pictures(
+    domain: &FundamentalDomain,
+    chosen: &ChosenColouring,
+    budget: SearchBudget,
+) -> Pictures {
+    let colouring = chosen.clone().resolve(domain, budget);
+    if colouring.is_ok_and(|colouring| Masks::new(domain, &colouring).is_ok()) {
+        Pictures::Shown
+    } else {
+        Pictures::Refused
     }
 }
 

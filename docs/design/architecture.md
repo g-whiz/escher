@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Status | Living document |
-| Date | 2026-12-23 |
+| Date | 2026-12-24 |
 | Applies to | The workspace crates, the conventions between them, and the decisions that bind them |
 
 ## 1. Scope
@@ -79,7 +79,7 @@ Section 3 of each crate design document, and Section 4 of `gui.md`, specifies th
 - `escher-signature`: `Signature` is valid by construction and in canonical form, and its `Error` carries the byte span of the offending input.
 - `escher-geometry`: It has no vector or matrix type of its own (`DEC-4`), and one module per geometry, `hyperbolic`, `spherical`, and `euclidean`, of free functions over the `glam` types. The lift onto the ball of the sphere and its screen tangents are private to `escher-render`.
 - `escher-group`: A search that stops at its budget or at a limit on what it stores returns a result complete to a lower colour count, and no error. `colour_of` maps a side sequence to a colour.
-- `escher-domain`: `FundamentalDomain` holds its geometry, sides, vertices, and centre, and `verify()` evaluates numerically the checklist of Section 4.8 of `docs/research/fundamental-domains.md`. Each side holds its unit normal, covector, pairing isometry, partner side, pairing kind, and orientation. `side_presentation()` returns a `Result`. A `ParameterSpec` has a name, a range, and a default, and a kind and a unit from the first parameter that needs them. Ideal vertices are not part of it yet.
+- `escher-domain`: `FundamentalDomain` holds its geometry, sides, vertices, and centre, and `verify()` evaluates numerically the checklist of Section 4.8 of `docs/research/fundamental-domains.md`. Each side holds its unit normal, covector, pairing isometry, partner side, pairing kind, and orientation. `side_presentation()` returns a `Result`. A `ParameterSpec` has a name, a kind, a range, and a default, and a unit from the first parameter that needs one. Ideal vertices are not part of it yet.
 - `escher-render`: The type `View` is public. The screen map and the mask map stay private, and `picture_outline` gives the outline of the mask polygon on a picture (`DEC-88`). `render_rows` renders a band of rows into a buffer that the caller owns.
 - `escher-cli`: The library target exposes only `run(args, stdout, stderr)` and its status type, so that most tests run the commands without starting a process.
 
