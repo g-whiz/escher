@@ -25,7 +25,7 @@ use crate::search::Searcher;
 use crate::session::{Action, Area, DragPath, Message, NextTiles, Session};
 use crate::slots::Picture;
 use crate::symmetry::{Symmetry, counted, explained, reason, sentence};
-use crate::tiles::{Arrangement, Tiles};
+use crate::tiles::{Arrangement, Tiles, summary};
 use crate::ui::{Command, FieldText, MainWindow, StepState, Wheel};
 use export::ExportPanel;
 use look::LookPanel;
@@ -696,8 +696,12 @@ fn describe(session: &Session, window: &MainWindow) {
             Tiles::Polygons {
                 tiling,
                 arrangement: Arrangement::Found { colours, .. },
-            } => format!("{tiling}, {}", counted(colours.len(), "picture")),
-            Tiles::Polygons { tiling, .. } => tiling.to_string(),
+            } => format!("{}, {}", summary(tiling), counted(colours.len(), "picture")),
+            Tiles::Polygons { tiling, .. } if session.shows_plain_polygons() => {
+                let colours = counted(tiling.kinds().len(), "colour");
+                format!("{}, {colours}", summary(tiling))
+            }
+            Tiles::Polygons { tiling, .. } => summary(tiling),
         };
         window.set_summary(format!("{}, {surface}, {fills}", symmetry.signature).into());
     }
@@ -720,6 +724,7 @@ mod tests {
     use std::path::PathBuf;
     use std::time::{Duration, Instant};
 
+    use escher_group::SearchBudget;
     use escher_render::{Image, encode_png};
     use glam::DVec2;
     use i_slint_backend_testing::{ElementHandle, init_no_event_loop};
@@ -890,6 +895,57 @@ mod tests {
         assert_eq!(window.get_message(), "");
         assert_eq!(window.global::<TilesState<'_>>().get_chosen(), 0);
         assert_eq!(window.get_summary(), "*732, hyperbolic plane, 2 colours");
+    }
+
+    #[test]
+    fn plain_colours_and_pictures_of_several_kinds_are_explained() {
+        init_no_event_loop();
+        let (window, controller) = assemble().expect("the window opens");
+        let receive = |text: &str| {
+            let number = controller
+                .session
+                .borrow_mut()
+                .ask_symmetry(NextTiles::Same);
+            let built = Symmetry::build(text.parse().expect("the signature is valid"));
+            controller.receive(&window, number, built);
+        };
+        receive("*632");
+        let state = window.global::<TilesState<'_>>();
+        state.invoke_choose(3);
+        assert_eq!(window.get_summary(), "*632, plane, hexagons and triangles");
+        let file = encode_png(1, 1, &[90; 3]).expect("the picture is encoded");
+        let picture = Picture {
+            name: "grey.png".to_owned(),
+            image: Image::decode_png(file.as_slice()).expect("the picture is decoded"),
+            preview: slint::Image::default(),
+        };
+        let tiling = controller.session.borrow().tiles().tiling().cloned();
+        let tiling = tiling.expect("the polygons are chosen");
+        let found = Arrangement::search(&tiling, SearchBudget::DEFAULT);
+        controller.change(|session| {
+            let opening = session.open_picture(0).expect("the slot exists");
+            session.receive_picture(0, opening, Ok(picture));
+            session.receive_finding(Finding::Arrangement(tiling, found));
+        });
+        assert_eq!(
+            window.get_summary(),
+            "*632, plane, hexagons and triangles, 3 pictures"
+        );
+        let text = || window.get_slots().row_data(0).map(|row| row.text);
+        assert_eq!(text().as_deref(), Some("grey.png"));
+        state.invoke_choose_plain(true);
+        assert_eq!(text().as_deref(), Some("No place on plain colours"));
+        assert_eq!(
+            window.get_picture_hint(),
+            "Plain colours are chosen. To use pictures, choose them with the button Tiles."
+        );
+        receive("*732");
+        state.invoke_choose(7);
+        assert_eq!(text().as_deref(), Some("No place on plain colours"));
+        assert_eq!(
+            window.get_picture_hint(),
+            "These polygons take no pictures. Choose others with the button Tiles."
+        );
     }
 
     #[test]

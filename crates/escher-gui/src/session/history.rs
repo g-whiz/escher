@@ -214,7 +214,7 @@ mod tests {
     use escher_render::{
         Colour, HyperbolicModel, Image, PicturePlacement, Shading, View, encode_png,
     };
-    use escher_scene::RegularTiling;
+    use escher_scene::PolygonTiling;
     use glam::DVec2;
 
     use super::Action;
@@ -347,7 +347,7 @@ mod tests {
 
     #[test]
     fn each_action_makes_one_step_that_undo_and_redo_restore() {
-        let actions: [(&str, Act); 15] = [
+        let actions: [(&str, Act); 16] = [
             ("colour", |session| paint(session, red())),
             ("typed placement", |session| {
                 session.act(Action::Single, |session| {
@@ -361,6 +361,10 @@ mod tests {
             ("polygons", |session| choose_tiles(session, Some(0))),
             ("polygons with their result", |session| {
                 choose_tiles(session, Some(0));
+                search(session);
+            }),
+            ("polygons of several kinds with their result", |session| {
+                choose_tiles(session, Some(4));
                 search(session);
             }),
             ("look", |session| {
@@ -807,7 +811,7 @@ mod tests {
     fn search_for(session: &mut Session, polygons: usize) {
         let symmetry = session.symmetry().expect("a symmetry is applied");
         let tiling = symmetry.tilings.get(polygons).cloned();
-        let tiling: RegularTiling = tiling.expect("the symmetry has the polygons");
+        let tiling: PolygonTiling = tiling.expect("the symmetry has the polygons");
         let arrangement = Arrangement::search(&tiling, SearchBudget::DEFAULT);
         session.receive_finding(Finding::Arrangement(tiling, arrangement));
     }

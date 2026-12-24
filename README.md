@@ -16,7 +16,7 @@ The workspace holds the command-line tool, the window application, six libraries
 | Crate | Use it to |
 | --- | --- |
 | [escher-cli](https://github.com/g-whiz/escher/tree/main/crates/escher-cli) | Run the command-line tool `escher`, with its commands `info`, `render`, and `render-masks`. |
-| [escher-gui](https://github.com/g-whiz/escher/tree/main/crates/escher-gui) | Fill the tiles of a signature, or the polygons of a regular tiling, with pictures and colours in a window, choose a colouring, change the shape of the tiles, the view, the borders, and the background, undo and redo changes, and export the tiling as a PNG file. |
+| [escher-gui](https://github.com/g-whiz/escher/tree/main/crates/escher-gui) | Fill the tiles of a signature, or the polygons that they form, with pictures and colours in a window, choose a colouring, change the shape of the tiles, the view, the borders, and the background, undo and redo changes, and export the tiling as a PNG file. |
 | [escher-scene](https://github.com/g-whiz/escher/tree/main/crates/escher-scene) | Choose the default colours, colourings, and arrangements of a tiling and build its fills, in a program that lets a user pick them. |
 | [escher-render](https://github.com/g-whiz/escher/tree/main/crates/escher-render) | Render the tiling of a fundamental domain into an image and encode it as a PNG file. |
 | [escher-domain](https://github.com/g-whiz/escher/tree/main/crates/escher-domain) | Build and verify the fundamental domain of a signature and the side pairings of its group. |
@@ -83,13 +83,20 @@ To put a picture on the tiles:
 2. Click `Open picture for A` in that panel, where `A` stands for the letter of the tile, and choose a PNG or JPEG file. You can also type the path of the file in the field below the button and press Enter.
 3. Drag the outlined tile to move the picture on it. Hold Ctrl and turn the mouse wheel to resize the picture, or hold Shift and turn the wheel to turn it.
 
-To put each picture on a whole polygon instead, click `Tiles` above the tiling before these steps. Choose the polygons under `Pictures on`, and click `Close`. For `*642`, `Basic tiles` stands for the triangles that you see first, and `Hexagons {6,4}` and `Squares {4,6}` for polygons made of them, which then count as the tiles. The window shows `Finding the arrangement` until the polygons can take pictures. Other signatures offer other polygons, or have no such list.
+To put each picture on a whole polygon instead, click `Tiles` above the tiling before these steps. Choose the polygons under `Tiling`, and click `Close`. For `*642`, `Basic tiles` stands for the triangles that you see first, and `Hexagons {6,4}` and `Squares {4,6}` for polygons made of them, which then count as the tiles. The window shows `Finding the arrangement` until the polygons can take pictures. Other signatures offer other polygons, or have no such list.
+
+Some entries of the list mix several kinds of polygon, such as `Hexagons and triangles` for `*632`. When you choose one, `Fill with` appears below the list, with two ways to fill the polygons:
+
+- `Pictures` gives each kind its own pictures. One kind can need several, each with its own letter, and the panel for the pictures names the kind beside each letter.
+- `Plain colours` gives each kind one colour. Your pictures leave the tiling, and come back when you choose `Pictures` again.
+
+Some mixtures take plain colours only, most often because they would need too many different pictures. `Pictures` is then greyed out, with the reason below it.
 
 The panel for the pictures also shows the whole picture with the outline of the tile over it. You can drag the outline there, or type exact values below it. `Remove` takes the picture off the tiles.
 
 To give the tiles of a letter a plain colour, click one of the colours at the bottom of the panel, or click `More` to mix your own. This colour also shows where a picture is transparent or does not cover the tile.
 
-To spread the colours over the tiles in another pattern, click `Tiles` above the tiling. If the panel has the list `Pictures on`, choose `Basic tiles` there. Then pick a number of colours from 1 to 12, and click one of the small images. Below each number, the panel shows how many patterns it has. A number without any is greyed out, and `too many` means that Escher cannot list them. If a number is not greyed out but has nothing below it, click it to search its patterns. Your colours and pictures stay with their letters. In a hyperbolic tiling with many colours, some of the small images look nearly alike, so click them to compare the patterns on the large tiling.
+To spread the colours over the tiles in another pattern, click `Tiles` above the tiling. If the panel has the list `Tiling`, choose `Basic tiles` there. Then pick a number of colours from 1 to 12, and click one of the small images. Below each number, the panel shows how many patterns it has. A number without any is greyed out, and `too many` means that Escher cannot list them. If a number is not greyed out but has nothing below it, click it to search its patterns. Your colours and pictures stay with their letters. In a hyperbolic tiling with many colours, some of the small images look nearly alike, so click them to compare the patterns on the large tiling.
 
 The tiles of some symmetries, such as `*2222`, `o`, and `*3333`, can change their shape. For these, the button `Shape` appears above the tiling. Click it and move the sliders, or type a number beside one and press Enter. `Proportions` makes the tiles wider or taller, and `Slant` leans them to one side. `Side` and `Width`, with a number when there are several, stretch the tiles of a hyperbolic tiling. The pictures stay on their tiles, but a tile can then show another part of its picture. For a symmetry under `Plane`, the picture keeps its proportions. In a hyperbolic tiling, it bends with the tile. `Reset` brings back the shape that the symmetry starts with.
 

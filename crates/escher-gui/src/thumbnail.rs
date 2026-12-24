@@ -76,18 +76,7 @@ fn request(entry: Entry, side: u32, stops: impl Fn() -> bool) -> Result<Option<R
     if stops() {
         return Ok(None);
     }
-    let colours = match &tiles {
-        Tiles::Polygons {
-            arrangement: Arrangement::Found { colours, .. },
-            ..
-        } => colours,
-        Tiles::Basic(_)
-        | Tiles::Polygons {
-            arrangement: Arrangement::Awaited | Arrangement::Missing(_),
-            ..
-        } => &symmetry.colouring.colours,
-    };
-    let colours = colours.clone();
+    let colours = tiles.default_colours(&symmetry);
     let (zoom, border) = match symmetry.domain.geometry() {
         Geometry::Euclidean => (PLANE_ZOOM, BORDER),
         Geometry::Spherical => (1.0, BORDER),

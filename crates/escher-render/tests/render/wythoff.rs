@@ -2,8 +2,8 @@ use escher_domain::FundamentalDomain;
 use escher_geometry::{euclidean, hyperbolic, spherical};
 use escher_reference::Reference;
 use escher_render::{
-    BorderUnit, Colour, ErrorKind, Fill, RenderOptions, Renderer, Shading, Wythoff, WythoffFill,
-    fold,
+    BorderUnit, Colour, ErrorKind, Fill, RenderOptions, Renderer, Shading, View, Wythoff,
+    WythoffFill, fold,
 };
 use escher_signature::Geometry;
 use glam::{DMat3, DVec2, DVec3};
@@ -762,4 +762,90 @@ fn wythoff_fill_refuses_another_number_of_colours_and_the_renderer_another_domai
     let rebuilt = domain_with_settings("*732", &[]);
     assert!(Renderer::new(&rebuilt, options.clone()).is_ok());
     assert!(Renderer::new(&domain, options).is_ok());
+}
+
+fn corners_with_a_face(marks: [bool; 3], orders: [u32; 3]) -> Vec<usize> {
+    let has_face = |corner: &usize| {
+        let mirrors = (0..3).filter(|other| other != corner && marks[*other]);
+        match mirrors.count() {
+            0 => false,
+            1 => orders[*corner] > 2,
+            _ => true,
+        }
+    };
+    (0..3).filter(has_face).collect()
+}
+
+fn view_along_the_bisector(domain: &FundamentalDomain, corner: usize, others: [usize; 2]) -> View {
+    let vertices = domain.vertices();
+    let translation = match domain.geometry() {
+        Geometry::Hyperbolic => hyperbolic::translation,
+        Geometry::Euclidean => euclidean::translation,
+        Geometry::Spherical => spherical::translation,
+    };
+    let back = translation(vertices[corner]).inverse();
+    let bisector: DVec2 = others
+        .iter()
+        .map(|&other| (back * vertices[other]).truncate().normalize())
+        .sum();
+    View::new(vertices[corner], -bisector.to_angle(), 1.0).expect("the view is valid")
+}
+
+fn corner_shown(renderer: &Renderer, corners: &[usize], at: DVec2) -> Option<usize> {
+    let colour = renderer.locate(at, 1, 1)?.colour();
+    corners.get(usize::try_from(colour).ok()?).copied()
+}
+
+#[test]
+fn an_exchange_of_two_corners_of_equal_order_mirrors_the_tiling() {
+    let mut compared = 0;
+    for signature in [
+        "*442", "*333", "*433", "*443", "*444", "*332", "*522", "*222",
+    ] {
+        let parsed = signature.parse().expect("the signature is valid");
+        let domain = FundamentalDomain::build(&parsed).expect("the signature has a domain");
+        let orders = signature_orders(signature);
+        for corner in 0..3 {
+            let [first, second] = [(corner + 1) % 3, (corner + 2) % 3];
+            if orders[first] != orders[second] {
+                continue;
+            }
+            let view = view_along_the_bisector(&domain, corner, [first, second]);
+            let shown = |marks| {
+                let polygons = Wythoff::new(&domain, marks).ok()?;
+                let colours = [Colour::WHITE, Colour::BLACK, Colour::from_srgb8(200, 0, 0)];
+                let count = usize::try_from(polygons.face_types()).expect("three at most");
+                let fill = WythoffFill::new(polygons, colours[..count].to_vec());
+                let fill = Fill::Wythoff(fill.expect("each kind has a colour"));
+                let options = options(RenderOptions::builder(fill).size(SIZE, SIZE).view(view));
+                let renderer = Renderer::new(&domain, options).expect("the renderer is built");
+                Some((renderer, corners_with_a_face(marks, orders)))
+            };
+            for marks in MARKINGS {
+                let mut exchanged = marks;
+                exchanged.swap(first, second);
+                if marks <= exchanged {
+                    continue;
+                }
+                let (Some(one), Some(other)) = (shown(marks), shown(exchanged)) else {
+                    continue;
+                };
+                compared += 1;
+                let middle = f64::from(SIZE) / 2.0;
+                for index in 0..SIZE * SIZE {
+                    let pixel = DVec2::new(f64::from(index % SIZE), f64::from(index / SIZE));
+                    let at = DVec2::new(0.31, 0.27) + pixel * 0.997;
+                    let mirrored = DVec2::new(at.x, 2.0 * middle - at.y);
+                    let expected = corner_shown(&one.0, &one.1, at).map(|corner| match corner {
+                        corner if corner == first => second,
+                        corner if corner == second => first,
+                        corner => corner,
+                    });
+                    let found = corner_shown(&other.0, &other.1, mirrored);
+                    assert_eq!(found, expected, "{signature} {marks:?} at {at}");
+                }
+            }
+        }
+    }
+    assert_eq!(compared, 25);
 }

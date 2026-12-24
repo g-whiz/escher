@@ -5,7 +5,7 @@ use std::sync::Arc;
 use escher_domain::{ErrorKind, FundamentalDomain};
 use escher_group::SearchBudget;
 use escher_render::Masks;
-use escher_scene::{ChosenColouring, ColouringChoice, RegularTiling, default_colours};
+use escher_scene::{ChosenColouring, ColouringChoice, PolygonTiling, default_colours};
 use escher_signature::Signature;
 
 use crate::shape::TileShape;
@@ -19,7 +19,7 @@ pub(crate) struct Symmetry {
     pub(crate) domain: Arc<FundamentalDomain>,
     pub(crate) colouring: Arc<ColouredTiles>,
     pub(crate) pictures: Pictures,
-    pub(crate) tilings: Vec<RegularTiling>,
+    pub(crate) tilings: Vec<PolygonTiling>,
     pub(crate) uncoloured: Option<String>,
     pub(crate) problem: Option<String>,
 }
@@ -63,7 +63,7 @@ impl Symmetry {
             .map_err(|error| format!("Escher cannot colour {signature}: {}.", explained(&error)))?;
         let chosen = chosen.clone().resolved(&domain, budget).unwrap_or(chosen);
         let pictures = shown_pictures(&domain, &chosen, budget);
-        let (tilings, problem) = match RegularTiling::all(&domain) {
+        let (tilings, problem) = match PolygonTiling::all(&domain) {
             Ok(tilings) => (tilings, None),
             Err(error) => (Vec::new(), Some(explained(&error))),
         };
@@ -134,9 +134,13 @@ pub(crate) fn reason(error: &dyn Error, start: &str) -> String {
 }
 
 pub(crate) fn sentence(reason: &str) -> String {
-    let mut letters = reason.chars();
+    format!("{}.", capitalized(reason))
+}
+
+pub(crate) fn capitalized(words: &str) -> String {
+    let mut letters = words.chars();
     let first = letters.next().map(|letter| letter.to_ascii_uppercase());
-    format!("{}{}.", first.unwrap_or_default(), letters.as_str())
+    format!("{}{}", first.unwrap_or_default(), letters.as_str())
 }
 
 #[cfg(test)]

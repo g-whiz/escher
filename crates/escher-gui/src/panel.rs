@@ -9,7 +9,7 @@ use slint::{Image, ModelRc, SharedString, VecModel};
 
 use crate::session::{Marked, Session};
 use crate::slots::{Pictures, letter, placement_text};
-use crate::tiles::Tiles;
+use crate::tiles::{Arrangement, Tiles};
 use crate::ui::{FieldText, MainWindow, PlacementField, SlotRow};
 
 pub(crate) struct Panel {
@@ -108,6 +108,7 @@ impl Panel {
                     has_picture: picture.is_some(),
                     greyed: picture.is_some() && !slots.has_place(index),
                     picture: picture.map_or_else(Image::default, |picture| picture.preview.clone()),
+                    kind: session.tiles().kind_name(index).unwrap_or_default().into(),
                     text: match picture {
                         Some(_) if !slots.has_place(index) => placeless.into(),
                         _ if session.problem(index).is_some() => "New picture not opened".into(),
@@ -165,6 +166,10 @@ fn placeless(session: &Session) -> &'static str {
         Tiles::Polygons { .. } if session.slots().pictures() == Pictures::Awaited => {
             "Finding its place"
         }
+        Tiles::Polygons {
+            arrangement: Arrangement::Plain,
+            ..
+        } => "No place on plain colours",
         Tiles::Polygons { .. } => "No place on these polygons",
     }
 }
@@ -174,6 +179,9 @@ fn hint(session: &Session) -> &'static str {
     if slots.pictures() == Pictures::Refused {
         match session.tiles() {
             Tiles::Basic(_) => "This symmetry takes no pictures.",
+            Tiles::Polygons { .. } if session.no_pictures().is_none() => {
+                "Plain colours are chosen. To use pictures, choose them with the button Tiles."
+            }
             Tiles::Polygons { .. } => {
                 "These polygons take no pictures. Choose others with the button Tiles."
             }

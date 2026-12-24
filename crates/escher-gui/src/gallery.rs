@@ -1,4 +1,4 @@
-use escher_scene::RegularTiling;
+use escher_scene::PolygonTiling;
 use escher_signature::Geometry;
 
 pub(crate) const GROUPS: [Group; 3] = [
@@ -79,7 +79,7 @@ impl Entry {
         self.polygons.unwrap_or(self.signature)
     }
 
-    pub(crate) fn tiling(self, tilings: &[RegularTiling]) -> Option<&RegularTiling> {
+    pub(crate) fn tiling(self, tilings: &[PolygonTiling]) -> Option<&PolygonTiling> {
         let polygons = self.polygons?;
         tilings.iter().find(|tiling| tiling.to_string() == polygons)
     }

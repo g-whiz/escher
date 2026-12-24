@@ -215,7 +215,7 @@ impl Session {
             Tiles::Polygons { arrangement, .. } => match arrangement {
                 Arrangement::Awaited => Message::Searching,
                 Arrangement::Missing(reason) => Message::Problem(reason.clone()),
-                Arrangement::Found { .. } => Message::None,
+                Arrangement::Plain | Arrangement::Found { .. } => Message::None,
             },
         }
     }
@@ -583,7 +583,7 @@ mod tests {
     use escher_render::{
         Colour, Fill, HyperbolicModel, Image, RenderOptions, Renderer, Shading, View, encode_png,
     };
-    use escher_scene::RegularTiling;
+    use escher_scene::PolygonTiling;
     use escher_signature::Geometry;
     use glam::DVec2;
 
@@ -644,7 +644,7 @@ mod tests {
         session.receive_picture(slot, opening, Ok(picture));
     }
 
-    pub(super) fn take_polygons(session: &mut Session) -> RegularTiling {
+    pub(super) fn take_polygons(session: &mut Session) -> PolygonTiling {
         match session.take_search() {
             Some(Search::Arrangement(tiling)) => tiling,
             other => panic!("no arrangement is searched: {other:?}"),

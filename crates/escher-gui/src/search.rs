@@ -1,7 +1,7 @@
 use std::sync::mpsc::{Sender, channel};
 
 use escher_group::SearchBudget;
-use escher_scene::RegularTiling;
+use escher_scene::PolygonTiling;
 
 use crate::colourings::{ColouringSearch, Colourings};
 use crate::error::Result;
@@ -11,13 +11,13 @@ use crate::tiles::Arrangement;
 
 #[derive(Clone, Debug)]
 pub(crate) enum Search {
-    Arrangement(RegularTiling),
+    Arrangement(PolygonTiling),
     Colourings(ColouringSearch),
 }
 
 #[derive(Debug)]
 pub(crate) enum Finding {
-    Arrangement(RegularTiling, Arrangement),
+    Arrangement(PolygonTiling, Arrangement),
     Colourings(ColouringSearch, Colourings),
 }
 

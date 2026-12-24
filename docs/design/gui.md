@@ -14,7 +14,7 @@ The core has these parts, and Section 12 lists the later steps:
 
 - Choice of a symmetry, by its signature or from thumbnails.
 - View control: pan, zoom, rotation, turning the sphere, and the hyperbolic models.
-- Plain and picture fills on the basic tiles, in a colouring that the artist chooses, and whole pictures on the polygons of a regular tiling.
+- Plain and picture fills on the basic tiles, in a colouring that the artist chooses, and on the polygons that the basic tiles form.
 - Placing pictures by dragging.
 - The shape of the tiles, by sliders.
 - The look: the border, the background, and the shading of the ball.
@@ -35,9 +35,9 @@ The labels GUI-1 to GUI-8 and GUI-17 are withdrawn and are not reused.
 ### 2.1. Terminology
 
 - basic tiles: The copies of the fundamental domain.
-- polygons: The faces of a regular tiling, such as the heptagons of $\{7, 3\}$, each made of several basic tiles.
+- polygons: The faces of a tiling that `PolygonTiling::all` lists (Section 6.3 of `docs/design/scene.md`), such as the heptagons of $\{7, 3\}$. One tiling can have several kinds.
 - tile: A basic tile or a polygon, whichever the artist fills.
-- slot: One colour of the current colouring, or one picture of the current arrangement, with its plain colour, its optional picture, and the placement of that picture. Slots are named A, B, and so on, in the order of the colours or pictures.
+- slot: One colour of the current colouring, one picture of the current arrangement, or one kind of polygon in plain colours, with its plain colour, its optional picture, and the placement of that picture. Slots are named A, B, and so on, in the order of the colours, pictures, or kinds.
 - picture: An image that the artist opens to fill the tiles of a slot.
 - canvas: The middle part of the window, which holds the picture area.
 - picture area: The rectangle on the canvas that shows the tiling. It has the shape of the exported image.
@@ -71,7 +71,7 @@ The crate `escher-gui` holds the window, the application state, the threads, and
 
 When the window cannot open, a thread cannot start, or the event loop fails later, `run` writes the reason to standard error and returns a failure status, because no window is left to show it. `ErrorKind` names these causes `Window`, `Threads`, and `EventLoop`.
 
-`escher-scene` chooses the default arrangement, lists the colourings, and makes fills from a colouring that a search has already found (Section 5.1 of `docs/design/scene.md`). Only the GUI needs these, but that crate holds the rules for colours, colourings, and arrangements. For the rest of the tiles panel, it gains the list of the constructions of a domain, the default arrangement for several kinds of polygon, and fills from an arrangement that a search has already found (G10).
+`escher-scene` lists the tilings by polygons, chooses their default arrangement, lists the colourings, and makes fills from a colouring that a search has already found (Sections 5.1 and 6.3 of `docs/design/scene.md`). Only the GUI needs these, but that crate holds the rules for colours, colourings, and arrangements. For the choice of an arrangement, it gains fills from any arrangement that a search has already found (G10).
 
 ## 6. State
 
@@ -80,7 +80,7 @@ The application state is one document, which holds everything that the image on 
 | Part | Contents | Default |
 | --- | --- | --- |
 | Symmetry | The signature and its shape parameters (Section 6.5) | `*642`, with the default parameters |
-| Tiles | The basic tiles with a colouring, or the polygons of a regular construction, `010` or `100`, with an arrangement | The basic tiles with the default colouring of SCN-5 of `docs/design/scene.md`. For polygons, the default arrangement of its SCN-13. Section 6.6 adds the other colourings, and the other constructions and arrangements (G10) |
+| Tiles | The basic tiles with a colouring, or the polygons of a tiling, in an arrangement or in plain colours (Section 6.6) | The basic tiles with the default colouring of SCN-5 of `docs/design/scene.md`. For polygons, Section 6.3 |
 | Slots | For each: a plain colour, an optional picture, and its placement | The default colours, no picture |
 | Look | The border width and colour, the background, and the shading of the ball. The direction of the light is fixed | Border 2 thousandths of the shorter side of the picture area, in black, with the other defaults of `escher render` |
 | View | `View` and the hyperbolic model | The home view, in the Poincare disk |
@@ -106,17 +106,17 @@ GUI-9. The GUI MUST give the border width relative to the shorter side of the pi
 On a change of symmetry:
 
 1. The view returns to the home view, because the present centre shows nothing meaningful in another tiling, and the renderer can refuse it in another geometry. Undo and redo restore another view (GUI-19). The look stays, and the hyperbolic model stays for the next hyperbolic symmetry.
-2. The shape parameters and the colouring take their defaults. The choice between basic tiles and polygons stays where the new symmetry offers the same construction (Section 6.3, and Section 6.6 from G10), and returns to the basic tiles otherwise. A thumbnail sets it instead.
+2. The shape parameters and the colouring take their defaults. Polygons stay chosen when the new symmetry has a tiling that stands for their marks (`stands_for`, Section 6.3 of `docs/design/scene.md`), and take their default fill (Section 6.3 of this document). Otherwise, the choice returns to the basic tiles. A thumbnail sets the choice instead.
 3. Each new slot takes the colour, picture, and placement of the slot with the same letter. A slot without a predecessor starts with its default colour and no picture, or takes over the greyed slot with its letter (step 4), with its colour.
-4. A picture without a place stays in the slot list, greyed, with the reason. The greying is display only. It happens to slots beyond the new number, and to every picture on a domain without a mask polygon (Section 5.22 of `docs/design/render.md`) or on polygons without a known arrangement (Section 8.2). It returns when a later choice or the result of the search has a place for it.
+4. A picture without a place stays in the slot list, greyed, with the reason. The greying is display only. It happens to slots beyond the new number, and to every picture on a domain without a mask polygon (Section 5.22 of `docs/design/render.md`) or on polygons in plain colours, whether the artist chose these (Section 6.6) or no arrangement is known (Sections 6.3 and 8.2). It returns when a later choice or the result of the search has a place for it.
 
 A change of tiles within one symmetry follows steps 3 and 4 and keeps the view. A picture that finishes decoding after such a change goes to the slot letter that it was opened for, greyed when that slot is gone.
 
 GUI-10. A change of symmetry or tiles MUST NOT discard a picture or its placement, because the artist tries many symmetries with one picture and would otherwise have to open and place it again. Only removing or replacing a picture, or undoing its opening, takes it out of the slot list.
 
-### 6.3. Default Arrangement
+### 6.3. Default Fill of Polygons
 
-The window offers the polygons of each tiling that `RegularTiling::all` lists, and draws them in the arrangement of `RegularTiling::default_arrangement` (Section 6.3 of `docs/design/scene.md`). Section 6.6 adds the other constructions (G10).
+The window offers the polygons of each tiling that `PolygonTiling::all` lists. Where `takes_pictures` is true, their default is the arrangement of `default_arrangement` (SCN-13 of `docs/design/scene.md`). Otherwise, it is one plain colour for each kind, and no search runs. The polygons also have these plain colours when the search finds no arrangement.
 
 ### 6.4. Undo and Redo
 
@@ -183,23 +183,23 @@ The shape is part of the artwork, so two shapes of one signature differ for undo
 
 ### 6.6. Choice of Tiles
 
-The tiles panel shows small previews to choose from, because an artist chooses by looking and an id says nothing about the picture. Everything in this section about choosing an arrangement and about tilings with several kinds of polygon is planned (G10). The panel has two parts:
+The tiles panel shows small previews to choose from, because an artist chooses by looking and an id says nothing about the picture. Everything in this section about choosing among arrangements is planned (G10). The panel has two parts:
 
-1. The list "Pictures on", with "Basic tiles" and the tilings by polygons, each with its name, such as "Heptagons {7,3}", or "Heptagons and triangles" for several kinds. It is shown where polygons are available.
-2. For the basic tiles, the numbers of colours and the colourings with the selected number. For polygons, the same with the numbers of pictures and the arrangements.
+1. The list "Tiling", with "Basic tiles" and the tilings by polygons, each with its name, such as "Heptagons {7,3}", or "Heptagons and triangles" for several kinds. It is shown where polygons are available.
+2. For the basic tiles, the numbers of colours and the colourings with the selected number. For several kinds of polygon, the choice "Fill with". For all polygons, the numbers of pictures and the arrangements with the selected number (G10).
 
 The numbers of colours go from 1 to 12, and those of pictures are the ones up to 12 that can occur, which `arrangement_indices` gives without a search (SCN-9 of `docs/design/scene.md`). The limit of 12 is `MOST_DEFAULT_COLOURS` of `escher-scene`, the number of default colours (SCN-2 of that document). The searches allow more (Section 6.1 of that document and Section 7.12 of `docs/design/group.md`), and `escher render` draws more colours or pictures when the user gives them with `--colours`. Once the search of a number is complete, the number says how many colourings or arrangements it has, or is disabled when it has none.
 
-The selected number is no part of the artwork. It is that of the present tiles when the panel opens and after each change of the tiles or the symmetry, also by undo, redo, or the result of a search for the canvas, so the panel shows what the canvas does. Hiding the side panels counts as closing the panel. Tiles without a number, which are the plain colours below, select the lowest one that is not disabled. Each preview shows its id in small grey text, for users of `escher render`.
+The selected number is no part of the artwork. It is that of the present tiles when the panel opens and after each change of the tiles or the symmetry, also by undo, redo, or the result of a search for the canvas, so the panel shows what the canvas does. Hiding the side panels counts as closing the panel. Polygons in plain colours have no number, so the panel selects the lowest one that is not disabled (G10). Each preview shows its id in small grey text, for users of `escher render`.
 
 The colourings are those of `COLOURING_SET` and the one with a single colour. Every colouring takes pictures when the domain does.
 
-The tilings by polygons are the constructions that `whole_face` accepts, except the regular ones that `RegularTiling::all` leaves out. Of constructions that differ only by an exchange of corners of equal order, the panel shows one, because they give the same tiling (`UNV-60`). A tiling with several kinds of polygon offers two ways to fill it in the second part:
+"Fill with" offers two ways to fill a tiling with several kinds of polygon:
 
-- One plain colour for each kind, with one slot for each. This way takes no pictures, because the Wythoff fill takes none (Section 5.27 of `docs/design/render.md`).
-- An arrangement, with one slot for each picture. One kind can need several pictures, and their number follows from the tiling (Section 6.1 of `docs/design/scene.md`). For example, the hexagons and triangles of `*632` need at least 1 and 2, but all three kinds of `*732` together need 41, so only the plain colours remain there.
+- "Plain colours": one colour for each kind, with one slot for each. This way takes no pictures, because the Wythoff fill takes none (Section 5.27 of `docs/design/render.md`).
+- "Pictures": an arrangement, with one slot for each picture. One kind can need several pictures, and their number follows from the tiling (Section 6.1 of `docs/design/scene.md`). For example, the hexagons and triangles of `*632` need at least 1 and 2, but all three kinds of `*732` together need 41, so only the plain colours remain there.
 
-Its default is the arrangement that the rule of SCN-13 gives among the numbers of the panel. When there is none, or a search stops at its limit, it is the plain colours. When the panel has no number of pictures, no search runs. The slot list names the kind beside the letter.
+When only the plain colours remain (Section 6.3), "Pictures" is disabled, with the reason below it.
 
 GUI-27. The preview of an arrangement MUST show a figure without symmetry in each polygon, because arrangements can differ only in how they turn and mirror a picture, which plain colours do not show. A mark shows the arrangements with a mirrored neighbour. The preview of a colouring shows plain colours. All previews use the default colours, the home view, and the present shape and hyperbolic model, so a change of a slot or the view draws none again.
 
@@ -209,7 +209,7 @@ GUI-28. A preview MUST appear only for a colouring or an arrangement that a sear
 
 GUI-29. Within one symmetry, a slot beyond the present number MUST keep its plain colour as well as its picture, and both return with the slot, because the artist goes back and forth between numbers while choosing. This replaces the default colour of step 3 of Section 6.2 for a change of tiles, but not for a change of symmetry. A slot without a picture stays hidden meanwhile.
 
-The colouring or the arrangement is part of the tiles, so each choice is one step (GUI-20), and a step holds the result of the search. The choice keeps the view and the shape. A tiling chosen in the first part takes its default colouring or arrangement, as does a new symmetry (Section 6.2). The present tiling, chosen again there or by its thumbnail, keeps the choice, but the present signature, entered again, returns to the default as its shape does (Section 6.5).
+The colouring, the arrangement, or the choice of plain colours is part of the tiles, so each choice is one step (GUI-20), and a step holds the result of the search. The choice keeps the view and the shape. A tiling chosen in the first part takes its default colouring or fill, as does a new symmetry (Section 6.2). The present tiling, chosen again there or by its thumbnail, keeps the choice, but the present signature, entered again, returns to the default as its shape does (Section 6.5).
 
 ## 7. Window
 
@@ -218,7 +218,7 @@ The window has the canvas in the middle and these parts around it:
 - Left panel: the signature field, the symmetry thumbnails, and a short list of pointer and key actions. Until the artist shows or hides this list, it is hidden while the window is low, to leave room for the thumbnails.
 - Right panel: the slot list, and for the selected slot the controls that open and remove a picture, the source panel, and the colour editor. The panel scrolls when they do not fit. The look panel, the export panel (Section 9), the shape panel, or the tiles panel takes its place while it is open, and opening one closes the others. Five rows of the shape panel then fit in the lowest window without scrolling.
 - Toolbar above: Undo, Redo, Home, Model, Tiles, Shape, Look, and Export.
-- Status line below: the signature, the geometry, the number of colours, the zoom, and messages. For polygons, the tiling and, once it is known, the number of pictures replace the number of colours. A tiling in one plain colour for each kind of polygon shows the number of colours (G10).
+- Status line below: the signature, the geometry, the number of colours, the zoom, and messages. For polygons, the tiling and, once it is known, the number of pictures replace the number of colours. Several kinds of polygon in plain colours show the number of colours after the tiling, except during a search.
 
 The side panels have a fixed width.
 
@@ -235,8 +235,8 @@ At the start, the canvas shows the default symmetry in its default colours, and 
 | Shape | Opens the shape panel (Section 6.5), and shows the side panels when they are hidden. Shown only for a symmetry with shape parameters. The panel closes when the symmetry has none |
 | Symmetry thumbnails | One tab each for the plane, the sphere, and the hyperbolic plane. A new symmetry opens its tab. A click applies the symmetry with the polygons or the basic tiles of the thumbnail. Within the present symmetry, it changes only the tiles |
 | Tiles | Opens the tiles panel (Section 6.6), and shows the side panels when they are hidden |
-| Slot list | One row for each slot, with its letter, swatch, and thumbnail, and the file name of its picture, the reason why the picture has no place, or "New picture not opened" after a refused file. The reason can be that a search still runs. A click selects the slot |
-| Open picture | Opens a PNG or JPEG file for the selected slot through the file dialog. Disabled while a dialog is open, and when the slot has no place for a picture. During a search, slot A counts as a place, because every arrangement has it |
+| Slot list | One row for each slot, with its letter, swatch, and thumbnail, and the file name of its picture, the reason why the picture has no place, or "New picture not opened" after a refused file. The reason can be that a search still runs, or that the polygons have plain colours. For several kinds of polygon, the name of the kind stands beside the letter, with a number when two kinds have the same number of sides. A click selects the slot |
+| Open picture | Opens a PNG or JPEG file for the selected slot through the file dialog. Disabled while a dialog is open, and when the slot has no place for a picture. During a search, the first slots count as places, one for each kind of polygon, because every arrangement has at least as many pictures |
 | Path field | Opens the PNG or JPEG file at a typed path for the selected slot. It ignores spaces around the path and expands a leading `~/` to the home directory. Disabled when the slot has no place for a picture, as for "Open picture" |
 | Remove | Returns the slot to its plain colour and its placement to the default, clears the message of a refused picture, and discards an opening that still runs. Enabled when the slot has a picture or such a message. A replaced picture instead leaves its placement to the new one |
 | Source panel | Sets the placement exactly, by drags and typed values, with a link that resets it (Section 7.3) |
@@ -252,7 +252,7 @@ A thumbnail shows the default colouring of its signature or the default arrangem
 
 A click on the canvas selects the slot of the tile under the pointer, which is `Location::colour`, and makes that tile the edited tile. The tile is outlined with or without a picture, so the artist sees which tile an opened picture will fill. On a domain without a mask polygon, which takes no pictures, a click only selects the slot.
 
-The editing ends with `Escape`, with a click in the picture area outside the tiling, and with the choice of another slot in the slot list, because the tile does not belong to that slot. It also ends with a change of symmetry, tiles, or shape, because the tile then no longer exists, and with the result of a search for the present polygons, because the tile can then belong to another slot.
+The editing ends with `Escape`, with a click in the picture area outside the tiling, and with the choice of another slot in the slot list, because the tile does not belong to that slot. It also ends with a change of symmetry, tiles, or shape, because the tile then no longer exists, and with the result of the search that the canvas waits for, because the tile can then belong to another slot.
 
 | Action | Effect |
 | --- | --- |
@@ -309,9 +309,9 @@ The panel applies the inverse of these movements to the picture placement. The n
 | A frame cannot be drawn | A message in the status line with the reason, until a frame succeeds |
 | The picture cannot be read, is not a PNG or JPEG file, is of a kind that Escher does not support, or is over a limit | A message below the path field with the file name and the reason, shown while the slot of the picture is selected, until the artist opens or removes a picture there, or uses undo or redo. A slot without a picture also loses the message when a change of symmetry removes the slot |
 | A file dialog returns nothing | A note that nothing was chosen, and that a path can be typed if no dialog appeared. It appears below the path field of the right panel, or below "Choose file" in the export panel |
-| The symmetry or the polygons take no pictures | A note below the slot list |
+| The symmetry or the polygons take no pictures, or the artist chose plain colours for the polygons | A note below the slot list |
 | The chosen tiles wait for a search | The canvas of Section 8.2, and "Finding the arrangement" in the status line. The controls stay active, but no export can start (GUI-14), as a note in the export panel explains |
-| Such a search fails, finds nothing, or stops at its limit | The tiles in the plain colour of slot A, with the pictures greyed. The status line gives the reason. After a stopped search, it says that an arrangement may exist. A tiling with several kinds of polygon takes one plain colour for each kind (G10) |
+| Such a search fails, finds nothing, or stops at its limit | The polygons in one plain colour for each kind, with the pictures greyed. The status line gives the reason, and so does the tiles panel for several kinds. After a stopped search, it says that an arrangement may exist |
 | A search for the tiles panel runs, stops at its limit, or fails | "Searching" at the number, "too many" there after a stopped search, and "failed" after a failed one. After a stopped or failed search, a selected number has no previews, but a note with the reason. The canvas does not change |
 | A preview of the tiles panel cannot be drawn | "Not drawn" in its place. The colouring can still be chosen |
 | The size of an export is not accepted | A message in the export panel with the reason. The export cannot start, and a refused width or height does not change the picture area |
@@ -376,9 +376,9 @@ The search for the default arrangement can take seconds, so the window has a sta
 
 A result carries its tiling and no number, because it holds for that tiling whenever it arrives. The window keeps every result, also a failed one, until it closes, so neither a changed picture nor a return to the same polygons needs a new search.
 
-Until the search returns, the canvas shows the polygons in the plain colour of slot A through the Wythoff fill, which needs no search. The slot list fills in when the result is known. Several kinds of polygon (G10) take the plain colours of the first slots, one for each kind.
+Until the search returns, the canvas shows the polygons through the Wythoff fill, which needs no search, in the plain colours of the first slots, one for each kind. The slot list fills in when the result is known.
 
-While the tiles panel is open, the search thread also searches the colourings of the basic tiles or the arrangements of the present polygons (G10), with one search for each number of the panel and the default `SearchBudget`. The UI thread hands it one search at a time and chooses the next in this order:
+While the tiles panel is open, the search thread also searches the colourings of the basic tiles, or the arrangements of the present polygons (G10), with one search for each number of the panel and the default `SearchBudget`. The UI thread hands it one search at a time and chooses the next in this order:
 
 1. The default arrangement that the canvas waits for.
 2. The number that is selected in the panel.
@@ -475,22 +475,16 @@ Each milestone merges on its own.
 
 | Milestone | Result | Needs |
 | --- | --- | --- |
-| G10 | The rest of the tiles panel (Section 6.6): tilings with several kinds of polygon, and the choice of an arrangement | None |
+| G10 | The rest of the tiles panel: the choice of an arrangement, with the previews of GUI-27 | None |
 | G13 | Project files, with a format designed in its own section first | None |
 | G14 | Mask export | G10 |
 | G15 | Panning without a limit | A source or proof for its colour rule (Section 13) |
-
-G10 has two parts, each of which can merge on its own, in this proposed order:
-
-1. Tilings with several kinds of polygon, in plain colours and in their default arrangement.
-2. The choice of an arrangement, with the previews of GUI-27.
 
 ## 13. Unverified Statements
 
 | Statement | Used in | Handling |
 | --- | --- | --- |
 | Panning without a limit: the view is moved back near the origin by a group element, whose word is then put before the side sequence of each sample so that the colour stays right. SymmHub does the first part (Section 4.8 of `rendering.md`), and no source read states the rule for the colour (`UNV-17`) | G15 | Not built until a source or a Lean proof covers it |
-| Two constructions that differ only by an exchange of corners of equal order give the same tiling (`UNV-60`) | Section 6.6, G10 | The panel shows one of the two. If the statement is wrong, a tiling is missing from the panel, and no image is wrong |
 | Whether `renderer-femtovg-wgpu` stalls while the window is hidden | Section 10 | A test by hand before the GPU phase uses that renderer |
 
 ## 14. Security Considerations

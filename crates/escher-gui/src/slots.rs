@@ -69,15 +69,32 @@ pub(crate) struct Slots {
     active: usize,
     carried: usize,
     kept: usize,
-    starts: bool,
+    held: Option<usize>,
     pictures: Pictures,
 }
 
 impl Slots {
     pub(crate) fn carry_over(&mut self, defaults: &[Colour], pictures: Pictures) {
+        self.show(defaults, pictures);
+        self.carried = self.active;
+        self.kept = self.carried.max(self.held.take().unwrap_or(self.kept));
+    }
+
+    pub(crate) fn start_symmetry(&mut self) {
+        self.kept = self.carried;
+        self.held = Some(0);
+    }
+
+    pub(crate) fn hold_back(&mut self, defaults: &[Colour], pictures: Pictures) {
+        self.show(defaults, pictures);
+        self.carried = self.carried.max(self.active);
+        self.kept = self.kept.max(self.active);
+        self.held = self.held.map(|held| held.max(self.active));
+    }
+
+    fn show(&mut self, defaults: &[Colour], pictures: Pictures) {
         self.pictures = pictures;
         self.active = defaults.len();
-        self.carried = defaults.len();
         for (index, &colour) in defaults.iter().enumerate().skip(self.kept) {
             match self.list.get_mut(index) {
                 Some(slot) if slot.picture.is_some() => {}
@@ -85,22 +102,6 @@ impl Slots {
                 None => self.list.push(Slot::plain(colour)),
             }
         }
-        let started = core::mem::take(&mut self.starts);
-        self.kept = if started {
-            self.carried
-        } else {
-            self.kept.max(self.carried)
-        };
-    }
-
-    pub(crate) fn start_symmetry(&mut self) {
-        self.kept = self.carried;
-        self.starts = true;
-    }
-
-    pub(crate) fn hold_back(&mut self, pictures: Pictures) {
-        self.pictures = pictures;
-        self.active = 1;
     }
 
     pub(crate) fn pictures(&self) -> Pictures {

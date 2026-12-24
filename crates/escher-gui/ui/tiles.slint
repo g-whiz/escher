@@ -33,7 +33,12 @@ export global TilesState {
     out property <int> first-row: max(0, floor(-self.scroll / self.row-height));
     out property <int> row-count: self.visible-height > 0 ? ceil(self.visible-height / self.row-height) + 1 : 0;
 
+    in property <bool> mixed;
+    in property <bool> plain;
+    in property <string> no-pictures;
+
     callback choose(index: int);
+    callback choose-plain(plain: bool);
     callback choose-number(number: int);
     callback choose-preview(index: int);
     callback view-changed();
@@ -42,18 +47,24 @@ export global TilesState {
 component TilesRow inherits Rectangle {
     in property <string> name;
     in property <bool> chosen;
+    in property <bool> enabled: true;
     callback clicked;
-    height: 30px;
+    height: max(30px, label.preferred-height + 10px);
     border-radius: 4px;
-    background: area.has-hover ? Palette.alternate-background : transparent;
+    background: area.has-hover && root.enabled ? Palette.alternate-background : transparent;
+    opacity: root.enabled ? 100% : 45%;
     accessible-role: radio-button;
     accessible-label: self.name;
+    accessible-enabled: self.enabled;
     accessible-checkable: true;
     accessible-checked: self.chosen;
     accessible-action-default => {
-        root.clicked();
+        if root.enabled {
+            root.clicked();
+        }
     }
     area := TouchArea {
+        enabled: root.enabled;
         clicked => {
             root.clicked();
         }
@@ -74,11 +85,11 @@ component TilesRow inherits Rectangle {
             }
         }
 
-        Text {
-            horizontal-stretch: 1;
+        label := Text {
+            width: root.width - 36px;
             text: root.name;
             vertical-alignment: center;
-            overflow: elide;
+            wrap: word-wrap;
         }
     }
 }
@@ -197,7 +208,7 @@ export component TilesPanel inherits VerticalLayout {
         Note {
             height: 26px;
             quiet: false;
-            text: "Pictures on";
+            text: "Tiling";
             font-weight: 600;
             vertical-alignment: center;
         }
@@ -242,6 +253,39 @@ export component TilesPanel inherits VerticalLayout {
 
         ColouringList {
             vertical-stretch: 1;
+        }
+    }
+
+    if TilesState.mixed: VerticalLayout {
+        Note {
+            height: 26px;
+            quiet: false;
+            text: "Fill with";
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+
+        TilesRow {
+            name: "Plain colours";
+            chosen: TilesState.plain;
+            clicked => {
+                TilesState.choose-plain(true);
+            }
+        }
+
+        TilesRow {
+            name: "Pictures";
+            enabled: TilesState.no-pictures == "";
+            chosen: !TilesState.plain;
+            clicked => {
+                TilesState.choose-plain(false);
+            }
+        }
+
+        if TilesState.no-pictures != "": Note {
+            text: TilesState.no-pictures;
+            accessible-role: text;
+            accessible-label: self.text;
         }
     }
 

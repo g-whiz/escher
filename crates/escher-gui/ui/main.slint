@@ -32,6 +32,7 @@ export struct SlotRow {
     has-picture: bool,
     greyed: bool,
     picture: image,
+    kind: string,
     text: string,
 }
 
@@ -46,7 +47,7 @@ component SlotButton inherits Rectangle {
     background: area.has-hover ? Palette.alternate-background : transparent;
     accessible-role: button;
     accessible-label: "Tile " + root.content.letter;
-    accessible-description: root.content.text;
+    accessible-description: root.content.kind == "" ? root.content.text : root.content.kind + ", " + root.content.text;
     accessible-checked: root.selected;
     accessible-action-default => {
         root.clicked();
@@ -87,12 +88,20 @@ component SlotButton inherits Rectangle {
             }
         }
 
-        Text {
+        VerticalLayout {
             horizontal-stretch: 1;
-            text: root.content.text;
-            overflow: elide;
-            vertical-alignment: center;
-            color: root.content.has-picture && !root.content.greyed ? Palette.foreground : Palette.foreground.transparentize(35%);
+            alignment: center;
+            if root.content.kind != "": Text {
+                text: root.content.kind;
+                overflow: elide;
+            }
+
+            Text {
+                text: root.content.text;
+                font-size: root.content.kind == "" ? 1rem : 11px;
+                overflow: elide;
+                color: root.content.has-picture && !root.content.greyed ? Palette.foreground : Palette.foreground.transparentize(35%);
+            }
         }
     }
 }

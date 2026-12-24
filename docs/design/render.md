@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Status | Living document |
-| Date | 2026-12-23 |
+| Date | 2026-12-24 |
 | Applies to | `crates/escher-render` |
 
 ## 1. Scope
@@ -1501,6 +1501,7 @@ The tests form these layers:
 | Locations and tiles | The rendered pixel at the same position, the regions that the drawn borders enclose, the number of basic tiles in each polygon, the same point after a drag, the distance of two tiles in the reference, the outline at border points, and the masks on both sides of an edge | A second path from the screen to the tiling, a tile that is split, merged, or lost when the view moves, and an outline that differs from the tile or the mask |
 | Decoding | Images and malformed streams that the tests write | A wrong expansion or orientation, a check after the allocation, and a panic |
 | Wythoff constructions | The face rule and the regions of the faces in the reference, on whole images | A wrong face rule or generator point, and a face or border on the wrong side |
+| Exchanged corners | The mirror image of the tiling before the marks of two corners of equal order are exchanged, pixel by pixel | A pair of marks that contradicts `UNV-60`. The test is evidence for that statement and no proof |
 | Whole faces, with one and several face types | A walk over the faces and the projection of a whole face in the reference, orbits computed from the coset table without the code of the crate, and arrangements worked by hand | A wrong stabilizer, picture, meeting, or flag, a picture split, doubled, or turned, and a mask at a scale of its own |
 | Centred views | The position of the corner and of the centre in the reference | A placement on the fold side, by the inverse, or in the wrong order with the viewing rotation |
 | Views and movements | The held point at the pointer after a drag or a zoom, the character of each movement, the bytes of the canonical view, the image of a centre corner, and the same view moved near the origin by a group element | A wrong movement, order of factors, sign, or model map, a needless product, and a pan limit that is too wide |

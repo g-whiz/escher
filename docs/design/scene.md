@@ -36,7 +36,7 @@ This document uses the terms of Section 2.1 of `docs/design/architecture.md` and
 | `ColouringChoice`, `ChosenColouring`, `COLOURING_SET`, `colourings_with` | The choice of a colouring, by name or from a list, its resolution by a search, and its fill (Section 5) |
 | `wythoff_fill` | The fill of a Wythoff construction, with one colour for each face type in the order of the corners |
 | `whole_face`, `picture_count`, `Pictures`, `Picture`, `arrangement_indices`, `arrangements_of_index`, `resolve_arrangement`, `whole_face_fill` | The pictures that an arrangement needs, the listing of arrangements, the resolution of an id, and the fill (Sections 6.1 and 6.2) |
-| `RegularTiling`, `DefaultArrangement` | The regular tilings that a domain offers, and the default arrangement of each with its fill (Section 6.3) |
+| `PolygonTiling`, `PictureRefusal`, `DefaultArrangement` | The tilings by polygons that a domain offers, the reason why one takes no pictures, and the default arrangement of each with its fill (Section 6.3) |
 | `Error`, `ErrorKind`, `Result` | The errors (Section 7) |
 
 Every function that can search takes the `SearchBudget` from its caller, so the front end bounds the search, and a test can reach the limit with a small budget.
@@ -121,15 +121,28 @@ SCN-10. `resolve_arrangement` MUST find an id through one call of `arrangements_
 
 `whole_face_fill` resolves the id and builds the fill. Like `fill`, it returns `PaintCount` for a wrong number of paints before any search. `wythoff_fill`, which needs no search, returns the same kind.
 
-### 6.3. Default Arrangement
+### 6.3. Tilings by Polygons
 
-`RegularTiling::all` lists the regular tilings whose polygons can take whole pictures. The domain of a signature `*pq2` with $p \ge q \ge 3$ has $\{p, q\}$ with the marks `010` and then, when $p > q$, the dual $\{q, p\}$ with the marks `100`. A tiling whose polygons have more than 32 sides is left out, because even one picture on them needs an index above the limit of Section 6.1. Every other domain gives an empty list, because `escher-render` refuses it with `InvalidOption` or gives it several face types.
+`PolygonTiling::all` lists the tilings by polygons of a domain, which are the constructions that `whole_face` accepts, in the order of the marks `010`, `100`, `001`, `011`, `101`, `110`, and `111`. The regular tilings therefore come first: the domain of a signature `*pq2` with $p \ge q \ge 3$ has $\{p, q\}$ with the marks `010` and, when $p > q$, the dual $\{q, p\}$ with `100`. All other tilings have two or three kinds of polygon.
 
-SCN-13. `RegularTiling::default_arrangement` MUST search the indices of SCN-9 in increasing order, with no limit on the pictures but the index limit, and MUST stop at the first index that has an arrangement, because the user should need as few pictures as possible. Among the arrangements of that index, it MUST take the lowest id for which `WholeFace::edges` reports no mirrored neighbour, because lettering and figures look wrong in a mirror image. When every arrangement has a mirrored neighbour, it MUST take the lowest id of all, so that the choice is repeatable.
+The list leaves out two groups:
+
+- Regular tilings whose polygons have more than 32 sides, because even one picture on them needs an index above the limit of Section 6.1.
+- Marks that an exchange of two corners of equal order turns into earlier ones, because the crate assumes that both give the same tiling, which is not proved (`UNV-60`).
+
+Every domain but a triangle of mirrors gives an empty list, because `escher-render` refuses it with `InvalidOption`.
+
+`kinds` gives the face types in the order of the corners. A front end draws them in plain colours with `wythoff_fill`, which needs no search. `has_several_kinds` is false for a regular tiling.
+
+`marks` tells the tilings of one domain apart. `stands_for` tells whether a tiling has the given marks, or is the one that the list holds in place of them because of an exchange of corners. When the domain changes, a front end uses it to find the tiling that continues the present choice.
+
+`takes_pictures` tells without a search whether SCN-13 leaves an index to search, which is true for every regular tiling in the list. Otherwise, `picture_refusal` gives the reason: `TooManyPictures` when the least index needs more than 12 pictures, and `TooManySides` when it needs no more than 12 but is above 84.
+
+SCN-13. `PolygonTiling::default_arrangement` MUST search the indices of SCN-9 with at most 12 pictures (`MOST_DEFAULT_COLOURS`) in increasing order, because no default colours exist for more, and MUST skip an index above 84, which no arrangement can have. It MUST stop at the first index that has an arrangement, because the user should need as few pictures as possible. Among the arrangements of that index, it MUST take the lowest id for which `WholeFace::edges` reports no mirrored neighbour, because lettering and figures look wrong in a mirror image. When every arrangement has a mirrored neighbour, it MUST take the lowest id of all, so that the choice is repeatable.
 
 Each search can use the whole budget of the caller. The two failures have their own kinds, for the reason of SCN-6:
 
-- `NoArrangement`: Every search is complete and found nothing. The kind holds the largest number of pictures searched.
+- `NoArrangement`: Every search is complete and found nothing, or there was no index to search. The kind holds the largest number of pictures searched.
 - `DefaultArrangementSearchStopped`: A search stopped at a limit. The kind holds the number of pictures of that search. The function searches no further, because a stopped search returns no list, so an arrangement with that number of pictures may exist.
 
 `DefaultArrangement` keeps the arrangement that the search found, so `fill` runs no search, and a front end can build a new fill after each change of a picture. `fill` returns `PaintCount` for a wrong number of paints.
@@ -140,7 +153,7 @@ Each search can use the whole budget of the caller. The two failures have their 
 
 SCN-11. The crate MUST NOT name a command-line flag or a control of a window in an error, because each front end tells its user where to correct the input in its own terms. The error of `parse_colour` also does not hold the text that it refused, which is untrusted.
 
-SCN-12. Except for the refusals that Section 6.3 turns into an empty list, the crate MUST return every error of another crate as the `source()` of its own error, of the kind `Library` or, where Section 6.2 states it, `InvalidArrangementIndex`, and MUST give it back unchanged through `Error::into_source`, because a front end that prints the chain of sources can then report the cause without a line for this crate. CLI-79 of `docs/design/cli.md` states how `escher` does so.
+SCN-12. Except for the refusals for which Section 6.3 leaves out a tiling or gives an empty list, the crate MUST return every error of another crate as the `source()` of its own error, of the kind `Library` or, where Section 6.2 states it, `InvalidArrangementIndex`, and MUST give it back unchanged through `Error::into_source`, because a front end that prints the chain of sources can then report the cause without a line for this crate. CLI-79 of `docs/design/cli.md` states how `escher` does so.
 
 ## 8. Dependencies
 
@@ -148,12 +161,12 @@ The crate depends on `escher-domain`, `escher-group`, and `escher-render`, and o
 
 ## 9. Tests
 
-Unit tests cover the one failure that no known tiling reaches, a complete search that finds no arrangement, for an id and for the default. Another covers the default when every arrangement has a mirrored neighbour, on a part of a real listing.
+Unit tests cover a complete search that finds no arrangement, for an id and for the default, with a search made to find none. Another covers the default when every arrangement has a mirrored neighbour, on a part of a real listing.
 
 | Layer | Oracle | What it catches |
 | --- | --- | --- |
 | Tests of colours, choices, ids, and errors | Values written by hand for small signatures | A wrong default, set, index, picture name, count, or text |
-| Tests of the default arrangement | Tilings, numbers of pictures, and ids written by hand, and the fill of `whole_face_fill` for the same id | A tiling offered wrongly, a default with too many pictures or a needless mirror image, and a fill of another arrangement |
+| Tests of the tilings by polygons | Tilings, numbers of pictures, and ids written by hand, the marks that `whole_face` accepts, and the fill of `whole_face_fill` for the same id | A tiling offered wrongly or not found for its marks, a default with too many pictures or a needless mirror image, and a fill of another arrangement |
 | Tests with a small budget | The kind of the error, or success where no search is needed | A needless or second search, and a stopped search reported as a missing id or arrangement |
 | Comparison of pixels | The rendering of `Fill::One` against that of the coset fill of `1a` | A breach of SCN-7 for one colour |
 | Snapshots of `escher-cli` | Section 8.1 of `docs/design/cli.md` | A changed default, id, or text that a user sees |
@@ -167,8 +180,9 @@ This is the list that PLAN-3 of `docs/design/poc-plan.md` requires. The crate re
 | `UNV-18` | `Fill::Parity` stands for the coset fill of `2a` on an all-reversing domain | 5.3 |
 | `UNV-36` | `Parity` takes the first valid colouring with 2 colours as the only one | 5.1, 5.2 |
 | `UNV-43` | The number of pictures of a regular construction follows from the index, so the least index with an arrangement needs the fewest pictures | 6.1, 6.3 |
-| `UNV-50` | As for `UNV-43`, for each of several face types | 6.1 |
+| `UNV-50` | As for `UNV-43`, for each of several face types | 6.1, 6.3 |
 | `UNV-51` | An id whose number is not a multiple of $2n$ names no arrangement | 6.1 |
+| `UNV-60` | Of the marks that differ only by an exchange of corners of equal order, the first stands for the others, in the list and in `stands_for`. If the statement is wrong, a tiling is missing from the list, and a front end can continue a choice with another tiling after a change of domain. No image is wrong | 6.3 |
 
 ## 11. Security Considerations
 

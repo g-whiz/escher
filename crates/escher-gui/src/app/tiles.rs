@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use escher_scene::MOST_DEFAULT_COLOURS;
+use escher_scene::{MOST_DEFAULT_COLOURS, PolygonTiling};
 use slint::{ComponentHandle as _, Image, ModelRc, SharedString, VecModel};
 
 use super::{Controller, index};
@@ -54,6 +54,12 @@ pub(super) fn connect(window: &MainWindow, controller: &Rc<Controller>) {
         }
     });
     let handler = Rc::clone(controller);
+    state.on_choose_plain(move |is_plain| {
+        handler.act(Action::Single, |session| {
+            session.choose_plain_polygons(is_plain);
+        });
+    });
+    let handler = Rc::clone(controller);
     state.on_view_changed(move || handler.change(|_| {}));
 }
 
@@ -86,6 +92,9 @@ impl TilesPanel {
             .and_then(|tiling| symmetry.tilings.iter().position(|other| other == tiling))
             .map_or(0, |place| place + 1);
         state.set_chosen(index(Some(chosen)));
+        state.set_mixed(polygons.is_some_and(PolygonTiling::has_several_kinds));
+        state.set_plain(session.shows_plain_polygons());
+        state.set_no_pictures(session.no_pictures().unwrap_or_default().into());
         if !window.get_tiles_shown() {
             return self.show_previews(None, window);
         }

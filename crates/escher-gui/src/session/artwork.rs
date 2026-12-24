@@ -44,13 +44,27 @@ impl Artwork {
                 let coloured = symmetry.colouring_or(chosen.as_ref());
                 self.slots.carry_over(&coloured.colours, symmetry.pictures);
             }
-            (Tiles::Polygons { arrangement, .. }, _) => match arrangement {
-                Arrangement::Awaited => self.slots.hold_back(Pictures::Awaited),
-                Arrangement::Missing(_) => self.slots.hold_back(Pictures::Refused),
-                Arrangement::Found { colours, .. } => {
-                    self.slots.carry_over(colours, Pictures::Shown);
+            (
+                Tiles::Polygons {
+                    tiling,
+                    arrangement,
+                },
+                _,
+            ) => {
+                let colours = arrangement.colours(tiling);
+                match arrangement {
+                    Arrangement::Awaited => self.slots.hold_back(&colours, Pictures::Awaited),
+                    Arrangement::Missing(_) if !tiling.has_several_kinds() => {
+                        self.slots.hold_back(&colours, Pictures::Refused);
+                    }
+                    Arrangement::Plain | Arrangement::Missing(_) => {
+                        self.slots.carry_over(&colours, Pictures::Refused);
+                    }
+                    Arrangement::Found { .. } => {
+                        self.slots.carry_over(&colours, Pictures::Shown);
+                    }
                 }
-            },
+            }
             (Tiles::Basic(_), None) => {}
         }
     }

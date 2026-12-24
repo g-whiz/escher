@@ -17,8 +17,8 @@
 //! of a triangle, [`wythoff_fill`] gives each kind of polygon a colour.
 //! [`whole_face`], [`picture_count`], and [`whole_face_fill`] put pictures on
 //! the polygons, and [`arrangement_indices`] and [`arrangements_of_index`]
-//! list the ways to do so. [`RegularTiling`] lists the tilings by equal
-//! polygons that a domain offers, and finds the arrangement to use when the
+//! list the ways to do so. [`PolygonTiling`] lists the tilings by
+//! polygons that a domain offers and finds the arrangement to use when the
 //! user has chosen none.
 //!
 //! The crate starts no threads and opens no files. Its [`Error`] holds the
@@ -56,7 +56,7 @@ mod colour;
 mod colouring;
 mod error;
 mod faces;
-mod regular;
+mod polygons;
 
 pub use colour::{MOST_DEFAULT_COLOURS, default_colours, parse_colour};
 pub use colouring::{COLOURING_SET, ChosenColouring, ColouringChoice, colourings_with};
@@ -65,13 +65,13 @@ pub use faces::{
     Picture, Pictures, arrangement_indices, arrangements_of_index, picture_count,
     resolve_arrangement, whole_face, whole_face_fill, wythoff_fill,
 };
-pub use regular::{DefaultArrangement, RegularTiling};
+pub use polygons::{DefaultArrangement, PictureRefusal, PolygonTiling};
 
 #[cfg(test)]
 mod tests {
     use super::{
-        ChosenColouring, ColouringChoice, DefaultArrangement, Error, ErrorKind, Picture, Pictures,
-        RegularTiling,
+        ChosenColouring, ColouringChoice, DefaultArrangement, Error, ErrorKind, Picture,
+        PictureRefusal, Pictures, PolygonTiling,
     };
 
     fn assert_auto_traits<T: Send + Sync + 'static>() {}
@@ -84,7 +84,8 @@ mod tests {
         assert_auto_traits::<Error>();
         assert_auto_traits::<ErrorKind>();
         assert_auto_traits::<Picture>();
+        assert_auto_traits::<PictureRefusal>();
         assert_auto_traits::<Pictures>();
-        assert_auto_traits::<RegularTiling>();
+        assert_auto_traits::<PolygonTiling>();
     }
 }

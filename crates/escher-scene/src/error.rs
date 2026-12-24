@@ -174,10 +174,11 @@ pub enum ErrorKind {
         /// The id of the arrangement that the search looked for.
         id: ColouringId,
     },
-    /// Every search was complete and the tiling has no arrangement with any
-    /// number of pictures that can be searched.
+    /// Every search was complete and found no arrangement, or there was no
+    /// number of pictures to search.
     NoArrangement {
-        /// The largest number of pictures that was searched.
+        /// The largest number of pictures that was searched, which is 0 when
+        /// there was none to search.
         max_pictures: u32,
     },
     /// The search for the default arrangement stopped at a limit, so it is not
