@@ -573,7 +573,11 @@ impl<D: Desk> Work<D> {
         } = save;
         desk.mark_saved(document);
         let next = next.map(Next::read_again);
-        let (said, text) = joined(earlier.clone(), Said::Saved, &saved_in(&file.path));
+        let (said, text) = joined(
+            earlier.clone(),
+            Said::Saved,
+            &saved_in(&shown_name(&file.path), &file.path),
+        );
         self.file.replace(Some(file));
         match (waiting, next) {
             (Some(waiting), next) => {

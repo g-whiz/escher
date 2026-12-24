@@ -62,7 +62,8 @@ const MODELS: [(HyperbolicModel, &str); 4] = [
 /// until the event loop runs. Another thread reads the pictures that the artist
 /// opens, one shows the file dialogs, one searches the colourings of the tiles
 /// and how the pictures lie on the polygons of a tiling, and one writes the
-/// tiling to a file when the artist exports it. Each thread ends after the
+/// tiling or the masks of its pictures to files when the artist exports them.
+/// Each thread ends after the
 /// value is dropped and its present work is done, and a running export is
 /// cancelled. [`close`](Self::close) also gives that export a moment to end.
 ///
@@ -668,6 +669,7 @@ impl Controller {
                     }
                 }
                 Chosen::Target(target) => self.export_panel.receive_target(&window, target),
+                Chosen::MaskTarget(path) => self.export_panel.receive_mask_target(&window, path),
                 Chosen::Project(path) => self.receive_project_path(path),
                 Chosen::ProjectTarget(target) => self.receive_project_target(target),
             }

@@ -8,7 +8,7 @@ use slint::{Rgb8Pixel, SharedPixelBuffer};
 
 use crate::gallery::Entry;
 use crate::look::Look;
-use crate::painter::{Quality, draw_rows, renderer};
+use crate::painter::{Quality, draw_rows, renderer, rows_of};
 use crate::session::Request;
 use crate::slots::Pictures;
 use crate::symmetry::{Symmetry, explained};
@@ -55,7 +55,7 @@ pub(crate) fn pixels(
     let mut pixels = SharedPixelBuffer::new(width, height);
     match draw_rows(
         pool,
-        &renderer,
+        rows_of(&renderer),
         height,
         pixels.make_mut_bytes(),
         stops,

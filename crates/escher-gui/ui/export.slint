@@ -15,6 +15,13 @@ export global ExportState {
     in-out property <FieldText> height;
     in property <[string]> sample-grids;
     in-out property <int> samples;
+    in-out property <int> contents;
+    out property <bool> masks: self.contents == 1;
+    in-out property <FieldText> mask-side;
+    in property <string> mask-side-problem;
+    in property <string> mask-refusal;
+    in-out property <FieldText> mask-path;
+    in-out property <int> mask-count;
     in property <string> size;
     in property <string> size-problem;
     in property <bool> waiting;
@@ -23,8 +30,10 @@ export global ExportState {
     in-out property <ExportStage> stage;
     in-out property <string> message;
     in-out property <int> progress;
+    out property <float> share: self.mask-count > 0 ? self.progress / self.mask-count : self.progress / 100;
+    out property <bool> startable: !self.waiting && (self.masks ? self.mask-side-problem == "" && self.mask-refusal == "" : self.size != "");
     out property <bool> busy: self.stage == ExportStage.running || self.stage == ExportStage.cancelling;
-    out property <string> status: self.stage == ExportStage.cancelling ? "Cancelling the export" : self.stage != ExportStage.running ? self.message : self.progress < 100 ? "Drawing the image: " + self.progress + "%" : "Writing the file";
+    out property <string> status: self.stage == ExportStage.cancelling ? "Cancelling the export" : self.stage != ExportStage.running ? self.message : self.share >= 1 ? (self.mask-count > 1 ? "Writing the files" : "Writing the file") : self.mask-count > 0 ? "Drawing mask " + (self.progress + 1) + " of " + self.mask-count : "Drawing the image: " + self.progress + "%";
 
     callback shape-chosen();
     callback samples-chosen();
@@ -34,6 +43,11 @@ export global ExportState {
     callback path-entered();
     callback choose-file();
     callback start();
+    callback mask-side-edited();
+    callback mask-side-entered();
+    callback mask-path-entered();
+    callback choose-mask-file();
+    callback start-masks();
     callback replace();
     callback cancel();
 
@@ -80,13 +94,14 @@ export component ExportPanel inherits ScrollView {
     in property <bool> dialog-open;
     private property <bool> asking: ExportState.stage == ExportStage.asking;
     private property <bool> busy: ExportState.busy;
+    private property <string> start-text: ExportState.masks ? "Export masks" : "Export image";
     changed asking => {
-        FocusState.end-control("Export image", Section.export);
+        FocusState.end-control(root.start-text, Section.export);
         FocusState.end-control("Replace", Section.export);
         FocusState.end-control("Keep", Section.export);
     }
     changed busy => {
-        FocusState.end-control("Export image", Section.export);
+        FocusState.end-control(root.start-text, Section.export);
         FocusState.end-control("Cancel", Section.export);
     }
     content-width: 280px;
@@ -113,6 +128,40 @@ export component ExportPanel inherits ScrollView {
         }
 
         Field {
+            name: "Contents";
+            ComboBox {
+                accessible-label: "Contents of the export";
+                model: ["Image", "Masks"];
+                current-index <=> ExportState.contents;
+                enabled: !ExportState.busy;
+                selected => {
+                    ExportState.note = "";
+                    ExportState.forget-result();
+                }
+            }
+        }
+
+        if ExportState.masks: Note {
+            text: "A mask is a template for the picture of one tile. Paint over it in another program and open the painted file.";
+        }
+
+        if ExportState.masks: Entry {
+            name: "Side in pixels";
+            section: Section.export;
+            content <=> ExportState.mask-side;
+            edited => {
+                ExportState.mask-side-edited();
+            }
+            accepted => {
+                ExportState.mask-side-entered();
+            }
+        }
+
+        if ExportState.masks && ExportState.mask-side-problem != "": Problem {
+            text: ExportState.mask-side-problem;
+        }
+
+        if !ExportState.masks: Field {
             name: "Shape";
             ComboBox {
                 accessible-label: "Shape of the image";
@@ -124,7 +173,7 @@ export component ExportPanel inherits ScrollView {
             }
         }
 
-        if !ExportState.typed: Entry {
+        if !ExportState.masks && !ExportState.typed: Entry {
             name: "Longer side";
             section: Section.export;
             content <=> ExportState.longer-side;
@@ -136,7 +185,7 @@ export component ExportPanel inherits ScrollView {
             }
         }
 
-        if ExportState.typed: HorizontalLayout {
+        if !ExportState.masks && ExportState.typed: HorizontalLayout {
             spacing: 8px;
             Entry {
                 name: "Width";
@@ -169,15 +218,15 @@ export component ExportPanel inherits ScrollView {
             }
         }
 
-        if ExportState.size != "": Note {
+        if !ExportState.masks && ExportState.size != "": Note {
             text: ExportState.size;
         }
 
-        if ExportState.size-problem != "": Problem {
+        if !ExportState.masks && ExportState.size-problem != "": Problem {
             text: ExportState.size-problem;
         }
 
-        Field {
+        if !ExportState.masks: Field {
             name: "Samples";
             ComboBox {
                 accessible-label: "Samples for each pixel";
@@ -189,11 +238,24 @@ export component ExportPanel inherits ScrollView {
             }
         }
 
-        Note {
+        if !ExportState.masks: Note {
             text: "More samples for each pixel give smoother edges and take longer.";
         }
 
-        TextField {
+        if ExportState.masks: TextField {
+            name: "Path of the masks";
+            section: Section.export;
+            placeholder-text: "Type a path such as mask.png";
+            content <=> ExportState.mask-path;
+            edited => {
+                ExportState.path-edited();
+            }
+            accepted => {
+                ExportState.mask-path-entered();
+            }
+        }
+
+        if !ExportState.masks: TextField {
             name: "Path of the exported file";
             section: Section.export;
             placeholder-text: "Type the path of a PNG file";
@@ -210,8 +272,16 @@ export component ExportPanel inherits ScrollView {
             text: "Choose file";
             enabled: !root.dialog-open;
             clicked => {
-                ExportState.choose-file();
+                if ExportState.masks {
+                    ExportState.choose-mask-file();
+                } else {
+                    ExportState.choose-file();
+                }
             }
+        }
+
+        if ExportState.masks: Note {
+            text: "Each mask gets the letter of its tile, such as mask-A.png.";
         }
 
         if ExportState.note != "": Note {
@@ -223,18 +293,27 @@ export component ExportPanel inherits ScrollView {
             text: "The export can start when the arrangement of the pictures is found.";
         }
 
+        if ExportState.masks && ExportState.mask-refusal != "": Note {
+            quiet: false;
+            text: ExportState.mask-refusal;
+        }
+
         if ExportState.stage != ExportStage.asking && !ExportState.busy: PassingButton {
-            text: "Export image";
+            text: root.start-text;
             section: Section.export;
             primary: true;
-            enabled: root.drawable && ExportState.size != "" && !ExportState.waiting;
+            enabled: root.drawable && ExportState.startable;
             clicked => {
-                ExportState.start();
+                if ExportState.masks {
+                    ExportState.start-masks();
+                } else {
+                    ExportState.start();
+                }
             }
         }
 
         if ExportState.busy: ProgressIndicator {
-            progress: ExportState.progress / 100;
+            progress: ExportState.share;
         }
 
         if ExportState.stage == ExportStage.failed: Problem {
@@ -252,7 +331,7 @@ export component ExportPanel inherits ScrollView {
                 horizontal-stretch: 1;
                 text: "Replace";
                 section: Section.export;
-                enabled: ExportState.size != "" && !ExportState.waiting;
+                enabled: ExportState.startable;
                 clicked => {
                     ExportState.replace();
                 }

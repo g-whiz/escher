@@ -18,6 +18,7 @@ use crate::threads::spawn;
 pub(crate) const IMAGE_EXTENSION: &str = "png";
 pub(crate) const PROJECT_EXTENSION: &str = "escher";
 const FIRST_NAME: &str = "escher.png";
+const FIRST_MASK: &str = "mask.png";
 const FIRST_PROJECT: &str = "untitled.escher";
 const PROJECT_EXTENSIONS: [&str; 2] = ["escher", "ESCHER"];
 const LONGEST_PREVIEW_SIDE: u32 = 512;
@@ -50,6 +51,7 @@ pub(crate) enum Question {
     Target(Option<PathBuf>),
     Project(Option<PathBuf>),
     ProjectTarget(Option<PathBuf>),
+    MaskTarget(Option<PathBuf>),
 }
 
 #[derive(Debug)]
@@ -62,6 +64,7 @@ pub(crate) enum Chosen {
     Target(Option<Destination>),
     Project(Option<PathBuf>),
     ProjectTarget(Option<Destination>),
+    MaskTarget(Option<PathBuf>),
 }
 
 #[derive(Debug)]
@@ -140,6 +143,12 @@ impl Question {
                     .set_title("Export the image");
                 Chosen::Target(ask_for_target(dialog, last, FIRST_NAME, IMAGE_EXTENSION))
             }
+            Self::MaskTarget(last) => {
+                let dialog = FileDialog::new()
+                    .add_filter("PNG files", &PNG_EXTENSIONS)
+                    .set_title("Export the masks");
+                Chosen::MaskTarget(ask_for_path(dialog, last, FIRST_MASK))
+            }
             Self::Project(last) => {
                 let dialog = FileDialog::new()
                     .add_filter("Escher projects", &PROJECT_EXTENSIONS)
@@ -164,17 +173,21 @@ fn beside(dialog: FileDialog, last: Option<&Path>) -> FileDialog {
     }
 }
 
+fn ask_for_path(dialog: FileDialog, last: Option<PathBuf>, first_name: &str) -> Option<PathBuf> {
+    let last = last.unwrap_or_else(|| PathBuf::from(first_name));
+    let name = last.file_name().unwrap_or(OsStr::new(first_name));
+    beside(dialog, Some(&last))
+        .set_file_name(name.to_string_lossy())
+        .save_file()
+}
+
 fn ask_for_target(
     dialog: FileDialog,
     last: Option<PathBuf>,
     first_name: &str,
     extension: &str,
 ) -> Option<Destination> {
-    let last = last.unwrap_or_else(|| PathBuf::from(first_name));
-    let name = last.file_name().unwrap_or(OsStr::new(first_name));
-    beside(dialog, Some(&last))
-        .set_file_name(name.to_string_lossy())
-        .save_file()
+    ask_for_path(dialog, last, first_name)
         .map(|path| Destination::chosen_in_dialog(&path, extension))
 }
 

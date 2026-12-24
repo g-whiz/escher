@@ -175,20 +175,24 @@ fn placeless(session: &Session) -> &'static str {
     }
 }
 
+pub(crate) fn refusal(session: &Session) -> Option<&'static str> {
+    (session.slots().pictures() == Pictures::Refused).then(|| match session.tiles() {
+        Tiles::Basic(_) => "This symmetry takes no pictures.",
+        Tiles::Polygons { .. }
+            if session.no_pictures().is_none() || session.offers_arrangements() =>
+        {
+            "Plain colours are chosen. To use pictures, choose them with the button Tiles."
+        }
+        Tiles::Polygons { .. } => {
+            "These polygons take no pictures. Choose others with the button Tiles."
+        }
+    })
+}
+
 fn hint(session: &Session) -> &'static str {
     let slots = session.slots();
-    if slots.pictures() == Pictures::Refused {
-        match session.tiles() {
-            Tiles::Basic(_) => "This symmetry takes no pictures.",
-            Tiles::Polygons { .. }
-                if session.no_pictures().is_none() || session.offers_arrangements() =>
-            {
-                "Plain colours are chosen. To use pictures, choose them with the button Tiles."
-            }
-            Tiles::Polygons { .. } => {
-                "These polygons take no pictures. Choose others with the button Tiles."
-            }
-        }
+    if let Some(refusal) = refusal(session) {
+        refusal
     } else if !slots.has_pictures() {
         "Click a tile to choose it, then open a picture."
     } else if slots.shown_picture(session.selected()).is_none() {

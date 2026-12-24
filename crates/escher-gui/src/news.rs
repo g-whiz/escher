@@ -2,7 +2,7 @@ use core::fmt;
 use std::sync::Arc;
 
 use crate::choices::Preview;
-use crate::export::Exported;
+use crate::export::Outcome;
 use crate::files::{self, Chosen};
 use crate::mailbox::Mailbox;
 use crate::outline::Trace;
@@ -24,7 +24,7 @@ pub(crate) struct News {
     pub(crate) previews: Vec<Preview>,
     pub(crate) chosen: Option<Chosen>,
     pub(crate) progress: Option<u32>,
-    pub(crate) exported: Option<Exported>,
+    pub(crate) exported: Option<Outcome>,
     pub(crate) saved: Option<Saved>,
     pub(crate) opened: Option<Opened>,
 }

@@ -13,6 +13,8 @@ mod focus;
 #[cfg(test)]
 mod look;
 #[cfg(test)]
+mod masks;
+#[cfg(test)]
 mod pictures;
 #[cfg(test)]
 mod polygons;

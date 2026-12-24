@@ -2,12 +2,13 @@ use std::sync::Arc;
 
 use escher_domain::FundamentalDomain;
 use escher_group::{ColouringId, SearchBudget};
-use escher_render::{Colour, FaceType, Fill, Paint, WholeFaceFill, Wythoff};
+use escher_render::{Colour, FaceType, Fill, Masks, Paint, WholeFaceFill, Wythoff};
 use escher_scene::{
     ChosenColouring, ColouringChoice, ErrorKind, PictureRefusal, PolygonArrangement, PolygonTiling,
     default_colours, wythoff_fill,
 };
 
+use crate::masks::MaskSet;
 use crate::symmetry::{Symmetry, capitalized, counted, explained};
 
 #[derive(Clone, Debug)]
@@ -270,6 +271,24 @@ impl Tiles {
         match arrangement.fill(paints) {
             Ok(Fill::WholeFace(polygons)) => Some(polygons),
             _ => None,
+        }
+    }
+
+    pub(crate) fn masks(&self, symmetry: &Symmetry) -> Result<MaskSet, String> {
+        match self {
+            Self::Basic(chosen) => {
+                let chosen = symmetry.colouring_or(chosen.as_ref()).chosen().clone();
+                let colouring = chosen
+                    .resolve(&symmetry.domain, SearchBudget::DEFAULT)
+                    .map_err(|error| explained(&error))?;
+                Masks::new(&symmetry.domain, &colouring)
+                    .map(MaskSet::Tiles)
+                    .map_err(|error| explained(&error))
+            }
+            Self::Polygons { .. } => self
+                .polygons()
+                .map(MaskSet::Polygons)
+                .ok_or_else(|| "these polygons take no pictures".to_owned()),
         }
     }
 

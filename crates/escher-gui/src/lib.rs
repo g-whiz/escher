@@ -2,7 +2,7 @@
 //! the shape and the colouring of its tiles, fills the tiles or the polygons
 //! that they form with pictures, moves about the tiling, undoes and redoes
 //! changes, saves the work as a project file and opens it again, and exports
-//! the tiling as a PNG file.
+//! the tiling and the masks of its pictures as PNG files.
 //!
 //! The crate sits on top of the others. `escher-domain` builds the
 //! fundamental domain of the typed signature, `escher-scene` picks its
@@ -40,6 +40,7 @@ mod fit;
 mod gallery;
 mod look;
 mod mailbox;
+mod masks;
 mod news;
 mod outline;
 mod page;

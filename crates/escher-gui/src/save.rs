@@ -133,23 +133,31 @@ impl Destination {
         saved
     }
 
-    fn publish(&self, target: &Target, file: File, temporary: &Path) -> Result<(), Stop> {
+    pub(crate) fn confirm(&self, target: &Target) -> Result<Target, Stop> {
         match self.resolve()? {
-            Target::Existing(path) if *target == Target::Existing(path.clone()) => {
+            Target::Existing(path) if *target != Target::Existing(path.clone()) => {
+                Err(Stop::Exists(path))
+            }
+            Target::New(path) if path != target.path() => Err(Stop::Failed(
+                "its folder or link has changed in the meantime".to_owned(),
+            )),
+            present => Ok(present),
+        }
+    }
+
+    fn publish(&self, target: &Target, file: File, temporary: &Path) -> Result<(), Stop> {
+        match self.confirm(target)? {
+            Target::Existing(path) => {
                 path.metadata()
                     .and_then(|replaced| copy_permissions(&replaced, &file))
                     .map_err(|error| failed(&error))?;
                 drop(file);
                 fs::rename(temporary, path).map_err(|error| failed(&error))
             }
-            Target::Existing(path) => Err(Stop::Exists(path)),
-            Target::New(path) if path == target.path() => {
+            Target::New(path) => {
                 drop(file);
                 publish_new(temporary, &path, |from, to| fs::hard_link(from, to))
             }
-            Target::New(_) => Err(Stop::Failed(
-                "its folder or link has changed in the meantime".to_owned(),
-            )),
         }
     }
 
@@ -212,11 +220,10 @@ impl Target {
     }
 }
 
-pub(crate) fn saved_in(path: &Path) -> String {
-    let name = shown_name(path);
+pub(crate) fn saved_in(names: &str, path: &Path) -> String {
     let whole = std::path::absolute(path).unwrap_or_else(|_| path.to_owned());
     let folder = readable(whole.parent().unwrap_or(&whole).as_os_str());
-    format!("Saved {name} in the folder {folder}.")
+    format!("Saved {names} in the folder {folder}.")
 }
 
 pub(crate) fn not_saved(path: &Path, reason: &str) -> String {
@@ -244,7 +251,7 @@ pub(crate) fn with_extension(path: PathBuf, extension: &str) -> PathBuf {
     }
 }
 
-fn names_a_folder(path: &Path) -> bool {
+pub(crate) fn names_a_folder(path: &Path) -> bool {
     let last = path.as_os_str().as_encoded_bytes().last();
     last.is_some_and(|&last| std::path::is_separator(char::from(last)))
 }

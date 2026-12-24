@@ -10,8 +10,9 @@ use rayon::{ThreadPool, ThreadPoolBuilder};
 
 use crate::error::{Error, Result};
 use crate::mailbox::{Delivery, Mailbox};
+use crate::masks::{ExportedMasks, MaskExport};
 use crate::news::NewsSender;
-use crate::painter::{Quality, draw_rows, renderer};
+use crate::painter::{Quality, draw_rows, renderer, rows_of};
 use crate::save::{Destination, PathKind, Stop};
 use crate::session::Request;
 use crate::symmetry::explained;
@@ -31,9 +32,21 @@ pub(crate) struct Exported {
     pub(crate) result: core::result::Result<(), Stop>,
 }
 
+#[derive(Debug)]
+pub(crate) enum Work {
+    Image(Box<Export>),
+    Masks(MaskExport),
+}
+
+#[derive(Debug)]
+pub(crate) enum Outcome {
+    Image(Exported),
+    Masks(ExportedMasks),
+}
+
 #[derive(Debug, Default)]
 struct Job {
-    waiting: Option<(Export, Cancel)>,
+    waiting: Option<(Work, Cancel)>,
 }
 
 #[derive(Debug)]
@@ -60,16 +73,21 @@ impl Exporter {
         let ended = Arc::clone(&exporter.ended);
         spawn("export", move || {
             while let Delivery::Content(job) = jobs.wait(None) {
-                let Some((export, cancel)) = job.waiting else {
+                let Some((work, cancel)) = job.waiting else {
                     continue;
                 };
-                let tell = |percent| {
-                    sender.tell(|news| news.progress = news.progress.max(Some(percent)));
+                let tell = |progress| {
+                    sender.tell(|news| news.progress = news.progress.max(Some(progress)));
                 };
-                let result = export.run(&pool, &cancel, tell);
-                let path = export.destination.path;
-                let kind = PathKind::of(&path);
-                let done = Exported { path, kind, result };
+                let done = match work {
+                    Work::Image(export) => {
+                        let result = export.run(&pool, &cancel, tell);
+                        let path = export.destination.path;
+                        let kind = PathKind::of(&path);
+                        Outcome::Image(Exported { path, kind, result })
+                    }
+                    Work::Masks(export) => Outcome::Masks(export.run(&pool, &cancel, tell)),
+                };
                 sender.tell(|news| news.exported = Some(done));
             }
             ended.close();
@@ -77,10 +95,10 @@ impl Exporter {
         Ok(exporter)
     }
 
-    pub(crate) fn give(&self, export: Export) {
+    pub(crate) fn give(&self, work: Work) {
         let cancel = Cancel::default();
         self.cancel.replace(cancel.clone());
-        self.jobs.put(|job| job.waiting = Some((export, cancel)));
+        self.jobs.put(|job| job.waiting = Some((work, cancel)));
     }
 
     pub(crate) fn cancel(&self) {
@@ -154,7 +172,7 @@ impl Export {
         };
         draw_rows(
             pool,
-            &renderer,
+            rows_of(&renderer),
             request.height,
             &mut pixels,
             is_cancelled,
@@ -180,7 +198,7 @@ mod tests {
     use glam::{DVec2, DVec3};
     use rayon::{ThreadPool, ThreadPoolBuilder};
 
-    use super::{Export, Exporter};
+    use super::{Export, Exporter, Outcome, Work};
     use crate::look::Look;
     use crate::mailbox::Delivery;
     use crate::news::NewsSender;
@@ -326,10 +344,10 @@ mod tests {
         let kind = |name: &str| {
             let mut export = export(&folder, 20, 10);
             export.destination.path = folder.join(name);
-            exporter.give(export);
+            exporter.give(Work::Image(Box::new(export)));
             let start = Instant::now();
             loop {
-                if let Some(exported) = sender.take().exported {
+                if let Some(Outcome::Image(exported)) = sender.take().exported {
                     assert!(matches!(exported.result, Err(Stop::Exists(_))));
                     return exported.kind;
                 }
@@ -354,7 +372,7 @@ mod tests {
     fn close_cancels_the_export_and_waits_for_its_end() {
         let folder = folder("close");
         let exporter = Exporter::start(NewsSender::new(|| {})).expect("the thread starts");
-        exporter.give(export(&folder, 6000, 6000));
+        exporter.give(Work::Image(Box::new(export(&folder, 6000, 6000))));
         exporter.close_within(PATIENCE);
         assert_eq!(exporter.ended.wait(Some(Duration::ZERO)), Delivery::Closed);
         let files = std::fs::read_dir(&folder).expect("the folder is read");
@@ -372,7 +390,7 @@ mod tests {
         });
         let exporter = Exporter::start(sender.clone()).expect("the thread starts");
         let folder = std::env::temp_dir().join("escher-no-such-folder");
-        exporter.give(export(&folder, 20, 10));
+        exporter.give(Work::Image(Box::new(export(&folder, 20, 10))));
         let start = Instant::now();
         while sender.take().exported.is_none() {
             assert!(start.elapsed() < PATIENCE, "no answer");
