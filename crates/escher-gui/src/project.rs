@@ -1,6 +1,6 @@
 use core::error::Error as _;
 use std::cell::{Cell, RefCell};
-use std::io::{self, BufWriter};
+use std::io::{self, BufWriter, Write};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -263,9 +263,7 @@ impl Save {
         let target = destination.check()?;
         let stamp = destination.save(
             &target,
-            |file| {
-                escher_project::write(project, BufWriter::new(file)).map_err(|error| cause(&error))
-            },
+            |file| write_project(project, BufWriter::new(file)),
             || cancel.is_cancelled(),
         )?;
         Ok(ProjectFile {
@@ -274,6 +272,10 @@ impl Save {
             stamp,
         })
     }
+}
+
+fn write_project(project: &Project, writer: impl Write) -> io::Result<()> {
+    escher_project::write(project, writer).map_err(|error| cause(&error))
 }
 
 fn caught<T>(job: impl FnOnce() -> T) -> core::result::Result<T, String> {

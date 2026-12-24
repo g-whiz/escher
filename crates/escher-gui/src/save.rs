@@ -88,7 +88,11 @@ pub(crate) struct Part<'a> {
     is_cancelled: &'a dyn Fn() -> bool,
 }
 
-impl Part<'_> {
+impl<'a> Part<'a> {
+    pub(crate) fn new(file: &'a mut File, is_cancelled: &'a dyn Fn() -> bool) -> Self {
+        Self { file, is_cancelled }
+    }
+
     fn check(&self) -> io::Result<()> {
         if (self.is_cancelled)() {
             Err(io::Error::other("the save is cancelled"))
@@ -148,10 +152,7 @@ impl Destination {
             return Err(Stop::Cancelled);
         }
         let (mut file, temporary) = create_beside(target)?;
-        let mut part = Part {
-            file: &mut file,
-            is_cancelled: &is_cancelled,
-        };
+        let mut part = Part::new(&mut file, &is_cancelled);
         let written = write(&mut part)
             .and_then(|()| part.check())
             .and_then(|()| file.sync_all())
@@ -357,15 +358,19 @@ fn copy_permissions(_: &Metadata, _: &File) -> io::Result<()> {
 }
 
 fn failed(error: &io::Error) -> Stop {
+    Stop::Failed(unwritable(error))
+}
+
+pub(crate) fn unwritable(error: &io::Error) -> String {
     let reason = match error.kind() {
         ErrorKind::NotFound | ErrorKind::NotADirectory => "there is no such folder",
         ErrorKind::PermissionDenied => "files may not be written there",
         ErrorKind::ReadOnlyFilesystem => "the disk is read-only",
         ErrorKind::StorageFull | ErrorKind::QuotaExceeded => "the disk is full",
         ErrorKind::InvalidFilename => "the name is not allowed for a file",
-        _ => return Stop::Failed(format!("the file cannot be written: {error}")),
+        _ => return format!("the file cannot be written: {error}"),
     };
-    Stop::Failed(reason.to_owned())
+    reason.to_owned()
 }
 
 #[cfg(test)]
