@@ -4,6 +4,7 @@ import { Heading, Link, Note, PictureButton } from "parts.slint";
 
 export struct NumberItem {
     number: int,
+    label: string,
     note: string,
     description: string,
     refused: bool,
@@ -12,24 +13,33 @@ export struct NumberItem {
 export struct PreviewItem {
     index: int,
     name: string,
+    label: string,
     picture: image,
     problem: string,
+    mirrored: bool,
 }
 
 export global TilesState {
     in property <[string]> names;
     in property <int> chosen;
     in property <[NumberItem]> numbers;
+    in property <string> number-heading;
     in property <int> number;
     in property <string> note;
     in property <[PreviewItem]> previews;
     in property <int> preview-count;
     in property <int> chosen-preview: -1;
+    in-out property <int> pointed: -1;
+    in-out property <length> pointed-y;
+    in property <bool> pointed-shown;
+    in property <string> pointed-label;
+    in property <image> pointed-picture;
+    out property <length> large-side: 360px;
     in-out property <length> scroll;
     in-out property <length> visible-height;
-    out property <int> columns: 3;
-    out property <length> preview-side: 72px;
-    out property <length> row-height: 92px;
+    out property <int> columns: self.chosen == 0 ? 3 : 2;
+    out property <length> preview-side: self.chosen == 0 ? 72px : 110px;
+    out property <length> row-height: self.preview-side + 20px;
     out property <int> first-row: max(0, floor(-self.scroll / self.row-height));
     out property <int> row-count: self.visible-height > 0 ? ceil(self.visible-height / self.row-height) + 1 : 0;
 
@@ -106,7 +116,7 @@ component NumberButton inherits Rectangle {
     background: self.chosen ? Palette.accent-background : area.has-hover && area.enabled ? Palette.alternate-background : transparent;
     opacity: root.content.refused && !self.chosen ? 45% : 100%;
     accessible-role: radio-button;
-    accessible-label: root.content.number == 1 ? "1 colour" : root.content.number + " colours";
+    accessible-label: root.content.label;
     accessible-description: root.content.description;
     accessible-enabled: area.enabled;
     accessible-checkable: true;
@@ -144,14 +154,15 @@ component NumberButton inherits Rectangle {
 
 component PreviewButton inherits PictureButton {
     in property <PreviewItem> content;
-    height: 90px;
+    height: TilesState.preview-side + 18px;
+    reach: TilesState.row-height;
     side: TilesState.preview-side;
     picture: root.content.picture;
-    caption: root.content.name;
+    caption: root.content.mirrored ? root.content.name + " mirrored" : root.content.name;
     caption-size: 10px;
     quiet: true;
-    accessible-label: "Colouring " + root.content.name;
-    accessible-description: root.content.problem;
+    accessible-label: root.content.label;
+    accessible-description: root.content.problem != "" ? root.content.problem : root.content.mirrored ? "Some neighbours are mirrored" : "";
     clicked => {
         TilesState.choose-preview(root.content.index);
     }
@@ -168,128 +179,196 @@ component PreviewButton inherits PictureButton {
     }
 }
 
-component ColouringList inherits ScrollView {
+component PreviewList inherits ScrollView {
+    in property <bool> has-pointer;
+    in property <Point> pointer;
     private property <length> shown-height: self.visible-height;
+    private property <length> along: self.pointer.x - self.absolute-position.x;
+    private property <length> down: self.pointer.y - self.absolute-position.y;
+    private property <int> pointed-column: floor(self.along / (TilesState.preview-side + 4px));
+    private property <int> pointed-row: floor((self.down - TilesState.scroll) / TilesState.row-height);
+    private property <int> place: self.pointed-row * TilesState.columns + self.pointed-column;
+    private property <bool> is-inside: self.has-pointer && self.down >= 0 && self.down < self.shown-height && self.pointed-column >= 0 && self.pointed-column < TilesState.columns;
+    private property <int> pointed: self.is-inside && self.place < TilesState.preview-count ? self.place : -1;
+    private property <length> pointed-y: self.absolute-position.y + TilesState.scroll + (self.pointed-row + 0.5) * TilesState.row-height;
     content-width: 228px;
     content-height: ceil(TilesState.preview-count / TilesState.columns) * TilesState.row-height;
     content-y <=> TilesState.scroll;
     init => {
         TilesState.visible-height = self.shown-height;
+        TilesState.pointed = self.pointed;
     }
     changed shown-height => {
         TilesState.visible-height = self.shown-height;
     }
+    changed pointed => {
+        TilesState.pointed = self.pointed;
+    }
+    changed pointed-y => {
+        TilesState.pointed-y = self.pointed-y;
+    }
     for item in TilesState.previews: PreviewButton {
-        x: mod(item.index, TilesState.columns) * 76px;
+        x: mod(item.index, TilesState.columns) * (TilesState.preview-side + 4px);
         y: floor(item.index / TilesState.columns) * TilesState.row-height;
         content: item;
         chosen: item.index == TilesState.chosen-preview;
+        pointed: item.index == TilesState.pointed;
     }
 }
 
-export component TilesPanel inherits VerticalLayout {
-    padding: 16px;
-    spacing: 8px;
-    HorizontalLayout {
-        Heading {
-            horizontal-stretch: 1;
-            text: "Tiles";
-        }
-
-        Link {
-            text: "Close";
-            clicked => {
-                PanelState.close();
-            }
-        }
+export component LargePreview inherits Rectangle {
+    width: TilesState.large-side + 8px;
+    height: self.width;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: Palette.border;
+    background: Palette.background;
+    drop-shadow-blur: 12px;
+    drop-shadow-color: #00000050;
+    accessible-role: image;
+    accessible-label: TilesState.pointed-label;
+    Image {
+        width: TilesState.large-side;
+        height: TilesState.large-side;
+        source: TilesState.pointed-picture;
     }
+}
 
-    if TilesState.names.length > 1: VerticalLayout {
-        Note {
-            height: 26px;
-            quiet: false;
-            text: "Tiling";
-            font-weight: 600;
-            vertical-alignment: center;
-        }
-
-        for name[index] in TilesState.names: TilesRow {
-            name: name;
-            chosen: index == TilesState.chosen;
-            clicked => {
-                TilesState.choose(index);
-            }
-        }
-    }
-
-    if TilesState.chosen == 0: VerticalLayout {
-        vertical-stretch: 1;
+component TilesList inherits ScrollView {
+    in property <bool> has-pointer;
+    in property <Point> pointer;
+    content-width: 280px;
+    content-height: max(self.visible-height, content.preferred-height);
+    content := VerticalLayout {
+        width: 280px;
+        height: root.content-height;
+        padding: 16px;
         spacing: 8px;
-        Note {
-            quiet: false;
-            text: "Number of colours";
-            font-weight: 600;
-        }
+        HorizontalLayout {
+            Heading {
+                horizontal-stretch: 1;
+                text: "Tiles";
+            }
 
-        Rectangle {
-            width: 248px;
-            height: ceil(TilesState.numbers.length / 4) * 38px - 4px;
-            for item[index] in TilesState.numbers: NumberButton {
-                x: mod(index, 4) * 63px;
-                y: floor(index / 4) * 38px;
-                content: item;
-                chosen: item.number == TilesState.number;
+            Link {
+                text: "Close";
                 clicked => {
-                    TilesState.choose-number(item.number);
+                    PanelState.close();
                 }
             }
         }
 
-        Note {
-            text: TilesState.note;
-            accessible-role: text;
-            accessible-label: self.text;
+        if TilesState.names.length > 1: VerticalLayout {
+            Note {
+                height: 26px;
+                quiet: false;
+                text: "Tiling";
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+
+            for name[index] in TilesState.names: TilesRow {
+                name: name;
+                chosen: index == TilesState.chosen;
+                clicked => {
+                    TilesState.choose(index);
+                }
+            }
         }
 
-        ColouringList {
+        if TilesState.mixed: VerticalLayout {
+            Note {
+                height: 26px;
+                quiet: false;
+                text: "Fill with";
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+
+            TilesRow {
+                name: "Plain colours";
+                chosen: TilesState.plain;
+                clicked => {
+                    TilesState.choose-plain(true);
+                }
+            }
+
+            TilesRow {
+                name: "Pictures";
+                enabled: TilesState.no-pictures == "";
+                chosen: !TilesState.plain;
+                clicked => {
+                    TilesState.choose-plain(false);
+                }
+            }
+
+            if TilesState.no-pictures != "": Note {
+                text: TilesState.no-pictures;
+                accessible-role: text;
+                accessible-label: self.text;
+            }
+        }
+
+        if TilesState.numbers.length > 0: VerticalLayout {
+            vertical-stretch: 1;
+            spacing: 8px;
+            Note {
+                quiet: false;
+                text: TilesState.number-heading;
+                font-weight: 600;
+            }
+
+            Rectangle {
+                width: 248px;
+                height: ceil(TilesState.numbers.length / 4) * 38px - 4px;
+                for item[index] in TilesState.numbers: NumberButton {
+                    x: mod(index, 4) * 63px;
+                    y: floor(index / 4) * 38px;
+                    content: item;
+                    chosen: item.number == TilesState.number;
+                    clicked => {
+                        TilesState.choose-number(item.number);
+                    }
+                }
+            }
+
+            Note {
+                text: TilesState.note;
+                accessible-role: text;
+                accessible-label: self.text;
+            }
+
+            PreviewList {
+                vertical-stretch: 1;
+                min-height: 2 * TilesState.row-height;
+                preferred-height: self.min-height;
+                has-pointer: root.has-pointer;
+                pointer: root.pointer;
+            }
+        }
+
+        if TilesState.numbers.length == 0: Rectangle {
             vertical-stretch: 1;
         }
     }
+}
 
-    if TilesState.mixed: VerticalLayout {
-        Note {
-            height: 26px;
-            quiet: false;
-            text: "Fill with";
-            font-weight: 600;
-            vertical-alignment: center;
-        }
-
-        TilesRow {
-            name: "Plain colours";
-            chosen: TilesState.plain;
-            clicked => {
-                TilesState.choose-plain(true);
-            }
-        }
-
-        TilesRow {
-            name: "Pictures";
-            enabled: TilesState.no-pictures == "";
-            chosen: !TilesState.plain;
-            clicked => {
-                TilesState.choose-plain(false);
-            }
-        }
-
-        if TilesState.no-pictures != "": Note {
-            text: TilesState.no-pictures;
-            accessible-role: text;
-            accessible-label: self.text;
-        }
+export component TilesPanel inherits TouchArea {
+    private property <length> left: self.absolute-position.x;
+    private property <bool> has-moved;
+    changed left => {
+        self.has-moved = true;
     }
-
-    if TilesState.chosen != 0: Rectangle {
-        vertical-stretch: 1;
+    changed mouse-x => {
+        self.has-moved = false;
+    }
+    changed mouse-y => {
+        self.has-moved = false;
+    }
+    TilesList {
+        width: 100%;
+        height: 100%;
+        has-pointer: root.has-hover && !root.has-moved;
+        pointer: { x: root.absolute-position.x + root.mouse-x, y: root.absolute-position.y + root.mouse-y };
     }
 }

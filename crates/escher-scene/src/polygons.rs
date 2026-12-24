@@ -12,6 +12,8 @@ use crate::faces::{
 };
 
 const LIST_TILINGS: &str = "list tilings by polygons";
+const SEARCH_CHOICES: &str = "search arrangements to choose from";
+const TAKE_ARRANGEMENT: &str = "take arrangement of polygons";
 const CHOOSE_ARRANGEMENT: &str = "choose default arrangement";
 const FILL: &str = "build picture fill of polygons";
 
@@ -253,6 +255,98 @@ impl PolygonTiling {
         })
     }
 
+    /// Returns the numbers of pictures that the arrangements of the tiling can
+    /// need, in increasing order and at most [`MOST_DEFAULT_COLOURS`].
+    ///
+    /// Use this to offer the numbers to the user before any search. A number
+    /// in the list can still have no arrangement, which only
+    /// [`PolygonTiling::arrangements`] tells. The list is empty when
+    /// [`PolygonTiling::takes_pictures`] is false.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use escher_domain::FundamentalDomain;
+    /// use escher_scene::PolygonTiling;
+    ///
+    /// let domain = FundamentalDomain::build(&"*632".parse()?)?;
+    /// let tilings = PolygonTiling::all(&domain)?;
+    /// let polygons = tilings.iter().find(|tiling| tiling.to_string() == "001");
+    /// let polygons = polygons.ok_or("no tiling")?;
+    /// assert_eq!(polygons.picture_counts(), [3, 6, 9, 12]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[must_use]
+    pub fn picture_counts(&self) -> Vec<u32> {
+        self.indices()
+            .map(|index| Pictures::unchecked(&self.face, index).count())
+            .collect()
+    }
+
+    /// Searches the arrangements with `pictures` pictures, with at most
+    /// `budget`.
+    ///
+    /// Use this to list the arrangements for the user, and
+    /// [`PolygonTiling::arrangement`] to draw one of them. A search that stops
+    /// at a limit is not an error here: check
+    /// [`ColouringsOfIndex::is_complete`] before you claim that the list holds
+    /// every arrangement. With [`SearchBudget::DEFAULT`], a search can take
+    /// seconds.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use escher_domain::FundamentalDomain;
+    /// use escher_group::SearchBudget;
+    /// use escher_render::{Colour, Paint};
+    /// use escher_scene::PolygonTiling;
+    ///
+    /// let domain = FundamentalDomain::build(&"*632".parse()?)?;
+    /// let tilings = PolygonTiling::all(&domain)?;
+    /// let hexagons = tilings.first().ok_or("no tiling")?;
+    /// let found = hexagons.arrangements(1, SearchBudget::DEFAULT)?;
+    /// assert!(found.is_complete());
+    /// assert_eq!(found.list().len(), 7);
+    /// for arrangement in found.list() {
+    ///     let arrangement = hexagons.arrangement(arrangement.clone())?;
+    ///     assert!(arrangement.fill(vec![Paint::Solid(Colour::WHITE)]).is_ok());
+    /// }
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`] of kind
+    ///
+    /// - [`ErrorKind::InvalidPictureCount`] when `pictures` is not in
+    ///   [`PolygonTiling::picture_counts`],
+    /// - [`ErrorKind::Library`] when the search fails.
+    pub fn arrangements(&self, pictures: u32, budget: SearchBudget) -> Result<ColouringsOfIndex> {
+        let index = self
+            .indices()
+            .find(|&index| Pictures::unchecked(&self.face, index).count() == pictures)
+            .ok_or_else(|| {
+                Error::new(SEARCH_CHOICES, ErrorKind::InvalidPictureCount { pictures })
+            })?;
+        arrangements_of_index(&self.face, index, budget)
+    }
+
+    /// Returns the arrangement that [`PolygonTiling::arrangements`] found, ready
+    /// to put pictures on the polygons.
+    ///
+    /// Use it after the user has picked one entry of that list. An arrangement
+    /// puts one of its pictures on every polygon, turned or mirrored. Use
+    /// [`PolygonTiling::default_arrangement`] when the user has picked none.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`] of kind [`ErrorKind::Library`] when
+    /// [`WholeFace::edges`] rejects `found`, because it is no arrangement of
+    /// this tiling.
+    pub fn arrangement(&self, found: Colouring) -> Result<PolygonArrangement> {
+        PolygonArrangement::new(TAKE_ARRANGEMENT, &self.face, found)
+    }
+
     /// Finds the arrangement to use when the user has chosen none.
     ///
     /// An arrangement puts one of its pictures on every polygon, turned or
@@ -281,12 +375,10 @@ impl PolygonTiling {
     ///   needs,
     /// - [`ErrorKind::Library`] when the search fails or [`WholeFace::edges`]
     ///   rejects an arrangement.
-    pub fn default_arrangement(&self, budget: SearchBudget) -> Result<DefaultArrangement> {
+    pub fn default_arrangement(&self, budget: SearchBudget) -> Result<PolygonArrangement> {
         let search = |index| arrangements_of_index(&self.face, index, budget);
-        Ok(DefaultArrangement {
-            arrangement: first_arrangement(&self.face, self.indices(), search)?,
-            face: self.face.clone(),
-        })
+        let found = first_arrangement(&self.face, self.indices(), search)?;
+        PolygonArrangement::new(CHOOSE_ARRANGEMENT, &self.face, found)
     }
 }
 
@@ -328,8 +420,9 @@ pub enum PictureRefusal {
     TooManySides,
 }
 
-/// The arrangement of pictures to use when the user has chosen none, which
-/// [`PolygonTiling::default_arrangement`] finds.
+/// An arrangement of pictures on the polygons of a tiling, which
+/// [`PolygonTiling::default_arrangement`] or [`PolygonTiling::arrangement`]
+/// returns.
 ///
 /// Use this to put pictures on the polygons. It keeps the result of the
 /// search, so a program can build a new fill after each change of a picture
@@ -360,12 +453,32 @@ pub enum PictureRefusal {
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Clone, Debug, PartialEq)]
-pub struct DefaultArrangement {
+pub struct PolygonArrangement {
     face: WholeFace,
     arrangement: Colouring,
+    is_mirrored: bool,
 }
 
-impl DefaultArrangement {
+impl PolygonArrangement {
+    fn new(operation: &'static str, face: &WholeFace, arrangement: Colouring) -> Result<Self> {
+        let is_mirrored = has_mirrored_neighbour(operation, face, &arrangement)?;
+        Ok(Self {
+            face: face.clone(),
+            arrangement,
+            is_mirrored,
+        })
+    }
+
+    /// Returns whether some picture of the arrangement has a mirrored picture
+    /// across one of its edges.
+    ///
+    /// Use this to mark such arrangements for the user, because lettering and
+    /// figures look wrong in a mirror image.
+    #[must_use]
+    pub fn has_mirrored_neighbour(&self) -> bool {
+        self.is_mirrored
+    }
+
     /// Returns the id of the arrangement, such as `18a`.
     #[must_use]
     pub fn id(&self) -> ColouringId {
@@ -453,15 +566,23 @@ fn first_arrangement(
     ))
 }
 
+fn has_mirrored_neighbour(
+    operation: &'static str,
+    face: &WholeFace,
+    arrangement: &Colouring,
+) -> Result<bool> {
+    let edges = face
+        .edges(arrangement)
+        .map_err(|source| Error::library(operation, source))?;
+    Ok(edges.iter().any(|meeting| meeting.mirrored()))
+}
+
 fn preferred<'found>(
     face: &WholeFace,
     arrangements: &'found [Colouring],
 ) -> Result<Option<&'found Colouring>> {
     for arrangement in arrangements {
-        let edges = face
-            .edges(arrangement)
-            .map_err(|source| Error::library(CHOOSE_ARRANGEMENT, source))?;
-        if !edges.iter().any(|meeting| meeting.mirrored()) {
+        if !has_mirrored_neighbour(CHOOSE_ARRANGEMENT, face, arrangement)? {
             return Ok(Some(arrangement));
         }
     }

@@ -188,6 +188,13 @@ pub enum ErrorKind {
         /// The tiling has no arrangement with fewer.
         pictures: u32,
     },
+    /// The number of pictures is not among those that
+    /// [`PolygonTiling::picture_counts`](crate::PolygonTiling::picture_counts)
+    /// lists for the tiling.
+    InvalidPictureCount {
+        /// The number of pictures that was given.
+        pictures: u32,
+    },
     /// No arrangement of the tiling can have the index: it is 0, not a multiple
     /// of [`WholeFace::index`](escher_render::WholeFace::index), or above
     /// [`ColouringId::MAX_ARRANGEMENT_INDEX`].
@@ -263,6 +270,11 @@ impl fmt::Display for ErrorKind {
             Self::DefaultArrangementSearchStopped { pictures } => write!(
                 formatter,
                 "the search for the arrangements with {} stopped at a limit",
+                counted(&pictures, "picture")
+            ),
+            Self::InvalidPictureCount { pictures } => write!(
+                formatter,
+                "the arrangements with {} cannot be searched",
                 counted(&pictures, "picture")
             ),
             Self::InvalidArrangementIndex { index } => write!(

@@ -30,10 +30,12 @@
 //! needs no GPU.
 
 mod app;
-mod colourings;
+mod choices;
 mod error;
 mod export;
+mod figure;
 mod files;
+mod fit;
 mod gallery;
 mod look;
 mod mailbox;

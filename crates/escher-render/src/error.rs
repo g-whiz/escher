@@ -51,6 +51,7 @@ const ENCODE: &str = "encode image";
 pub(crate) const MASKS: &str = "build masks";
 pub(crate) const RENDER_MASK: &str = "render mask";
 pub(crate) const DECODE: &str = "decode image";
+pub(crate) const IMAGE: &str = "build image";
 const WYTHOFF: &str = "build Wythoff construction";
 const WYTHOFF_FILL: &str = "build Wythoff fill";
 pub(crate) const WHOLE_FACE: &str = "build whole face";
@@ -720,7 +721,7 @@ mod tests {
     use zune_jpeg::errors::DecodeErrors;
 
     use super::{
-        DECODE, EDGE_PAIRING, Error, ErrorKind, FACE_MASK, MASKS, RENDER_MASK, TILE_ROWS,
+        DECODE, EDGE_PAIRING, Error, ErrorKind, FACE_MASK, IMAGE, MASKS, RENDER_MASK, TILE_ROWS,
         WHOLE_FACE_FILL,
     };
 
@@ -1149,6 +1150,11 @@ mod tests {
                 Error::wrong_image(1535, 16, 32),
                 ErrorKind::InvalidBuffer,
                 "cannot encode image: the buffer of 1535 bytes does not hold an image of 16x32 pixels",
+            ),
+            (
+                Error::wrong_image(7, 1, 2).during(IMAGE),
+                ErrorKind::InvalidBuffer,
+                "cannot build image: the buffer of 7 bytes does not hold an image of 1x2 pixels",
             ),
             (
                 Error::encoding(png_error()),

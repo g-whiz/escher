@@ -321,3 +321,21 @@ fn decoding_skips_a_text_chunk_and_a_colour_profile_chunk_longer_than_the_memory
         assert_eq!((image.width(), image.height()), (2, 1));
     }
 }
+
+#[test]
+fn an_image_of_given_texels_keeps_them_and_needs_four_bytes_for_each_pixel() {
+    let texels: Vec<u8> = (0..24).collect();
+    let image = Image::from_rgba8(3, 2, &texels).unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!((image.width(), image.height()), (3, 2));
+    assert_eq!(image.texels(), texels);
+    for (width, height, length, kind) in [
+        (0, 2, 0, ErrorKind::InvalidOption),
+        (16385, 1, 0, ErrorKind::LimitExceeded),
+        (3, 2, 23, ErrorKind::InvalidBuffer),
+        (3, 2, 20, ErrorKind::InvalidBuffer),
+        (3, 1, 24, ErrorKind::InvalidBuffer),
+    ] {
+        let refused = Image::from_rgba8(width, height, &texels[..length]);
+        assert_eq!(refused.map_err(|error| error.kind()), Err(kind));
+    }
+}

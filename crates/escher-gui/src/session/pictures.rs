@@ -7,6 +7,7 @@ use slint::Image;
 
 use super::requests::Subject;
 use super::{DragPath, Session, Shown, WHEEL_STEP};
+use crate::fit::within_reach;
 use crate::outline::{Seen, Spot, Target, Trace};
 use crate::slots::{Picture, Slots, placement_text, typed_number};
 use crate::source::{Source, mean, reshaped};
@@ -174,7 +175,8 @@ impl Session {
     }
 
     pub(super) fn place_picture(&mut self, slot: usize, placement: Option<PicturePlacement>) {
-        if let Some(placement) = placement
+        let fit = self.fit(slot);
+        if let Some(placement) = placement.map(|placement| within_reach(placement, fit))
             && let Some(slot) = self.artwork.slots.get_mut(slot)
             && slot.placement != placement
         {
@@ -321,16 +323,24 @@ impl Session {
     fn derivative_at(&self, at: DVec2) -> Option<DMat2> {
         let size = self.picture_size()?;
         let shown = self.shown.as_ref()?;
-        let tile = self.edited.as_ref()?.tile;
-        let scale = self.scale(shown);
-        derivative(&shown.renderer, self.pixels(shown, at), tile, size)
+        let edited = self.edited.as_ref()?;
+        let scale = self.scale(shown) * self.fit(edited.slot);
+        derivative(&shown.renderer, self.pixels(shown, at), edited.tile, size)
             .map(|derivative| derivative * (1.0 / scale))
     }
 
     fn derivative(&self) -> Option<DMat2> {
         let edited = self.edited.as_ref()?;
         let spot = edited.spot.as_ref()?;
-        derivative(&spot.renderer, spot.at, edited.tile, self.picture_size()?)
+        let seen = derivative(&spot.renderer, spot.at, edited.tile, self.picture_size()?)?;
+        Some(seen * (1.0 / self.fit(edited.slot)))
+    }
+
+    fn fit(&self, slot: usize) -> f64 {
+        let picture = self.artwork.slots.shown_picture(slot);
+        picture.map_or(1.0, |Picture { image, .. }| {
+            self.fits.scale(slot, [image.width(), image.height()])
+        })
     }
 
     pub(super) fn nudge(&mut self, direction: DVec2) -> bool {
@@ -383,7 +393,9 @@ impl Session {
         let picture = &self.artwork.slots.shown_picture(slot)?.image;
         let renderer = &self.shown_tiles()?.renderer;
         let colour = u32::try_from(slot).ok()?;
-        renderer.picture_outline(colour, picture.width(), picture.height())
+        let outline = renderer.picture_outline(colour, picture.width(), picture.height())?;
+        let fit = self.fit(slot);
+        Some(outline.into_iter().map(|corner| corner / fit).collect())
     }
 
     fn adjust(&mut self, change: impl FnOnce(PicturePlacement) -> Option<PicturePlacement>) {
@@ -493,13 +505,16 @@ fn derivative(
 mod tests {
     use std::sync::Arc;
 
-    use escher_render::{Colour, HyperbolicModel, Image, Location, PicturePlacement, encode_png};
+    use escher_render::{
+        Colour, HyperbolicModel, Image, Location, Paint, PicturePlacement, RenderOptions, Renderer,
+        encode_png,
+    };
     use glam::{DMat2, DVec2};
 
     use super::{derivative, mean};
     use crate::outline::{Outline, Seen, Spot, Trace};
-    use crate::session::tests::{MIDDLE, SIZE, apply, session, shown};
-    use crate::session::{Action, Area, DragPath, Session};
+    use crate::session::tests::{MIDDLE, SIZE, apply, search, session, shown};
+    use crate::session::{Action, Area, DragPath, Session, Shown};
     use crate::slots::{Picture, placement_text};
     use crate::ui::{Command, Grip, PlacementField};
 
@@ -759,16 +774,89 @@ mod tests {
         assert!(session.derivative().is_none());
     }
 
+    fn drawn(session: &Session) -> Shown {
+        let request = session.request().expect("a symmetry is shown");
+        let frame = shown(session, session.laid, f64::from(request.width) / SIZE.x);
+        let fill = request.fill().expect("the fill is valid");
+        let options = RenderOptions::builder(fill)
+            .size(request.width, request.height)
+            .view(session.view())
+            .build();
+        let options = options.expect("the options are valid");
+        let renderer = Renderer::new(&request.symmetry.domain, options);
+        Shown {
+            renderer: Arc::new(renderer.expect("the domain has a renderer")),
+            ..frame
+        }
+    }
+
+    fn on_a_small_polygon() -> (Session, DVec2) {
+        let mut session = session("*632");
+        session.choose_tiles(Some(2));
+        search(&mut session);
+        for slot in 0..session.slots().active() {
+            put_picture(&mut session, slot);
+        }
+        let frame = drawn(&session);
+        assert!(session.show(frame));
+        let renderer = Arc::clone(&session.shown.as_ref().expect("a frame is shown").renderer);
+        let is_small = |at| renderer.locate(at, 1, 1).is_some_and(|at| at.colour() > 0);
+        let at = places().find(|&at| is_small(at) && inside(&session, at, at + STEP));
+        (session, at.expect("a triangle is large"))
+    }
+
+    #[test]
+    fn drag_that_left_a_small_polygon_goes_on_at_the_speed_of_its_fit() {
+        let (session, at) = on_a_small_polygon();
+        drag_out_of_the_tile(session, at, 0.6);
+    }
+
+    #[test]
+    fn wheel_turns_and_scales_a_small_polygon_about_its_middle() {
+        let (mut session, at) = on_a_small_polygon();
+        click(&mut session, at);
+        let slot = session.selected();
+        let picture = u32::try_from(slot).expect("there are few slots");
+        let shown = session.shown.as_ref().expect("a frame is shown");
+        let [width, height] = PICTURE;
+        let outline = shown.renderer.picture_outline(picture, width, height);
+        let middle = mean(&outline.expect("the polygon has an outline"));
+        assert!(middle.length() > 0.01, "{middle}");
+        let paint = |session: &Session| {
+            let request = session.request().expect("a symmetry is shown");
+            match request.paints[slot] {
+                Paint::Placed { placement, .. } => placement,
+                _ => panic!("the slot shows a picture"),
+            }
+        };
+        let under = shown_at(paint(&session), middle);
+        for change in [
+            |session: &mut Session| session.turn_picture(60.0),
+            |session: &mut Session| session.scale_picture(-300.0),
+        ] {
+            let before = paint(&session);
+            change(&mut session);
+            assert_ne!(paint(&session), before);
+            assert!(shown_at(paint(&session), middle).distance(under) < 1.0e-9);
+        }
+    }
+
     #[test]
     fn drag_that_left_its_tile_goes_on_with_the_derivative_at_the_outline() {
-        let mut session = with_pictures("*442");
+        let session = with_pictures("*442");
         let at = places()
             .filter(|&at| at.distance(MIDDLE) < 60.0)
             .find(|&at| inside(&session, at, at + STEP))
             .expect("a tile is large");
+        drag_out_of_the_tile(session, at, 1.0);
+    }
+
+    fn drag_out_of_the_tile(mut session: Session, at: DVec2, most: f64) {
         let slope = slope(&session, at).expect("the tile shows a picture");
         click(&mut session, at);
         let slot = session.selected();
+        let fit = session.fit(slot);
+        assert!(fit <= most, "{fit}");
         let far = places()
             .find(|&far| !inside(&session, at, far))
             .expect("there is another tile");
@@ -780,7 +868,7 @@ mod tests {
             width: 800,
             height: 600,
         });
-        let frame = shown(&session, 1, 2.0);
+        let frame = drawn(&session);
         let renderer = Arc::clone(&frame.renderer);
         assert!(session.show(frame));
         session.drag(far + STEP, DragPath::Free);
@@ -800,7 +888,7 @@ mod tests {
         session.drag(far + STEP + DVec2::X, DragPath::Free);
         let moved = placement(&session, slot).offset() - start.offset();
         assert_ne!(start, before);
-        assert!(moved.distance(slope * DVec2::X) < 1.0e-6, "{moved}");
+        assert!((fit * moved).distance(slope * DVec2::X) < 1.0e-6, "{moved}");
     }
 
     #[test]

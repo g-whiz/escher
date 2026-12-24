@@ -9,7 +9,7 @@ use rayon::slice::ParallelSliceMut as _;
 use rayon::{ThreadPool, ThreadPoolBuilder};
 use slint::{Rgb8Pixel, SharedPixelBuffer};
 
-use crate::colourings::{PreviewOrder, Previews};
+use crate::choices::{PreviewOrder, Previews};
 use crate::error::{Error, Result};
 use crate::gallery::{Entry, entries};
 use crate::mailbox::{Delivery, Mailbox};
@@ -116,12 +116,12 @@ impl RenderWorker {
         let Some(previews) = &mut self.previews else {
             return false;
         };
-        let Some(index) = previews.left.pop_front() else {
+        let Some(place) = previews.left.pop_front() else {
             return false;
         };
-        match previews.draw(&self.pool, index, || self.work.has_news()) {
+        match previews.draw(&self.pool, place, || self.work.has_news()) {
             Some(preview) => self.sender.tell(|news| news.previews.push(preview)),
-            None => previews.left.push_front(index),
+            None => previews.left.push_front(place),
         }
         true
     }
@@ -416,7 +416,7 @@ mod tests {
     use rayon::ThreadPoolBuilder;
 
     use super::{Drawn, RenderWorker, Work};
-    use crate::colourings::{PreviewOrder, Previewed, Previews};
+    use crate::choices::{Place, PreviewOrder, Previewed, Previews};
     use crate::gallery::{Entry, entries};
     use crate::look::Look;
     use crate::mailbox::Mailbox;
@@ -641,11 +641,15 @@ mod tests {
             of: Previewed {
                 symmetry,
                 model: HyperbolicModel::Disk,
+                tiling: None,
                 list: Arc::new(list.expect("the search runs")),
             },
-            side: 24,
-            left: left.into_iter().collect(),
+            left: left.into_iter().map(place).collect(),
         }
+    }
+
+    fn place(index: usize) -> Place {
+        Place { index, side: 24 }
     }
 
     fn ask(worker: &RenderWorker, previews: Previews) {
@@ -680,7 +684,7 @@ mod tests {
         let drawn: Vec<_> = news
             .previews
             .iter()
-            .map(|drawn| (drawn.set, drawn.index))
+            .map(|drawn| (drawn.set, drawn.place.index))
             .collect();
         assert_eq!(drawn, [(1, 0), (2, 7)]);
         assert!(news.thumbnails.is_empty());
@@ -728,14 +732,8 @@ mod tests {
                 }
                 let of = order.of.clone();
                 let left = VecDeque::new();
-                let side = order.side;
                 work.put(|work| {
-                    work.previews = Some(PreviewOrder::Draw(Previews {
-                        set,
-                        of,
-                        side,
-                        left,
-                    }));
+                    work.previews = Some(PreviewOrder::Draw(Previews { set, of, left }));
                 });
                 std::thread::sleep(Duration::from_millis(1));
             }
@@ -762,7 +760,7 @@ mod tests {
         let drawn = worker.sender.take().previews;
         let drawn: Vec<_> = drawn
             .iter()
-            .map(|preview| (preview.set, preview.index))
+            .map(|preview| (preview.set, preview.place.index))
             .collect();
         assert_eq!(drawn, [(1, 5)]);
         work.put(|work| work.previews = Some(PreviewOrder::Stop));
@@ -780,7 +778,7 @@ mod tests {
         let drawn = worker.sender.take().previews;
         let drawn: Vec<_> = drawn
             .iter()
-            .map(|preview| (preview.index, preview.picture.is_ok()))
+            .map(|preview| (preview.place.index, preview.picture.is_ok()))
             .collect();
         assert_eq!(drawn, [(99, false), (0, true)]);
     }
@@ -790,13 +788,10 @@ mod tests {
         let worker = worker();
         let mut previews = previews(1, []);
         let draw = |previews: &Previews, index| {
-            let preview = previews.draw(&worker.pool, index, || false);
+            let preview = previews.draw(&worker.pool, place(index), || false);
             let preview = preview.expect("nothing stops the drawing");
             let pixels = preview.picture.expect("the preview is drawn");
-            assert_eq!(
-                (pixels.width(), pixels.height()),
-                (previews.side, previews.side)
-            );
+            assert_eq!((pixels.width(), pixels.height()), (24, 24));
             pixels.as_bytes().to_vec()
         };
         let domain = &previews.of.symmetry.domain;
@@ -817,7 +812,7 @@ mod tests {
             .expect("the options are valid");
         let renderer = Renderer::new(domain, options).expect("the domain has a renderer");
         assert_eq!(draw(&previews, 5), renderer.render().0);
-        assert!(previews.draw(&worker.pool, 5, || true).is_none());
+        assert!(previews.draw(&worker.pool, place(5), || true).is_none());
 
         previews.of.symmetry = request("*642", 1, 1).symmetry;
         let domain = &previews.of.symmetry.domain;
@@ -829,11 +824,72 @@ mod tests {
     }
 
     #[test]
+    fn large_preview_shows_the_small_one_and_stops_for_the_canvas() {
+        let mut worker = worker();
+        let work = Arc::clone(&worker.work);
+        let large = Place { index: 5, side: 96 };
+        let mut order = previews(1, [5]);
+        order.left.push_front(large);
+        worker.previews = Some(order);
+        work.put(|work| work.request = Some(request("*442", 40, 30)));
+        worker.draw_thumbnail();
+        assert!(worker.sender.take().previews.is_empty());
+        assert!(matches!(
+            worker.next(Some(Duration::from_millis(1))),
+            Event::Request(_)
+        ));
+        worker.draw_thumbnail();
+        worker.draw_thumbnail();
+        let drawn = worker.sender.take().previews;
+        assert_eq!(drawn.len(), 2);
+        assert_eq!((drawn[0].place, drawn[1].place), (large, place(5)));
+        let [large, small] = [&drawn[0], &drawn[1]].map(|preview| {
+            let pixels = preview.picture.as_ref().expect("the preview is drawn");
+            (pixels.width(), pixels.as_bytes().to_vec())
+        });
+        assert_eq!((large.0, small.0), (96, 24));
+        let at = |(side, bytes): &(u32, Vec<u8>), row: u32, column: u32| {
+            let scale = side / 24;
+            let pixel = (row * scale + scale / 2) * side + column * scale + scale / 2;
+            let start = usize::try_from(3 * pixel).expect("the image is small");
+            [bytes[start], bytes[start + 1], bytes[start + 2]]
+        };
+        let places = (0..24).flat_map(|row| (0..24).map(move |column| (row, column)));
+        let alike =
+            places.filter(|&(row, column)| at(&large, row, column) == at(&small, row, column));
+        assert!(alike.count() > 24 * 24 / 2);
+    }
+
+    #[test]
+    fn previews_of_arrangements_differ_and_tell_a_mirrored_neighbour() {
+        let worker = worker();
+        let mut previews = previews(1, []);
+        let tiling = Arc::new(previews.of.symmetry.tilings[0].clone());
+        let list = tiling.arrangements(1, SearchBudget::DEFAULT);
+        previews.of.list = Arc::new(list.expect("the search runs"));
+        previews.of.tiling = Some(Arc::clone(&tiling));
+        let list = Arc::clone(&previews.of.list);
+        let mut shown = BTreeSet::new();
+        for (index, found) in list.list().iter().enumerate() {
+            let preview = previews.draw(&worker.pool, Place { index, side: 110 }, || false);
+            let preview = preview.expect("nothing stops the drawing");
+            let arrangement = tiling.arrangement(found.clone()).expect("it fits");
+            assert_eq!(preview.is_mirrored, arrangement.has_mirrored_neighbour());
+            let pixels = preview.picture.expect("the preview is drawn");
+            let ground = default_colours(1).expect("there is a colour")[0].to_srgb8();
+            let colours = pixels.as_bytes().as_chunks::<3>().0;
+            assert!(colours.contains(&ground) && colours.contains(&[0x10; 3]));
+            shown.insert(pixels.as_bytes().to_vec());
+        }
+        assert_eq!((list.list().len(), shown.len()), (16, 16));
+    }
+
+    #[test]
     fn preview_has_a_border_unless_the_colours_of_a_flat_tiling_show_its_tiles() {
         let worker = worker();
         let mut previews = previews(1, []);
         let darkest = |previews: &Previews| {
-            let preview = previews.draw(&worker.pool, 0, || false);
+            let preview = previews.draw(&worker.pool, place(0), || false);
             let preview = preview.expect("nothing stops the drawing");
             let pixels = preview.picture.expect("the preview is drawn");
             let bytes = pixels.as_bytes().as_chunks::<3>().0;

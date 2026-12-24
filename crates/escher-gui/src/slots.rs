@@ -2,6 +2,7 @@ use std::rc::Rc;
 
 use escher_render::{Colour, Image, Paint, PicturePlacement};
 
+use crate::fit::{Fits, fitted};
 use crate::ui::PlacementField;
 
 #[derive(Clone, Debug)]
@@ -161,14 +162,18 @@ impl Slots {
         self.get(index).is_some_and(|slot| slot.picture.is_some())
     }
 
-    pub(crate) fn paints(&self) -> Vec<Paint> {
+    pub(crate) fn paints(&self, fits: &Fits) -> Vec<Paint> {
         self.list
             .iter()
             .take(self.active)
-            .map(|slot| match &slot.picture {
+            .enumerate()
+            .map(|(index, slot)| match &slot.picture {
                 Some(picture) if self.pictures == Pictures::Shown => Paint::Placed {
                     image: picture.image.clone(),
-                    placement: slot.placement,
+                    placement: fitted(
+                        slot.placement,
+                        fits.scale(index, [picture.image.width(), picture.image.height()]),
+                    ),
                     backing: Some(slot.colour),
                 },
                 _ => Paint::Solid(slot.colour),

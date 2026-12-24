@@ -67,3 +67,20 @@ fn a_default_arrangement_is_found_again_by_its_table() {
         );
     }
 }
+
+#[test]
+fn an_arrangement_from_the_list_of_a_tiling_is_found_again_by_its_table() {
+    let domain = domain("*632");
+    for tiling in PolygonTiling::all(&domain).expect("the polygons exist") {
+        let pictures = *tiling.picture_counts().first().expect("pictures can occur");
+        let found = tiling.arrangements(pictures, SearchBudget::DEFAULT);
+        let found = found.expect("the search runs");
+        assert_each_is_found_by_its_table(&found);
+        for listed in found.list() {
+            let arrangement = tiling.arrangement(listed.clone());
+            let arrangement = arrangement.expect("the arrangement is listed");
+            let entries = table_entries(arrangement.colouring());
+            assert_eq!(find_by_table(&found, &entries), Some(listed));
+        }
+    }
+}

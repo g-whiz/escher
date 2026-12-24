@@ -167,7 +167,7 @@ fn placeless(session: &Session) -> &'static str {
             "Finding its place"
         }
         Tiles::Polygons {
-            arrangement: Arrangement::Plain,
+            arrangement: Arrangement::Plain(_),
             ..
         } => "No place on plain colours",
         Tiles::Polygons { .. } => "No place on these polygons",
@@ -179,7 +179,9 @@ fn hint(session: &Session) -> &'static str {
     if slots.pictures() == Pictures::Refused {
         match session.tiles() {
             Tiles::Basic(_) => "This symmetry takes no pictures.",
-            Tiles::Polygons { .. } if session.no_pictures().is_none() => {
+            Tiles::Polygons { .. }
+                if session.no_pictures().is_none() || session.offers_arrangements() =>
+            {
                 "Plain colours are chosen. To use pictures, choose them with the button Tiles."
             }
             Tiles::Polygons { .. } => {

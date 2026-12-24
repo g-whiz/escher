@@ -1145,6 +1145,90 @@ impl WholeFaceFill {
         })
     }
 
+    /// Returns the outline of the polygon through which the faces of a picture
+    /// show an image of the given size, with the pictures counted from 0.
+    ///
+    /// Use it to place an image before a renderer exists. The outline is that
+    /// of [`Renderer::picture_outline`](crate::Renderer::picture_outline),
+    /// which defines its positions. Returns `None` for a picture that the
+    /// arrangement does not have and for an image without a pixel.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use escher_domain::FundamentalDomain;
+    /// use escher_group::{SearchBudget, free_classes_of_index};
+    /// use escher_render::{Colour, Paint, WholeFace, WholeFaceFill, Wythoff};
+    /// use escher_signature::Signature;
+    ///
+    /// let domain = FundamentalDomain::build(&"*632".parse::<Signature>()?)?;
+    /// let faces = WholeFace::new(&domain, Wythoff::new(&domain, [false, false, true])?)?;
+    /// let found = free_classes_of_index(
+    ///     faces.presentation(),
+    ///     faces.stabilizer(),
+    ///     faces.index(),
+    ///     SearchBudget::DEFAULT,
+    /// )?;
+    /// let arrangement = found.list().first().ok_or("no arrangement")?.clone();
+    /// let paints = vec![Paint::Solid(Colour::WHITE); 3];
+    /// let fill = WholeFaceFill::new(faces, arrangement, paints)?;
+    /// let sides = |picture| fill.picture_outline(picture, 64, 48).map(|outline| outline.len());
+    /// assert_eq!([sides(0), sides(1), sides(2), sides(3)], [Some(6), Some(3), Some(3), None]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[must_use]
+    pub fn picture_outline(&self, picture: u32, width: u32, height: u32) -> Option<Vec<DVec2>> {
+        let picture = usize::try_from(picture).ok()?;
+        let polygon = self.polygons.get(picture)?;
+        Placement::arrangement(&self.polygons, width, height)
+            .get(picture)?
+            .outline(polygon)
+    }
+
+    /// Returns the scale of a [`PicturePlacement`](crate::PicturePlacement)
+    /// that fits an image of the given size to the faces of its own type, with
+    /// the pictures counted from 0.
+    ///
+    /// All pictures of an arrangement lie in their images at one scale, which
+    /// fits the largest polygon, so a small polygon shows only the middle of
+    /// its image. At the scale returned, the polygons with the same number of
+    /// sides fill the image as far as every one of them fits. The scale is at
+    /// most 1, and it is 1 for the pictures that set the common scale and thus
+    /// for every picture of a regular tiling. Returns `None` for a picture
+    /// that the arrangement does not have and for an image without a pixel.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use escher_domain::FundamentalDomain;
+    /// use escher_group::{SearchBudget, free_classes_of_index};
+    /// use escher_render::{Colour, Paint, WholeFace, WholeFaceFill, Wythoff};
+    /// use escher_signature::Signature;
+    ///
+    /// let domain = FundamentalDomain::build(&"*632".parse::<Signature>()?)?;
+    /// let faces = WholeFace::new(&domain, Wythoff::new(&domain, [false, false, true])?)?;
+    /// let found = free_classes_of_index(
+    ///     faces.presentation(),
+    ///     faces.stabilizer(),
+    ///     faces.index(),
+    ///     SearchBudget::DEFAULT,
+    /// )?;
+    /// let arrangement = found.list().first().ok_or("no arrangement")?.clone();
+    /// let paints = vec![Paint::Solid(Colour::WHITE); 3];
+    /// let fill = WholeFaceFill::new(faces, arrangement, paints)?;
+    /// assert_eq!(fill.picture_fit(0, 64, 48), Some(1.0));
+    /// assert!(fill.picture_fit(1, 64, 48).is_some_and(|scale| scale < 0.6));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[must_use]
+    pub fn picture_fit(&self, picture: u32, width: u32, height: u32) -> Option<f64> {
+        let picture = usize::try_from(picture).ok()?;
+        if width == 0 || height == 0 || picture >= self.polygons.len() {
+            return None;
+        }
+        Some(Placement::fit(&self.polygons, picture, width, height))
+    }
+
     pub(crate) fn wythoff(&self) -> &Wythoff {
         &self.face.wythoff
     }
@@ -1186,13 +1270,6 @@ impl WholeFaceFill {
             Placement::arrangement(&self.polygons, width, height)[picture].relative(flat)
         });
         (picture, position)
-    }
-
-    pub(crate) fn outline(&self, picture: usize, width: u32, height: u32) -> Option<Vec<DVec2>> {
-        let polygon = self.polygons.get(picture)?;
-        Placement::arrangement(&self.polygons, width, height)
-            .get(picture)?
-            .outline(polygon)
     }
 
     pub(crate) fn value(

@@ -97,7 +97,7 @@ The file stores a default colouring as the colouring that it is, because another
 
 PRJ-5. The text part MUST name the format and a version, a whole number from 1. A change MUST raise the version when it adds, removes, or reinterprets a value, also when it renumbers the sides or corners of a domain, because the tables and marks then mean something else.
 
-A change that widens the accepted range of any stored value MUST also raise the version, whichever crate or program checks that range, because an older Escher would otherwise call the file invalid and not newer. A change that narrows one MUST say what happens to the values that older versions allowed. A test notices a changed limit only where the schema states it, so not for the numbers in a signature, the shape parameters, and the ranges of the program.
+A change that widens the accepted range of any stored value, such as the set of signatures that Escher draws, MUST also raise the version, whichever crate or program checks that range. An older Escher would otherwise refuse the file without saying that a newer one made it. A change that narrows one MUST say what happens to the values that older versions allowed. A test notices a changed limit only where the schema states it, so not for the numbers in a signature, the shape parameters, and the ranges of the program.
 
 PRJ-6. The reader MUST check the format, then the version, and only then the other fields and entries, and MUST refuse a newer version with a message that a newer Escher made the file, because everything else could have a new form. Every version therefore keeps the entry `project.json`, stored in a ZIP archive, with these two fields.
 

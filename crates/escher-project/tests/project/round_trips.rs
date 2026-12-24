@@ -4,7 +4,7 @@ use std::sync::{Arc, LazyLock};
 use escher_domain::parameters;
 use escher_group::SearchBudget;
 use escher_project::{
-    ErrorKind, FoundResult, Look, Page, PageShape, Picture, PolygonArrangement, Project, Slot,
+    ErrorKind, FoundResult, Look, Page, PageShape, Picture, Project, Slot, StoredArrangement,
     Symmetry, TileColouring, Tiles, write,
 };
 use escher_render::{Colour, HyperbolicModel, PicturePlacement, Shading, View};
@@ -30,8 +30,8 @@ static TILES: LazyLock<Vec<Tiles>> = LazyLock::new(|| {
     tiles.extend(found.map(|found| Tiles::Colouring(TileColouring::Found(found))));
     let arrangements = arranged
         .iter()
-        .map(|arrangement| PolygonArrangement::Found(FoundResult::new(arrangement)))
-        .chain([PolygonArrangement::Plain, PolygonArrangement::Default]);
+        .map(|arrangement| StoredArrangement::Found(FoundResult::new(arrangement)))
+        .chain([StoredArrangement::Plain, StoredArrangement::Default]);
     for (place, arrangement) in arrangements.enumerate() {
         let marks = [1, 2, 4].map(|digit| (place % 7 + 1) & digit != 0);
         tiles.push(Tiles::Polygons { marks, arrangement });

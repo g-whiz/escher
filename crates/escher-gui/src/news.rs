@@ -1,7 +1,7 @@
 use core::fmt;
 use std::sync::Arc;
 
-use crate::colourings::Preview;
+use crate::choices::Preview;
 use crate::export::Exported;
 use crate::files::{Chosen, Opened};
 use crate::mailbox::Mailbox;

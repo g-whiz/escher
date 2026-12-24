@@ -8,13 +8,13 @@
 
 ## 1. Scope
 
-This document specifies the first iteration of the graphical user interface (GUI) of Escher, which runs on Linux and renders on the central processing unit (CPU). A part marked with a milestone of Section 12, such as (G10), is planned. When the mark is on a heading, it covers the whole section. Every other part exists.
+This document specifies the first iteration of the graphical user interface (GUI) of Escher, which runs on Linux and renders on the central processing unit (CPU). A part marked with a milestone of Section 12, such as (G13), is planned. When the mark is on a heading, it covers the whole section. Every other part exists.
 
 The core has these parts, and Section 12 lists the later steps:
 
 - Choice of a symmetry, by its signature or from thumbnails.
 - View control: pan, zoom, rotation, turning the sphere, and the hyperbolic models.
-- Plain and picture fills on the basic tiles, in a colouring that the artist chooses, and on the polygons that the basic tiles form.
+- Plain and picture fills on the basic tiles and on the polygons that they form, in a colouring or an arrangement that the artist chooses.
 - Placing pictures by dragging.
 - The shape of the tiles, by sliders.
 - The look: the border, the background, and the shading of the ball.
@@ -64,8 +64,8 @@ The terms view, home view, screen map, pan limit, picture placement, mask polygo
 | Pictures and their placement carry over to a new symmetry where they fit, and extra tiles start with plain colours | Owner |
 | Slint under `GPL-3.0-only`, with the licences and duplicate crates that it needs | Owner |
 | At most 12 colours or pictures in the window (Section 6.6) | Owner |
-| Previews in the default colours, and a larger one for the preview under the pointer (Section 6.6, G10) | Owner |
-| In the window, a picture on one of several kinds of polygon starts fitted to its own polygon, and not at the one scale of `DEC-144` (G10) | Owner |
+| Previews in the default colours, and a larger one for the preview under the pointer (Section 6.6) | Owner |
+| In the window, a picture on one of several kinds of polygon starts fitted to its own polygon, and not at the one scale of `DEC-144` (Section 6.3) | Owner |
 | `Ctrl+O` opens a project, and `Ctrl+Shift+O` a picture (G13) | Owner |
 | A project holds the original picture files with their metadata, and `README.md` will warn about it (G13) | Owner |
 | Moving, turning, or zooming the view does not make a project unsaved (G13) | Owner |
@@ -80,7 +80,7 @@ The crate `escher-gui` holds the window, the application state, the threads, and
 
 When the window cannot open, a thread cannot start, or the event loop fails later, `run` writes the reason to standard error and returns a failure status, because no window is left to show it. `ErrorKind` names these causes `Window`, `Threads`, and `EventLoop`.
 
-`escher-scene` lists the tilings by polygons, chooses their default arrangement, lists the colourings, and makes fills from a colouring that a search has already found (Sections 5.1 and 6.3 of `docs/design/scene.md`). Only the GUI needs these, but that crate holds the rules for colours, colourings, and arrangements. For the choice of an arrangement, it gains fills from any arrangement that a search has already found (G10).
+`escher-scene` lists the tilings by polygons, chooses their default arrangement, lists the colourings and the arrangements, and makes fills from one that a search has already found (Sections 5.1 and 6.3 of `docs/design/scene.md`). Only the GUI needs these, but that crate holds the rules for colours, colourings, and arrangements.
 
 The crate `escher-project` reads and writes project files, as `docs/design/project.md` specifies. The window does not use it yet (G13).
 
@@ -128,6 +128,15 @@ GUI-10. A change of symmetry or tiles MUST NOT discard a picture or its placemen
 ### 6.3. Default Fill of Polygons
 
 The window offers the polygons of each tiling that `PolygonTiling::all` lists. Where `takes_pictures` is true, their default is the arrangement of `default_arrangement` (SCN-13 of `docs/design/scene.md`). Otherwise, it is one plain colour for each kind, and no search runs. The polygons also have these plain colours when the search finds no arrangement.
+
+GUI-36. At a scale of 100 percent, a picture MUST be just large enough to cover its polygon with the margin of a mask, whatever other polygons the tiling has. The one scale of `DEC-144` follows the largest polygons, so a small polygon would otherwise show only the middle of its picture.
+
+Every placement in the document counts from this size. The default placement, to which "Reset" in the source panel returns, is therefore 100 percent with no offset and no turn on every polygon.
+
+For the renderer, the window multiplies the offset and the scale by the fit that `WholeFaceFill::picture_fit` gives (Section 5.39 of `docs/design/render.md`). It divides the outline and the derivative of Sections 7.2 and 7.3 by the fit. For basic tiles, the fit is 1. Two limits follow:
+
+- Kinds with the same number of sides share one fit, so the smaller of them shows less of its picture.
+- The least scale of the renderer, 5 percent, applies after the fit, so on a small polygon the artist cannot go down to 5 percent.
 
 ### 6.4. Undo and Redo
 
@@ -194,27 +203,27 @@ The shape is part of the artwork, so two shapes of one signature differ for undo
 
 ### 6.6. Choice of Tiles
 
-The tiles panel shows small previews to choose from, because an artist chooses by looking and an id says nothing about the picture. Everything in this section about choosing among arrangements is planned (G10). The panel has two parts:
+The tiles panel shows small previews to choose from, because an artist chooses by looking and an id says nothing about the picture. The panel has two parts:
 
 1. The list "Tiling", with "Basic tiles" and the tilings by polygons, each with its name, such as "Heptagons {7,3}", or "Heptagons and triangles" for several kinds. It is shown where polygons are available.
-2. For the basic tiles, the numbers of colours and the colourings with the selected number. For several kinds of polygon, the choice "Fill with". For all polygons, the numbers of pictures and the arrangements with the selected number (G10).
+2. For the basic tiles, the numbers of colours and the colourings with the selected number. For several kinds of polygon, the choice "Fill with". For all polygons, the numbers of pictures and the arrangements with the selected number.
 
-The numbers of colours go from 1 to 12, and those of pictures are the ones up to 12 that can occur, which `arrangement_indices` gives without a search (SCN-9 of `docs/design/scene.md`). The limit of 12 is `MOST_DEFAULT_COLOURS` of `escher-scene`, the number of default colours (SCN-2 of that document). The searches allow more (Section 6.1 of that document and Section 7.12 of `docs/design/group.md`), and `escher render` draws more colours or pictures when the user gives them with `--colours`. Once the search of a number is complete, the number says how many colourings or arrangements it has, or is disabled when it has none.
+The numbers of colours go from 1 to 12, and those of pictures are the ones up to 12 that can occur, which `picture_counts` gives without a search (Section 6.3 of `docs/design/scene.md`). The limit of 12 is `MOST_DEFAULT_COLOURS` of `escher-scene`, the number of default colours (SCN-2 of that document). The searches allow more (Section 6.1 of that document and Section 7.12 of `docs/design/group.md`), and `escher render` draws more colours or pictures when the user gives them with `--colours`. Once the search of a number is complete, the number says how many colourings or arrangements it has, or is disabled when it has none.
 
-The selected number is no part of the artwork. It is that of the present tiles when the panel opens and after each change of the tiles or the symmetry, also by undo, redo, or the result of a search for the canvas, so the panel shows what the canvas does. Hiding the side panels counts as closing the panel. Polygons in plain colours have no number, so the panel selects the lowest one that is not disabled (G10). Each preview shows its id in small grey text, for users of `escher render`.
+The selected number is no part of the artwork. It is that of the present tiles when the panel opens and after each change of the tiles or the symmetry, also by undo, redo, or the result of a search for the canvas, so the panel shows what the canvas does. Hiding the side panels counts as closing the panel. Polygons in plain colours have no number, so the panel selects the lowest one that is not disabled. Each preview shows its id in small grey text, for users of `escher render`.
 
 The colourings are those of `COLOURING_SET` and the one with a single colour. Every colouring takes pictures when the domain does.
 
 "Fill with" offers two ways to fill a tiling with several kinds of polygon:
 
 - "Plain colours": one colour for each kind, with one slot for each. This way takes no pictures, because the Wythoff fill takes none (Section 5.27 of `docs/design/render.md`).
-- "Pictures": an arrangement, with one slot for each picture. One kind can need several pictures, and their number follows from the tiling (Section 6.1 of `docs/design/scene.md`). For example, the hexagons and triangles of `*632` need at least 1 and 2, but all three kinds of `*732` together need 41, so only the plain colours remain there.
+- "Pictures": an arrangement, with one slot for each picture. One kind can need several pictures, and the least number follows from the tiling (Section 6.1 of `docs/design/scene.md`). For example, the hexagons and triangles of `*632` need at least 1 and 2, but all three kinds of `*732` together need 41, so only the plain colours remain there.
 
-When only the plain colours remain (Section 6.3), "Pictures" is disabled, with the reason below it.
+"Pictures" takes the arrangement that the polygons had before the plain colours, which the tiles keep, or else the default one. It is disabled, with the reason below it, when there is neither (Section 6.3). A click on a preview takes the arrangement shown, also from plain colours and while "Pictures" is disabled. The note says so once the panel has found an arrangement after the search for the default stopped or failed.
 
-GUI-27. The preview of an arrangement MUST show a figure without symmetry in each polygon, because arrangements can differ only in how they turn and mirror a picture, which plain colours do not show. A mark shows the arrangements with a mirrored neighbour. The preview of a colouring shows plain colours. All previews use the default colours, the home view, and the present shape and hyperbolic model, so a change of a slot or the view draws none again.
+GUI-27. The preview of an arrangement MUST show a figure without symmetry, a letter F, in each polygon, because arrangements can differ only in how they turn and mirror a picture, which plain colours do not show. These previews are larger than those of colourings, so that the figure stays readable, and the word "mirrored" marks an arrangement with a mirrored neighbour. The preview of a colouring shows plain colours. All previews use the default colours, the home view, and the present shape and hyperbolic model, so a change of a slot or the view draws none again.
 
-With many colours in the hyperbolic plane, neighbouring previews can look nearly alike, because the colourings can differ only near the rim. The artist then tells them apart by their ids, on the canvas, and in a larger preview, which appears while the pointer is over a small one (G10).
+While the pointer is over a preview, a larger one appears beside the panel, over the canvas, because with many colours in the hyperbolic plane, neighbouring previews can differ only near the rim. It takes no pointer events, so it never comes between the pointer and the window. Where even the larger previews look alike, such as those of `8a` and `8b` of `*22222`, the artist tells the colourings apart by their ids and on the canvas.
 
 GUI-28. A preview MUST appear only for a colouring or an arrangement that a search has found, and the choice MUST use that result. The choice then applies at once, and only the default arrangement of a tiling still makes the canvas wait (Section 8.2).
 
@@ -330,7 +339,7 @@ The arrow keys and the turn of a picture act as seen on the edited tile, also wh
 
 ### 7.3. Source Panel
 
-The source panel appears when the selected slot shows a picture. It edits the same placement as the canvas, for exact work. It shows the whole picture at a fixed position, with the outline of the part that the tile shows over it. The outline is that of `Renderer::picture_outline` (Section 5.39 of `docs/design/render.md`) under the inverse of the picture placement. A drag inside the outline moves it, a drag on a corner scales it about its centre, and a drag outside it turns it about its centre.
+The source panel appears when the selected slot shows a picture. It edits the same placement as the canvas, for exact work. It shows the whole picture at a fixed position, with the outline of the part that the tile shows over it. The outline is that of `Renderer::picture_outline` (Section 5.39 of `docs/design/render.md`) under the inverse of the picture placement, divided by the fit of GUI-36. A drag inside the outline moves it, a drag on a corner scales it about its centre, and a drag outside it turns it about its centre.
 
 The panel applies the inverse of these movements to the picture placement. The numeric fields show the placement itself, with the offset and the scale in percent and the angle in degrees. Every control that changes a placement takes the nearest accepted one from `PicturePlacement::nearest` (Section 5.20 of `docs/design/render.md`), so a drag stops at a limit and a typed value moves to it. The fields accept a decimal comma. A text that is not a number leaves the placement as it was and shows a message below the fields. Enter on the shown text changes nothing, because that text is rounded.
 
@@ -348,9 +357,9 @@ The panel applies the inverse of these movements to the picture placement. The n
 | A file dialog returns nothing | A note that nothing was chosen, and that a path can be typed if no dialog appeared. It appears below the path field of the right panel, or below the button that opened the dialog in the export panel and the project panel (G13) |
 | The symmetry or the polygons take no pictures, or the artist chose plain colours for the polygons | A note below the slot list |
 | The chosen tiles wait for a search | The canvas of Section 8.2, and "Finding the arrangement" in the status line. The controls stay active, but no export can start (GUI-14), as a note in the export panel explains |
-| Such a search fails, finds nothing, or stops at its limit | The polygons in one plain colour for each kind, with the pictures greyed. The status line gives the reason, and so does the tiles panel for several kinds. After a stopped search, it says that an arrangement may exist |
+| Such a search fails, finds nothing, or stops at its limit | The polygons in one plain colour for each kind, with the pictures greyed. The status line gives the reason, and so does the tiles panel for several kinds. After a stopped search, it says that an arrangement may exist. This lasts until the artist chooses an arrangement or other tiles |
 | A search for the tiles panel runs, stops at its limit, or fails | "Searching" at the number, "too many" there after a stopped search, and "failed" after a failed one. After a stopped or failed search, a selected number has no previews, but a note with the reason. The canvas does not change |
-| A preview of the tiles panel cannot be drawn | "Not drawn" in its place. The colouring can still be chosen |
+| A preview of the tiles panel cannot be drawn | "Not drawn" in its place. The colouring or the arrangement can still be chosen |
 | The size of an export is not accepted | A message in the export panel with the reason. The export cannot start, and a refused width or height does not change the picture area |
 | An export starts with a blank path | A message in the export panel that asks for the path |
 | An export fails | A message with the file name and the reason, where Section 9 puts the messages of an export |
@@ -419,7 +428,7 @@ A result carries its tiling and no number, because it holds for that tiling when
 
 Until the search returns, the canvas shows the polygons through the Wythoff fill, which needs no search, in the plain colours of the first slots, one for each kind. The slot list fills in when the result is known.
 
-While the tiles panel is open, the search thread also searches the colourings of the basic tiles, or the arrangements of the present polygons (G10), with one search for each number of the panel and the default `SearchBudget`. The UI thread hands it one search at a time and chooses the next in this order:
+While the tiles panel is open, the search thread also searches the colourings of the basic tiles, or the arrangements of the present polygons, with one search for each number of the panel and the default `SearchBudget`. The UI thread hands it one search at a time and chooses the next in this order:
 
 1. The default arrangement that the canvas waits for.
 2. The number that is selected in the panel.
@@ -427,7 +436,7 @@ While the tiles panel is open, the search thread also searches the colourings of
 
 GUI-30. A result for the panel MUST carry what was searched, which is the signature, the construction, and the number of colours or pictures, and MUST change only the panel and never the tiles of the document, because the artist can have chosen others meanwhile (GUI-21). Unlike a default arrangement, the window keeps these results only until the symmetry changes, because a list can hold thousands of colourings. They hold for every shape (Section 6.5). When the panel closes, no further search starts for it and no further preview is drawn.
 
-The render thread draws the previews before the thumbnails and by the same rules (Section 8.1), but only those in the visible part of the panel and one more row, because a number can have thousands. The window drops the others, and they are drawn again when they come back into view. A change of the shape or the hyperbolic model draws the visible ones again. The list itself has no limit.
+The render thread draws the previews before the thumbnails and by the same rules (Section 8.1), but only those in the visible part of the panel and one more row, because a number can have thousands. The small previews come first, then the larger one under the pointer. Until that is drawn, the enlarged small one stands in for it. The window keeps the previews of both sizes for the items in this part and drops the others, which are drawn again when they are needed. A change of the shape or the hyperbolic model draws the visible ones again. The list itself has no limit.
 
 ## 9. PNG Export
 
@@ -499,6 +508,9 @@ The development container lacks `libXcursor`, so the application runs there on W
 | Undo and redo, without a window | The artwork before and after each kind of action, compared after undo and redo, with each late result arriving before and after an undo or a redo | A part that a step leaves out, an action with no step or two, an undone change that returns, a lost picture, and a view that moves without a change of symmetry |
 | Changes of shape, without a window | The image of the domain that `build_with` gives for the same values, the artwork before and after, and the rules of Section 6.5 | A slide without a step or with two, a refused shape that applies, a changed colouring or view, and a click that uses the frame of an earlier shape |
 | Choice of a colouring, without a window | Numbers of colourings and ids written by hand, the fill that `escher-scene` gives for the same id, the artwork before and after, and the rules of Sections 6.6 and 8.2, with results that arrive after another choice | A missing or wrong colouring, a choice without a step or with a second search, a late result that changes the tiles, and a lost colour or picture |
+| Choice of an arrangement, without a window | As for a colouring, with numbers of arrangements written by hand and the fill of `whole_face_fill` for the same id | As for a colouring, a choice that is impossible after the search for the default failed, and one that the way through plain colours loses |
+| The fit of GUI-36, without a window | The outline of each picture, which the renderer takes from the fill, and the least scale of the renderer | A picture that leaves a part of its polygon empty or shows only its middle, and a reset that does not return to the start |
+| Previews of the tiles panel | The pixels of the figure turned and mirrored, the pixels of different arrangements, and the size of the larger preview | A figure that hides a turn or a mirror image, a missing "mirrored", and a larger preview that stays, covers the panel, or holds up the canvas |
 | Picture drags, wheel steps, and arrow keys, without a window | The image positions that `Renderer::locate` gives before and after, on straight and mirrored tiles and, for drags, on polygons | A picture that does not follow the pointer, or moves or turns the wrong way on a mirrored tile |
 | The outline of the edited tile, and the drawing commands and the movements of the outline in the source panel | Pixels, commands, and movements written by hand | A line at the wrong place, and a drag in the panel that moves the picture the wrong way |
 | Reading of picture files | Files that the test writes, each wrong in one way | A damaged, large, or foreign file that is accepted, and a message without its reason |
@@ -518,10 +530,9 @@ Each milestone merges on its own. The table lists them in their order: G17 follo
 
 | Milestone | Result | Needs |
 | --- | --- | --- |
-| G10 | The rest of the tiles panel: the choice of an arrangement, with the previews of GUI-27, the larger preview, and the fitted start of pictures (Section 3) | None |
-| G13 | Project files in the window (Section 6.7) | G10, for fills from a found arrangement |
+| G13 | Project files in the window (Section 6.7) | None |
 | G17 | Smoother pictures on the basic tiles of the hyperbolic plane, such as those of `*22222`. It is not designed yet, and its design has to settle whether `escher render` changes too | G13, and the owner's judgement of the images (Section 3) |
-| G14 | Mask export | G10 |
+| G14 | Mask export | None |
 | G16 | Automatic saving, so that a crash does not cost all the work since the last save. It is not designed yet | G13 |
 | G15 | Panning without a limit | A source or proof for its colour rule (Section 13) |
 

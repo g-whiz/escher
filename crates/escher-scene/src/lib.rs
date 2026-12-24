@@ -19,9 +19,9 @@
 //! [`whole_face`], [`picture_count`], and [`whole_face_fill`] put pictures on
 //! the polygons, and [`arrangement_indices`] and [`arrangements_of_index`]
 //! list the ways to do so. [`PolygonTiling`] lists the tilings by
-//! polygons that a domain offers and finds the arrangement to use when the
-//! user has chosen none. [`table_entries`] and [`find_by_table`] store a found
-//! colouring or arrangement and find it again.
+//! polygons that a domain offers, lists the arrangements of each, and finds
+//! the one to use when the user has chosen none. [`table_entries`] and
+//! [`find_by_table`] store a found colouring or arrangement and find it again.
 //!
 //! The crate starts no threads and opens no files. Its [`Error`] holds the
 //! values involved and names no control of a program, so each program can tell
@@ -68,14 +68,14 @@ pub use faces::{
     Picture, Pictures, arrangement_indices, arrangements_of_index, picture_count,
     resolve_arrangement, whole_face, whole_face_fill, wythoff_fill,
 };
-pub use polygons::{DefaultArrangement, PictureRefusal, PolygonTiling};
+pub use polygons::{PictureRefusal, PolygonArrangement, PolygonTiling};
 pub use table::{find_by_table, table_entries};
 
 #[cfg(test)]
 mod tests {
     use super::{
-        ChosenColouring, ColouringChoice, DefaultArrangement, Error, ErrorKind, Picture,
-        PictureRefusal, Pictures, PolygonTiling,
+        ChosenColouring, ColouringChoice, Error, ErrorKind, Picture, PictureRefusal, Pictures,
+        PolygonArrangement, PolygonTiling,
     };
 
     fn assert_auto_traits<T: Send + Sync + 'static>() {}
@@ -84,7 +84,7 @@ mod tests {
     fn public_types_are_send_sync_and_static() {
         assert_auto_traits::<ChosenColouring>();
         assert_auto_traits::<ColouringChoice>();
-        assert_auto_traits::<DefaultArrangement>();
+        assert_auto_traits::<PolygonArrangement>();
         assert_auto_traits::<Error>();
         assert_auto_traits::<ErrorKind>();
         assert_auto_traits::<Picture>();

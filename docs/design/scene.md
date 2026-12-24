@@ -36,7 +36,7 @@ This document uses the terms of Section 2.1 of `docs/design/architecture.md` and
 | `ColouringChoice`, `ChosenColouring`, `COLOURING_SET`, `colourings_with` | The choice of a colouring, by name or from a list, its resolution by a search, and its fill (Section 5) |
 | `wythoff_fill` | The fill of a Wythoff construction, with one colour for each face type in the order of the corners |
 | `whole_face`, `picture_count`, `Pictures`, `Picture`, `arrangement_indices`, `arrangements_of_index`, `resolve_arrangement`, `whole_face_fill` | The pictures that an arrangement needs, the listing of arrangements, the resolution of an id, and the fill (Sections 6.1 and 6.2) |
-| `PolygonTiling`, `PictureRefusal`, `DefaultArrangement` | The tilings by polygons that a domain offers, the reason why one takes no pictures, and the default arrangement of each with its fill (Section 6.3) |
+| `PolygonTiling`, `PictureRefusal`, `PolygonArrangement` | The tilings by polygons that a domain offers, the reason why one takes no pictures, and the default and the other arrangements of each with their fills (Section 6.3) |
 | `table_entries`, `find_by_table` | The coset table of a found colouring or arrangement as a list of numbers to store, and the search for the result that has a stored table (Section 5.2 of `docs/design/project.md`) |
 | `Error`, `ErrorKind`, `Result` | The errors (Section 7) |
 
@@ -146,7 +146,13 @@ Each search can use the whole budget of the caller. The two failures have their 
 - `NoArrangement`: Every search is complete and found nothing, or there was no index to search. The kind holds the largest number of pictures searched.
 - `DefaultArrangementSearchStopped`: A search stopped at a limit. The kind holds the number of pictures of that search. The function searches no further, because a stopped search returns no list, so an arrangement with that number of pictures may exist.
 
-`DefaultArrangement` keeps the arrangement that the search found, so `fill` runs no search, and a front end can build a new fill after each change of a picture. `fill` returns `PaintCount` for a wrong number of paints.
+For a front end that lets its user pick an arrangement, three functions list them and take the choice:
+
+- `picture_counts` gives the numbers of pictures of the indices that SCN-13 searches, in increasing order and without a search. The list is empty when `takes_pictures` is false, and a number in it can still have no arrangement.
+- `arrangements` runs one search for the arrangements with one of these numbers, and returns `InvalidPictureCount` for any other. A search that stops at a limit is no error, as for `arrangements_of_index`.
+- `arrangement` makes a `PolygonArrangement` from a listed arrangement. It returns the kind `Library` when the whole face refuses an arrangement of another tiling.
+
+`PolygonArrangement`, which `default_arrangement` also returns, keeps the arrangement that the search found, so `fill` runs no search, and a front end can build a new fill after each change of a picture. `fill` returns `PaintCount` for a wrong number of paints. `has_mirrored_neighbour` tells what `WholeFace::edges` reports, so that a front end can mark such an arrangement.
 
 ## 7. Errors
 
@@ -167,7 +173,7 @@ Unit tests cover a complete search that finds no arrangement, for an id and for 
 | Layer | Oracle | What it catches |
 | --- | --- | --- |
 | Tests of colours, choices, ids, and errors | Values written by hand for small signatures | A wrong default, set, index, picture name, count, or text |
-| Tests of the tilings by polygons | Tilings, numbers of pictures, and ids written by hand, the marks that `whole_face` accepts, and the fill of `whole_face_fill` for the same id | A tiling offered wrongly or not found for its marks, a default with too many pictures or a needless mirror image, and a fill of another arrangement |
+| Tests of the tilings by polygons | Tilings, numbers of pictures, and ids written by hand, the marks that `whole_face` accepts, the lists of `arrangements_of_index`, and the fill of `whole_face_fill` for the same id | A tiling offered wrongly or not found for its marks, a default with too many pictures or a needless mirror image, a list for another number of pictures, and a fill of another arrangement |
 | Tests of the stored tables | Each result of a search, found again among all results of that search, and tables that no result has | Two results with one table, and a result for a wrong table |
 | Tests with a small budget | The kind of the error, or success where no search is needed | A needless or second search, and a stopped search reported as a missing id or arrangement |
 | Comparison of pixels | The rendering of `Fill::One` against that of the coset fill of `1a` | A breach of SCN-7 for one colour |

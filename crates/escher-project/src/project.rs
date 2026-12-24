@@ -163,7 +163,7 @@ impl Project {
     /// Use this to decide whether the current project has unsaved work: compare
     /// it with the saved one. To move, turn, or zoom the view is no work of the
     /// artist. Everything else counts, also the hyperbolic model and the
-    /// settings of the export. [`PolygonArrangement::Default`] differs from the
+    /// settings of the export. [`StoredArrangement::Default`] differs from the
     /// result that stands for it, so state it in both projects or in neither.
     ///
     /// # Examples
@@ -300,7 +300,7 @@ pub enum Tiles {
         /// The marks of the construction, one for each side of the triangle.
         marks: [bool; 3],
         /// The way in which the polygons take the slots.
-        arrangement: PolygonArrangement,
+        arrangement: StoredArrangement,
     },
 }
 
@@ -325,7 +325,7 @@ pub enum TileColouring {
     reason = "a program that opens a project must handle each case, so a new case must stop its build"
 )]
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum PolygonArrangement {
+pub enum StoredArrangement {
     /// Each kind of polygon takes one plain colour.
     Plain,
     /// The polygons take pictures in the arrangement that Escher chooses,

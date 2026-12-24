@@ -1,5 +1,5 @@
 mod artwork;
-mod colourings;
+mod choices;
 mod history;
 mod pictures;
 mod requests;
@@ -12,6 +12,7 @@ use std::sync::Arc;
 use escher_render::{Fill, HyperbolicModel, Paint, Renderer, View};
 use glam::DVec2;
 
+use crate::fit::Fits;
 use crate::gallery::Entry;
 use crate::look::Look;
 use crate::outline::Target;
@@ -23,8 +24,8 @@ use crate::tiles::{Arrangement, Tiles};
 use crate::ui::{Command, Grip};
 
 use artwork::Artwork;
-use colourings::ColouringPanel;
-pub(crate) use colourings::Known;
+use choices::ChoicePanel;
+pub(crate) use choices::Known;
 pub(crate) use history::Action;
 use history::History;
 pub(crate) use pictures::Marked;
@@ -44,7 +45,8 @@ pub(crate) struct Session {
     history: History,
     requests: Requests,
     arrangements: Arrangements,
-    colourings: ColouringPanel,
+    choices: ChoicePanel,
+    fits: Fits,
     search: Option<Search>,
     model: HyperbolicModel,
     view: View,
@@ -155,7 +157,8 @@ impl Session {
             history: History::default(),
             requests: Requests::default(),
             arrangements: Arrangements::default(),
-            colourings: ColouringPanel::default(),
+            choices: ChoicePanel::default(),
+            fits: Fits::default(),
             search: None,
             model: HyperbolicModel::Disk,
             view: View::HOME,
@@ -203,7 +206,7 @@ impl Session {
         }
         match &self.artwork.tiles {
             Tiles::Basic(chosen) => {
-                let is_default = chosen.is_none() && !self.colourings.has_chosen_default;
+                let is_default = chosen.is_none() && !self.choices.has_chosen_default;
                 let symmetry = self.artwork.symmetry.as_ref();
                 symmetry
                     .and_then(|symmetry| {
@@ -215,7 +218,7 @@ impl Session {
             Tiles::Polygons { arrangement, .. } => match arrangement {
                 Arrangement::Awaited => Message::Searching,
                 Arrangement::Missing(reason) => Message::Problem(reason.clone()),
-                Arrangement::Plain | Arrangement::Found { .. } => Message::None,
+                Arrangement::Plain(_) | Arrangement::Found { .. } => Message::None,
             },
         }
     }
@@ -264,7 +267,7 @@ impl Session {
         self.shown = None;
         self.gesture = None;
         self.shape_problem = None;
-        self.colourings.start(self.artwork.signature());
+        self.choices.start(self.artwork.signature());
         self.start_tiles();
         self.change_place();
     }
@@ -312,7 +315,7 @@ impl Session {
             place: self.place,
             symmetry: self.artwork.symmetry.clone()?,
             tiles: self.artwork.tiles.clone(),
-            paints: self.artwork.slots.paints(),
+            paints: self.artwork.slots.paints(&self.fits),
             edited: self.edited.as_ref().map(Edited::target),
             look: self.artwork.look,
             model: self.model,

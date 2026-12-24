@@ -202,10 +202,13 @@ impl EdgeMeeting {
 pub struct WholeFaceFill;
 impl WholeFaceFill {
     pub fn new(face: WholeFace, arrangement: Colouring, paints: Vec<Paint>) -> Result<Self>;
+    pub fn picture_outline(&self, picture: u32, width: u32, height: u32) -> Option<Vec<DVec2>>;
+    pub fn picture_fit(&self, picture: u32, width: u32, height: u32) -> Option<f64>;
 }
 
 pub struct Image;
 impl Image {
+    pub fn from_rgba8(width: u32, height: u32, texels: &[u8]) -> Result<Self>;
     pub fn decode_png(reader: impl std::io::Read) -> Result<Self>;
     pub fn decode_jpeg(reader: impl std::io::Read + std::io::Seek) -> Result<Self>;
     pub fn width(&self) -> u32;
@@ -426,7 +429,7 @@ RND-4. `RenderOptionsBuilder::build` MUST return `InvalidOption` or `LimitExceed
 | `view` | `View` | None, the canonical view | Any `View`, without the option `centre` and with a `rotation` of 0, because the options would name two views | `InvalidOption`. `Renderer::new` checks the centre of the view (RND-88) |
 | `fill` | `Fill` | None, given to `builder` | Any | None |
 
-`build` checks the options in the order of the rows and reports the first that fails. `Masks::render`, `WholeFace::render_mask`, `Image::decode_png`, and `Image::decode_jpeg` check their sizes against the row `size`.
+`build` checks the options in the order of the rows and reports the first that fails. `Masks::render`, `WholeFace::render_mask`, and the three constructors of `Image` check their sizes against the row `size`.
 
 A border width of 0 draws no border, and an unconverged sample still takes the border colour. `rotation`, `light`, and `shading` are checked for every domain and have an effect only on a spherical one. `model` has an effect only on a hyperbolic domain (`DEC-77`).
 
@@ -840,7 +843,7 @@ Folding the point and sampling an image there follows SymmHub, and the mirrored 
 
 `Image::decode_png` reads one PNG image from the reader that the caller gives, so the crate opens no file. It accepts every colour type at a bit depth of 8 or less, interlaced or not. Each texel holds 8-bit red, green, blue, and alpha: indexed colour and lower bit depths are expanded, greyscale fills three equal channels, a tRNS chunk becomes alpha, and an image with neither takes the alpha 255. The samples are read as sRGB whatever colour chunk the file holds, and only the default image of an animated PNG is read. An image with 16 bits per channel is refused (`DEC-90`).
 
-`Image::texels` gives these bytes row by row from the top, with the colours not multiplied by the alpha, so that a caller can show the image outside a tiling.
+`Image::texels` gives these bytes row by row from the top, with the colours not multiplied by the alpha, so that a caller can show the image outside a tiling. `Image::from_rgba8` makes an image from bytes in the same layout, for a picture that the caller draws itself. It checks the size first and then the number of bytes.
 
 `decode_png` takes these steps, in this order:
 
@@ -1309,6 +1312,11 @@ All four methods return `None` for a view that `Renderer::new` refuses. Besides 
 
 `Renderer::picture_outline(colour, width, height)` gives the vertices of the mask polygon or flat face polygon of the paint with the index `colour`, in the unit and from the origin of `Location::picture`, before any picture placement. Edge $j$ runs from vertex $j - 1$ to vertex $j$, numbered as in the masks. The result is `None` for an index at or above the number of paints, for a Wythoff fill, for a domain without a mask polygon, and when a side of the given size is 0. A whole face without a face mask map still has an outline, although `locate` gives no `picture` there.
 
+Two methods of `WholeFaceFill` need no renderer, so that a caller can place a picture before it draws. Both return `None` for a picture that the arrangement does not have and when a side of the given size is 0:
+
+- `picture_outline(picture, width, height)` gives the outline that the renderer gives for a whole-face fill.
+- `picture_fit(picture, width, height)` gives the scale of a picture placement at which the image just covers the polygon of the picture, with the margin of a mask. Without it, the one scale $\sigma_A$ of Section 5.37 follows the largest polygon of the arrangement, and a small polygon shows only the middle of its image. The fit is $\sigma_A$ divided by the least $\sigma_X$ of the polygons with as many sides as that of the picture, so the largest of these decides for all of them. It is at most 1, and 1 for every picture of a regular construction.
+
 `Renderer::tile_rows(tile, first_row, coverage)` writes one byte for each pixel of a band of whole rows: 1 when `locate` at the centre of the pixel gives `tile`, and 0 otherwise. It returns `InvalidBuffer` under the conditions of `render_rows`, with $W$ bytes for each row.
 
 RND-92. `locate` and `tile_rows` MUST use the screen map, placement, fold, and mask map or face mask map of a rendered sample, and MUST ignore the borders, because a second path could select another tile than the one that the user sees, and a position on a border needs the tile below it.
@@ -1466,6 +1474,8 @@ RND-18. `Display` for `Error` MUST be `cannot `, the operation, `: `, and the te
 | `Encoding` | `encode image` | `png` reports an error |
 | `InvalidOption` | `build masks` | A condition 1 to 3 of Section 5.12 fails, and then a domain without a mask polygon (RND-63) |
 | `InvalidOption`, `LimitExceeded` | `render mask` | A colour at or above `count()`, and then a size outside Section 4.1 |
+| `InvalidOption`, `LimitExceeded` | `build image` | A size outside Section 4.1 |
+| `InvalidBuffer` | `build image` | A buffer whose length is not $4WH$ |
 | `LimitExceeded` | `decode image` | A size of the header above a limit of Section 4.1, or the memory limit of the decoder (Section 5.21) |
 | `Decoding` | `decode image` | More than 8 bits per channel, a kind of JPEG that is not supported (Section 5.21), an error of the reader, or a stream that is not a valid image of its format |
 | `InvalidOption` | `build Wythoff construction` | Step 1 or 4 of Section 5.24 refuses |
@@ -1498,7 +1508,7 @@ The tests form these layers:
 | Exact equalities | Images that must have equal bytes, such as every split into bands and the equal pictures of Sections 5.12, 5.14, and 5.15 | A colour that depends on its band, and a fill that changes another |
 | Masks and image fills | The mask polygon, the mask map, and its inverse in the reference, and the masks laid edge to edge | A wrong polygon rule, a map that is not one to one, a wrong mark, and a seam that does not match the masks |
 | Placed images | The image of `Paint::Image` for the default placement, and that of an image whose texels were moved for quarter turns and shifts by whole texels, each up to one stored step. Discs at the positions that the formula of Section 5.20 gives, and the colours on both sides of an edge at the points where the masks join | A wrong direction, unit, or order of the placement, a backing outside the tiles, and a seam that differs from the masks |
-| Locations and tiles | The rendered pixel at the same position, the regions that the drawn borders enclose, the number of basic tiles in each polygon, the same point after a drag, the distance of two tiles in the reference, the outline at border points, and the masks on both sides of an edge | A second path from the screen to the tiling, a tile that is split, merged, or lost when the view moves, and an outline that differs from the tile or the mask |
+| Locations and tiles | The rendered pixel at the same position, the regions that the drawn borders enclose, the number of basic tiles in each polygon, the same point after a drag, the distance of two tiles in the reference, the outline at border points and, with the fit, against the margin of a mask, and the masks on both sides of an edge | A second path from the screen to the tiling, a tile that is split, merged, or lost when the view moves, an outline that differs from the tile or the mask, and a wrong fit |
 | Decoding | Images and malformed streams that the tests write | A wrong expansion or orientation, a check after the allocation, and a panic |
 | Wythoff constructions | The face rule and the regions of the faces in the reference, on whole images | A wrong face rule or generator point, and a face or border on the wrong side |
 | Exchanged corners | The mirror image of the tiling before the marks of two corners of equal order are exchanged, pixel by pixel | A pair of marks that contradicts `UNV-60`. The test is evidence for that statement and no proof |

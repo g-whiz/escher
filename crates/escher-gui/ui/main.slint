@@ -7,7 +7,7 @@ import { Entry, Heading, Link, Note, Problem } from "parts.slint";
 import { ShapePanel, ShapeState } from "shape.slint";
 import { FieldText, FocusState, PassingButton, Section, StepState, TextField } from "steps.slint";
 import { SymmetryChoice, SymmetryState } from "symmetry.slint";
-import { TilesPanel, TilesState } from "tiles.slint";
+import { LargePreview, TilesPanel, TilesState } from "tiles.slint";
 
 export { ExportStage, ExportState } from "export.slint";
 export { LookState } from "look.slint";
@@ -148,6 +148,7 @@ export component MainWindow inherits Window {
     out property <int> pixel-height: round(area.height / 1phx);
     out property <int> thumbnail-pixels: round(SymmetryState.thumbnail-side / 1phx);
     out property <int> preview-pixels: round(TilesState.preview-side / 1phx);
+    out property <int> large-preview-pixels: round(TilesState.large-side / 1phx);
     out property <bool> tiles-shown: self.panels-shown && PanelState.open == Panel.tiles;
     out property <int> canvas-pixel-width: round(keys.width / 1phx);
     out property <int> canvas-pixel-height: round(keys.height / 1phx);
@@ -191,6 +192,7 @@ export component MainWindow inherits Window {
     private property <int> shape-layouts: ShapeState.layouts;
     private property <int> first-preview-row: TilesState.first-row;
     private property <int> preview-row-count: TilesState.row-count;
+    private property <int> pointed-preview: TilesState.pointed;
     private property <int> focus-losses: FocusState.losses;
 
     callback signature-entered(text: string);
@@ -296,6 +298,12 @@ export component MainWindow inherits Window {
         TilesState.view-changed();
     }
     changed preview-row-count => {
+        TilesState.view-changed();
+    }
+    changed pointed-preview => {
+        TilesState.view-changed();
+    }
+    changed large-preview-pixels => {
         TilesState.view-changed();
     }
     changed preview-pixels => {
@@ -925,5 +933,10 @@ export component MainWindow inherits Window {
                 }
             }
         }
+    }
+
+    if root.tiles-shown && TilesState.pointed-shown: LargePreview {
+        x: max(0px, root.width - 281px - self.width - 12px);
+        y: max(8px, min(root.height - self.height - 34px, TilesState.pointed-y - self.height / 2));
     }
 }

@@ -11,7 +11,7 @@ use crate::entry::PictureEntry;
 use crate::error::{Error, ErrorKind, Result};
 use crate::json::{NameOr, NamedValues, Object, present};
 use crate::project::{
-    FoundResult, Look, Page, PageShape, PolygonArrangement, Project, Slot, Symmetry, TileColouring,
+    FoundResult, Look, Page, PageShape, Project, Slot, StoredArrangement, Symmetry, TileColouring,
     Tiles,
 };
 
@@ -355,9 +355,9 @@ fn tiles_text(tiles: &Tiles) -> TilesText {
                 .iter()
                 .collect(),
             arrangement: match arrangement {
-                PolygonArrangement::Plain => name(PLAIN),
-                PolygonArrangement::Default => name(DEFAULT),
-                PolygonArrangement::Found(found) => found_text(found),
+                StoredArrangement::Plain => name(PLAIN),
+                StoredArrangement::Default => name(DEFAULT),
+                StoredArrangement::Found(found) => found_text(found),
             },
         },
     }
@@ -399,13 +399,13 @@ fn tile_colouring(text: &NameOr<FoundText>) -> Result<TileColouring> {
     }
 }
 
-fn polygon_arrangement(text: &NameOr<FoundText>) -> Result<PolygonArrangement> {
+fn polygon_arrangement(text: &NameOr<FoundText>) -> Result<StoredArrangement> {
     match text {
-        NameOr::Name(name) if name == PLAIN => Ok(PolygonArrangement::Plain),
-        NameOr::Name(name) if name == DEFAULT => Ok(PolygonArrangement::Default),
+        NameOr::Name(name) if name == PLAIN => Ok(StoredArrangement::Plain),
+        NameOr::Name(name) if name == DEFAULT => Ok(StoredArrangement::Default),
         NameOr::Name(_) => Err(unknown_name("arrangement")),
         NameOr::Object(FoundText { id, table }) => ColouringId::parse_arrangement(id)
-            .map(|id| PolygonArrangement::Found(FoundResult::from_parts(id, table.clone())))
+            .map(|id| StoredArrangement::Found(FoundResult::from_parts(id, table.clone())))
             .map_err(|error| Error::invalid("the arrangement is not valid").because(error)),
     }
 }

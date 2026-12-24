@@ -17,12 +17,16 @@ fn open(text: &str, summary: &str) -> Fixture {
 }
 
 fn previews(window: &MainWindow) -> Vec<String> {
+    labels(window, "Colouring ")
+}
+
+fn labels(window: &MainWindow, start: &str) -> Vec<String> {
     ElementQuery::from_root(window)
         .match_accessible_role(AccessibleRole::Button)
         .find_all()
         .iter()
         .filter_map(ElementHandle::accessible_label)
-        .filter_map(|label| label.strip_prefix("Colouring ").map(str::to_owned))
+        .filter_map(|label| label.strip_prefix(start).map(str::to_owned))
         .collect()
 }
 
@@ -122,7 +126,235 @@ fn tiles_panel_takes_the_place_of_the_others_and_fits_the_smallest_window() {
     fixture.activate("Tiles");
     assert!(window.get_panels_shown() && !fixture.is_enabled("Tiles"));
     fixture.click(fixture.middle_of("Squares {4,4}"));
-    assert!(!has(window, "4 colours"));
+    assert!(!has(window, "4 colours") && has(window, "4 pictures"));
     fixture.click(fixture.middle_of("Basic tiles"));
     assert!(has(window, "4 colours"));
+}
+
+#[test]
+fn chosen_arrangement_shows_on_the_canvas_and_the_panel_scrolls_to_it() {
+    let fixture = open("*632", "*632, plane, 2 colours");
+    let window = fixture.window();
+    fixture.click(fixture.middle_of("Hexagons and triangles"));
+    fixture.wait("the first arrangements", |window| {
+        labels(window, "Arrangement ").starts_with(&["12a".to_owned(), "12b".to_owned()])
+    });
+    let default = "*632, plane, hexagons and triangles, 3 pictures";
+    assert_eq!(window.get_summary(), default);
+    assert!(has(window, "Number of pictures") && !has(window, "Number of colours"));
+    assert!(is_chosen(&fixture, "3 pictures") && !has(window, "12 colours"));
+    choose_number(&fixture, "6 pictures", "11 arrangements with 6 pictures");
+    fixture.wait("the previews", |window| {
+        !labels(window, "Arrangement ").is_empty()
+    });
+    fixture.wait("the drawn previews", |window| {
+        let label = "Some neighbours are mirrored";
+        let buttons = ElementQuery::from_root(window).match_accessible_role(AccessibleRole::Button);
+        let mut buttons = buttons.find_all().into_iter();
+        buttons.any(|button| {
+            button
+                .accessible_description()
+                .is_some_and(|text| text == label)
+        })
+    });
+    let first = window.get_canvas();
+    fixture.click(fixture.middle_of("Arrangement 24b"));
+    let chosen = "*632, plane, hexagons and triangles, 6 pictures";
+    assert_eq!(window.get_summary(), chosen);
+    fixture.wait_for_another(&first);
+    assert!(is_chosen(&fixture, "Arrangement 24b"));
+    fixture.click(fixture.middle_of("Plain colours"));
+    assert!(is_chosen(&fixture, "3 pictures"));
+    fixture.press_with(&[Key::Control], "z");
+    assert_eq!(window.get_summary(), chosen);
+    assert!(is_chosen(&fixture, "6 pictures"));
+    fixture.press_with(&[Key::Control], "z");
+    assert_eq!(window.get_summary(), default);
+
+    fixture.resize(960.0, 560.0);
+    let position = fixture.middle_of("Plain colours");
+    fixture.send(WindowEvent::PointerScrolled {
+        position,
+        delta_x: 0.0,
+        delta_y: -1000.0,
+    });
+    fixture.wait("the previews below the numbers", |window| {
+        !labels(window, "Arrangement ").is_empty()
+    });
+    let first = labels(window, "Arrangement ").remove(0);
+    let preview = fixture.element(&format!("Arrangement {first}"));
+    let bottom = preview.absolute_position().y + preview.size().height;
+    assert!(bottom < 540.0, "{bottom}");
+}
+
+fn larger(window: &MainWindow) -> Option<String> {
+    let images = ElementQuery::from_root(window).match_accessible_role(AccessibleRole::Image);
+    let labels = images.find_all().into_iter();
+    labels
+        .filter_map(|image| image.accessible_label())
+        .find_map(|label| label.strip_prefix("Larger preview of ").map(str::to_owned))
+}
+
+fn move_to(fixture: &Fixture, position: slint::LogicalPosition) {
+    fixture.send(WindowEvent::PointerMoved { position });
+}
+
+fn under(fixture: &Fixture, position: slint::LogicalPosition, start: &str) -> Option<String> {
+    let names = labels(fixture.window(), start).into_iter();
+    names.map(|name| format!("{start}{name}")).find(|name| {
+        let button = fixture.element(name);
+        let (corner, size) = (button.absolute_position(), button.size());
+        (corner.x..corner.x + size.width).contains(&position.x)
+            && (corner.y..corner.y + size.height + 2.0).contains(&position.y)
+    })
+}
+
+fn highlighted(fixture: &Fixture, start: &str) -> Vec<String> {
+    let highlights = ElementQuery::from_root(fixture.window())
+        .match_id("PictureButton::highlight")
+        .find_all();
+    let corners: Vec<_> = highlights
+        .iter()
+        .map(ElementHandle::absolute_position)
+        .collect();
+    let names = labels(fixture.window(), start).into_iter();
+    names
+        .map(|name| format!("{start}{name}"))
+        .filter(|name| corners.contains(&fixture.element(name).absolute_position()))
+        .collect()
+}
+
+fn wait_for_the_one_under(fixture: &Fixture, position: slint::LogicalPosition, start: &str) {
+    fixture.wait("the preview under the pointer", |window| {
+        larger(window) == under(fixture, position, start).map(|name| name.to_lowercase())
+    });
+}
+
+#[test]
+fn pointing_at_a_preview_shows_it_larger_beside_the_panel_until_the_pointer_leaves() {
+    let fixture = open("*732", "*732, hyperbolic plane, 2 colours");
+    let window = fixture.window();
+    fixture.click(fixture.middle_of("Heptagons {7,3}"));
+    fixture.wait("the previews", |window| {
+        labels(window, "Arrangement ").len() == 3
+    });
+    for size in [(1240.0, 820.0), (960.0, 560.0)] {
+        fixture.resize(size.0, size.1);
+        for id in ["14a", "14b"] {
+            let name = format!("Arrangement {id}");
+            move_to(&fixture, fixture.middle_of(&name));
+            let expected = format!("arrangement {id}");
+            fixture.wait("the larger preview", |window| {
+                larger(window).as_ref() == Some(&expected)
+            });
+            let large = fixture.element(&format!("Larger preview of {expected}"));
+            let (corner, extent) = (large.absolute_position(), large.size());
+            let small = fixture.element(&name).absolute_position();
+            assert!(corner.x + extent.width < small.x);
+            assert!(corner.x >= 0.0 && corner.y >= 0.0);
+            assert!(corner.y + extent.height < size.1);
+        }
+        move_to(&fixture, fixture.middle_of("Tiling"));
+        fixture.wait("the canvas alone", |window| larger(window).is_none());
+    }
+    let position = fixture.middle_of("Arrangement 14a");
+    move_to(&fixture, position);
+    fixture.wait("the larger preview", |window| larger(window).is_some());
+    fixture.click(position);
+    assert!(is_chosen(&fixture, "Arrangement 14a"));
+    fixture.press(Key::Tab);
+    assert!(larger(window).is_none());
+}
+
+#[test]
+fn larger_preview_is_that_of_the_item_that_scrolls_under_a_resting_pointer() {
+    let fixture = open("*732", "*732, hyperbolic plane, 2 colours");
+    let window = fixture.window();
+    fixture.click(fixture.middle_of("Heptagons and triangles"));
+    fixture.wait("the first previews", |window| {
+        has(window, "Arrangement 42a")
+    });
+    let position = fixture.middle_of("Arrangement 42a");
+    let scroll = |delta_y| {
+        fixture.send(WindowEvent::PointerScrolled {
+            position,
+            delta_x: 0.0,
+            delta_y,
+        });
+    };
+    move_to(&fixture, position);
+    fixture.wait("the first larger preview", |window| {
+        larger(window).as_deref() == Some("arrangement 42a")
+    });
+    scroll(-130.0);
+    fixture.wait("another larger preview", |window| {
+        larger(window).is_some_and(|label| label != "arrangement 42a")
+    });
+    wait_for_the_one_under(&fixture, position, "Arrangement ");
+    scroll(-1.0e5);
+    fixture.wait("the last previews", |window| has(window, "Arrangement 42n"));
+    wait_for_the_one_under(&fixture, position, "Arrangement ");
+    assert!(larger(window).is_some());
+    move_to(&fixture, fixture.middle_of("Tiling"));
+    fixture.wait("the canvas alone", |window| larger(window).is_none());
+}
+
+#[test]
+fn highlighted_enlarged_and_clicked_preview_are_the_same_after_scrolling() {
+    let fixture = open("*732", "*732, hyperbolic plane, 2 colours");
+    fixture.click(fixture.middle_of("Heptagons and triangles"));
+    fixture.wait("the first previews", |window| {
+        has(window, "Arrangement 42a")
+    });
+    let position = fixture.middle_of("Arrangement 42a");
+    move_to(&fixture, position);
+    for delta_y in [-130.0, -70.0, -1.0e5] {
+        fixture.send(WindowEvent::PointerScrolled {
+            position,
+            delta_x: 0.0,
+            delta_y,
+        });
+        fixture.wait("another preview", |_| {
+            under(&fixture, position, "Arrangement ")
+                .is_some_and(|name| !is_chosen(&fixture, &name))
+        });
+        wait_for_the_one_under(&fixture, position, "Arrangement ");
+        let name = under(&fixture, position, "Arrangement ").expect("a preview is there");
+        assert_eq!(highlighted(&fixture, "Arrangement "), [name.as_str()]);
+        fixture.click(position);
+        assert!(is_chosen(&fixture, &name), "{name}");
+        assert_eq!(under(&fixture, position, "Arrangement "), Some(name));
+    }
+    let name = "Arrangement 42l";
+    let button = fixture.element(name);
+    let mut between_rows = fixture.middle_of(name);
+    between_rows.y = button.absolute_position().y + button.size().height + 1.0;
+    move_to(&fixture, between_rows);
+    wait_for_the_one_under(&fixture, between_rows, "Arrangement ");
+    assert_eq!(highlighted(&fixture, "Arrangement "), [name]);
+    fixture.click(between_rows);
+    assert!(is_chosen(&fixture, name));
+}
+
+#[test]
+fn larger_preview_leaves_when_the_window_changes_its_size_under_the_pointer() {
+    let fixture = open("*732", "*732, hyperbolic plane, 2 colours");
+    fixture.click(fixture.middle_of("Heptagons and triangles"));
+    fixture.wait("the first previews", |window| {
+        has(window, "Arrangement 42a")
+    });
+    let position = fixture.middle_of("Arrangement 42a");
+    move_to(&fixture, position);
+    fixture.wait("the larger preview", |window| larger(window).is_some());
+    fixture.resize(1400.0, 1100.0);
+    fixture.wait("no larger preview", |window| larger(window).is_none());
+    let position = fixture.middle_of("Arrangement 42b");
+    move_to(&fixture, position);
+    fixture.wait("the next larger preview", |window| {
+        larger(window).as_deref() == Some("arrangement 42b")
+    });
+    fixture.resize(1400.0, 700.0);
+    wait_for_the_one_under(&fixture, position, "Arrangement ");
+    move_to(&fixture, fixture.middle_of("Tiling"));
+    fixture.wait("the canvas alone", |window| larger(window).is_none());
 }

@@ -127,6 +127,10 @@ fn an_invalid_arrangement_index_and_a_library_error_have_a_text() {
         "no arrangement of the tiling can have the index 14"
     );
     assert_eq!(
+        ErrorKind::InvalidPictureCount { pictures: 1 }.to_string(),
+        "the arrangements with 1 picture cannot be searched"
+    );
+    assert_eq!(
         ErrorKind::Library.to_string(),
         "another crate of Escher reported an error"
     );

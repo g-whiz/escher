@@ -1,6 +1,10 @@
+use std::sync::Arc;
+
 use escher_scene::PolygonTiling;
 
 use super::Session;
+use super::choices::Known;
+use crate::fit::Fits;
 use crate::gallery::Entry;
 use crate::search::{Finding, Search};
 use crate::tiles::{Arrangement, Tiles, no_pictures};
@@ -16,6 +20,18 @@ impl Arrangements {
         known
             .find(|(known, _)| known == tiling)
             .map(|(_, arrangement)| arrangement)
+    }
+
+    pub(super) fn settle(&self, tiles: &mut Tiles) {
+        if let Tiles::Polygons {
+            tiling,
+            arrangement,
+        } = tiles
+            && let Some(known) = self.find(tiling)
+            && let Some(settled) = arrangement.settled(known)
+        {
+            *arrangement = settled;
+        }
     }
 }
 
@@ -49,17 +65,37 @@ impl Session {
             &self.artwork.tiles,
             Tiles::Polygons {
                 tiling,
-                arrangement: Arrangement::Plain | Arrangement::Missing(_),
+                arrangement: Arrangement::Plain(_) | Arrangement::Missing(_),
             } if tiling.has_several_kinds()
         )
     }
 
+    pub(crate) fn offers_arrangements(&self) -> bool {
+        self.artwork.tiles.tiling().is_some()
+            && self
+                .numbers()
+                .into_iter()
+                .any(|number| matches!(self.known(number), Known::Listed(1..)))
+    }
+
     pub(crate) fn no_pictures(&self) -> Option<String> {
-        let tiling = self.artwork.tiles.tiling()?;
+        let Tiles::Polygons {
+            tiling,
+            arrangement,
+        } = &self.artwork.tiles
+        else {
+            return None;
+        };
+        if let Arrangement::Found { .. } | Arrangement::Plain(Some(_)) = arrangement {
+            return None;
+        }
         if let Some(refusal) = tiling.picture_refusal() {
             return Some(no_pictures(refusal));
         }
         match self.arrangements.find(tiling)? {
+            Arrangement::Missing(reason) if self.offers_arrangements() => Some(format!(
+                "{reason} To use pictures, click a small picture below."
+            )),
             Arrangement::Missing(reason) => Some(reason.clone()),
             _ => None,
         }
@@ -75,9 +111,9 @@ impl Session {
             && changes
         {
             *arrangement = if is_plain {
-                Arrangement::Plain
+                arrangement.in_plain_colours()
             } else {
-                Arrangement::Awaited
+                arrangement.in_pictures()
             };
             self.start_tiles();
         }
@@ -88,7 +124,7 @@ impl Session {
     }
 
     fn change_tiles(&mut self, tiling: Option<PolygonTiling>) {
-        if tiling.as_ref() != self.artwork.tiles.tiling() {
+        if tiling.as_ref() != self.artwork.tiles.tiling().map(Arc::as_ref) {
             self.artwork.tiles = Tiles::of(tiling);
             self.start_tiles();
         }
@@ -117,6 +153,7 @@ impl Session {
 
     fn follow_tiles(&mut self) {
         self.artwork.settle(&self.arrangements);
+        self.fits = Fits::of(&self.artwork.tiles);
         let slots = &self.artwork.slots;
         self.problems.retain(|&slot, _| slots.keeps(slot));
         if self.selected >= slots.active() {
@@ -139,7 +176,7 @@ impl Session {
                 tiling,
                 arrangement: Arrangement::Awaited,
             } => Some(Search::Arrangement(PolygonTiling::clone(tiling))),
-            _ => self.next_colouring_search().map(Search::Colourings),
+            _ => self.next_choice_search().map(Search::Choices),
         };
         self.search.clone()
     }
@@ -150,12 +187,13 @@ impl Session {
             Finding::Arrangement(tiling, arrangement) => {
                 self.receive_arrangement(tiling, arrangement);
             }
-            Finding::Colourings(search, found) => self.receive_colourings(&search, found),
+            Finding::Choices(search, found) => self.receive_choices(&search, found),
         }
     }
 
     fn receive_arrangement(&mut self, tiling: PolygonTiling, arrangement: Arrangement) {
-        let is_awaited = self.awaits_arrangement() && self.artwork.tiles.tiling() == Some(&tiling);
+        let is_awaited = self.awaits_arrangement()
+            && self.artwork.tiles.tiling().map(Arc::as_ref) == Some(&tiling);
         self.arrangements.known.push((tiling, arrangement));
         if is_awaited {
             self.follow_tiles();
@@ -165,6 +203,7 @@ impl Session {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
     use std::sync::Arc;
 
     use escher_group::SearchBudget;
@@ -217,9 +256,12 @@ mod tests {
         tiling.kinds().first().map_or(0, |kind| kind.sides())
     }
 
-    fn offset(session: &Session, slot: usize) -> DVec2 {
-        let slot = session.slots().get(slot).expect("the slot exists");
-        slot.placement.offset()
+    fn placed(session: &Session, slot: usize) -> PicturePlacement {
+        let request = session.request().expect("a symmetry is shown");
+        match request.paints[slot] {
+            Paint::Placed { placement, .. } => placement,
+            _ => panic!("slot {slot} shows no picture"),
+        }
     }
 
     fn pictures(session: &Session) -> Vec<bool> {
@@ -279,7 +321,7 @@ mod tests {
                 session.grab(Grip::Slide, at);
                 session.drag(at + STEP, DragPath::Free);
                 session.release(Grip::Slide);
-                let missed = offset(&session, slot).distance(moved) / moved.length();
+                let missed = placed(&session, slot).offset().distance(moved) / moved.length();
                 assert!(missed < slack, "{text} at {at}: {missed}");
                 if let Some(filled) = filled.get_mut(slot) {
                     *filled = true;
@@ -295,6 +337,80 @@ mod tests {
             assert_eq!(directions.len() > 1, turned, "{text}: {directions:?}");
             assert!(filled.iter().all(|&filled| filled), "{text}: {filled:?}");
         }
+    }
+
+    fn with_pictures(text: &str, polygons: usize) -> Session {
+        let mut session = session(text);
+        session.choose_tiles(Some(polygons));
+        search(&mut session);
+        for slot in 0..session.slots().active() {
+            put_picture(&mut session, slot);
+        }
+        session
+    }
+
+    fn reach(outline: &[DVec2], placement: PicturePlacement) -> DVec2 {
+        let shown = outline
+            .iter()
+            .map(|&corner| placement.inverse().transform_point2(corner).abs());
+        shown.fold(DVec2::ZERO, DVec2::max)
+    }
+
+    #[test]
+    fn picture_starts_fitted_to_its_own_polygon_and_reads_as_unscaled() {
+        for (text, polygons) in [("*632", 2), ("*632", 6), ("*732", 2), ("*532", 4)] {
+            let mut session = with_pictures(text, polygons);
+            let renderer = draw(&mut session);
+            let room = DVec2::new(1.5, 1.0) / 2.0 - DVec2::splat(1.0 / 32.0);
+            let kinds = session.tiles().tiling().map(|tiling| tiling.kinds().len());
+            let mut tight = BTreeSet::new();
+            for slot in 0..session.slots().active() {
+                let number = u32::try_from(slot).expect("there are few slots");
+                let outline = renderer.picture_outline(number, 30, 20);
+                let outline = outline.expect("the polygon has an outline");
+                let share = reach(&outline, placed(&session, slot)) / room;
+                assert!(share.max_element() < 1.0 + 1.0e-9, "{text} {slot}: {share}");
+                assert!(share.max_element() > 0.7, "{text} {slot}: {share}");
+                if share.max_element() > 1.0 - 1.0e-9 {
+                    tight.insert(outline.len());
+                }
+                let stored = session.slots().get(slot).expect("the slot exists");
+                assert_eq!(stored.placement, PicturePlacement::default());
+            }
+            assert_eq!(Some(tight.len()), kinds, "{text}: {tight:?}");
+        }
+    }
+
+    #[test]
+    fn pictures_of_regular_polygons_keep_the_scale_of_the_arrangement() {
+        for (text, polygons, slots) in [("*442", 0, 1), ("*732", 0, 1), ("*732", 1, 3)] {
+            let session = with_pictures(text, polygons);
+            assert_eq!(session.slots().active(), slots);
+            for slot in 0..slots {
+                assert_eq!(placed(&session, slot), PicturePlacement::default());
+            }
+        }
+    }
+
+    #[test]
+    fn reset_returns_to_the_fitted_start_and_the_image_shows_the_same_pictures() {
+        let mut session = with_pictures("*632", 6);
+        session.select(4);
+        let start = placed(&session, 4);
+        assert!(start.scale() < 0.4, "{start:?}");
+        session.place_selected(PicturePlacement::nearest(DVec2::new(0.5, 0.2), 0.3, 2.0));
+        let moved = placed(&session, 4);
+        assert!((moved.scale() / start.scale() - 2.0).abs() < 1.0e-12);
+        assert!((moved.offset() / start.scale() - DVec2::new(0.5, 0.2)).length() < 1.0e-12);
+        let image = session.image_request().expect("the image can be drawn");
+        let canvas = session.request().expect("the canvas can be drawn");
+        assert_eq!(image.paints, canvas.paints);
+        assert_eq!(image.fill().ok(), canvas.fill().ok());
+        session.place_selected(PicturePlacement::nearest(DVec2::ZERO, 0.0, 0.05));
+        let least = session.slots().get(4).expect("the slot exists").placement;
+        assert!((least.scale() * start.scale() - 0.05).abs() < 1.0e-12);
+        session.place_selected(Some(PicturePlacement::default()));
+        assert_eq!(placed(&session, 4), start);
     }
 
     #[test]
@@ -673,7 +789,7 @@ mod tests {
             polygons,
         };
         let mut session = session("*442");
-        let sides = |session: &Session| session.tiles().tiling().map(sides);
+        let sides = |session: &Session| session.tiles().tiling().map(|tiling| sides(tiling));
         session.ask_symmetry(NextTiles::Of(entry(Some("{3,7}"))));
         session.receive_symmetry(symmetry("*732"));
         assert_eq!(sides(&session), Some(3));

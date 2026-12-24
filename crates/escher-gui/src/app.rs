@@ -613,7 +613,7 @@ impl Controller {
             self.symmetry_panel.receive(thumbnail);
         }
         for preview in previews {
-            self.tiles_panel.receive(preview);
+            self.tiles_panel.receive(preview, &window);
         }
         if let Some(chosen) = chosen {
             window.set_dialog_open(false);
@@ -722,6 +722,7 @@ fn describe(session: &Session, window: &MainWindow) {
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
+    use std::sync::Arc;
     use std::time::{Duration, Instant};
 
     use escher_group::SearchBudget;
@@ -878,7 +879,7 @@ mod tests {
         assert_eq!(window.get_message(), "Finding the arrangement");
         assert_eq!(window.global::<TilesState<'_>>().get_chosen(), 1);
         let tiling = controller.session.borrow().tiles().tiling().cloned();
-        let tiling = tiling.expect("the heptagons are chosen");
+        let tiling = Arc::unwrap_or_clone(tiling.expect("the heptagons are chosen"));
         let missing = Arrangement::Missing("None was found.".to_owned());
         let missing = Finding::Arrangement(tiling, missing);
         controller.change(|session| session.receive_finding(missing));
@@ -920,7 +921,7 @@ mod tests {
             preview: slint::Image::default(),
         };
         let tiling = controller.session.borrow().tiles().tiling().cloned();
-        let tiling = tiling.expect("the polygons are chosen");
+        let tiling = Arc::unwrap_or_clone(tiling.expect("the polygons are chosen"));
         let found = Arrangement::search(&tiling, SearchBudget::DEFAULT);
         controller.change(|session| {
             let opening = session.open_picture(0).expect("the slot exists");

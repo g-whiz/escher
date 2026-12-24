@@ -3,7 +3,7 @@ use std::sync::mpsc::{Sender, channel};
 use escher_group::SearchBudget;
 use escher_scene::PolygonTiling;
 
-use crate::colourings::{ColouringSearch, Colourings};
+use crate::choices::{ChoiceSearch, Choices};
 use crate::error::Result;
 use crate::news::NewsSender;
 use crate::threads::spawn;
@@ -12,13 +12,13 @@ use crate::tiles::Arrangement;
 #[derive(Clone, Debug)]
 pub(crate) enum Search {
     Arrangement(PolygonTiling),
-    Colourings(ColouringSearch),
+    Choices(ChoiceSearch),
 }
 
 #[derive(Debug)]
 pub(crate) enum Finding {
     Arrangement(PolygonTiling, Arrangement),
-    Colourings(ColouringSearch, Colourings),
+    Choices(ChoiceSearch, Choices),
 }
 
 impl Search {
@@ -28,9 +28,9 @@ impl Search {
                 let arrangement = Arrangement::search(&tiling, budget);
                 Finding::Arrangement(tiling, arrangement)
             }
-            Self::Colourings(search) => {
-                let colourings = search.run(budget);
-                Finding::Colourings(search, colourings)
+            Self::Choices(search) => {
+                let choices = search.run(budget);
+                Finding::Choices(search, choices)
             }
         }
     }

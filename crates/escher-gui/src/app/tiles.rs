@@ -1,18 +1,17 @@
 use core::cell::{Cell, RefCell};
 use core::ops::Range;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use escher_scene::{MOST_DEFAULT_COLOURS, PolygonTiling};
 use slint::{ComponentHandle as _, Image, ModelRc, SharedString, VecModel};
 
 use super::{Controller, index};
-use crate::colourings::{Preview, PreviewOrder, Previewed, Previews};
+use crate::choices::{Place, Preview, PreviewOrder, Previewed, Previews, Words};
 use crate::panel::update_rows;
 use crate::session::{Action, Known, Session};
-use crate::symmetry::counted;
-use crate::tiles::{ColouredTiles, name};
+use crate::symmetry::{capitalized, counted};
+use crate::tiles::name;
 use crate::ui::{MainWindow, NumberItem, PreviewItem, TilesState};
 
 pub(super) struct TilesPanel {
@@ -27,8 +26,42 @@ pub(super) struct TilesPanel {
 struct Drawn {
     of: Option<Previewed>,
     side: u32,
+    large_side: u32,
     visible: Range<usize>,
-    pictures: BTreeMap<usize, Result<Image, String>>,
+    pointed: Option<usize>,
+    pictures: BTreeMap<Place, (Result<Image, String>, bool)>,
+}
+
+impl Drawn {
+    fn small(&self, index: usize) -> Place {
+        let side = self.side;
+        Place { index, side }
+    }
+
+    fn large(&self, index: usize) -> Place {
+        let side = self.large_side;
+        Place { index, side }
+    }
+
+    fn keeps(&self, place: Place) -> bool {
+        self.visible.contains(&place.index)
+            && (place == self.small(place.index) || place == self.large(place.index))
+    }
+
+    fn missing(&self) -> VecDeque<Place> {
+        let small = self.visible.clone().map(|index| self.small(index));
+        let large = self.pointed.map(|index| self.large(index));
+        small
+            .chain(large)
+            .filter(|place| !self.pictures.contains_key(place))
+            .collect()
+    }
+
+    fn pointed_picture(&self) -> Option<&Image> {
+        let picture = |place| self.pictures.get(&place)?.0.as_ref().ok();
+        let index = self.pointed?;
+        picture(self.large(index)).or_else(|| picture(self.small(index)))
+    }
 }
 
 pub(super) fn connect(window: &MainWindow, controller: &Rc<Controller>) {
@@ -50,7 +83,7 @@ pub(super) fn connect(window: &MainWindow, controller: &Rc<Controller>) {
     let handler = Rc::clone(controller);
     state.on_choose_preview(move |index| {
         if let Ok(index) = usize::try_from(index) {
-            handler.act(Action::Single, |session| session.choose_colouring(index));
+            handler.act(Action::Single, |session| session.choose(index));
         }
     });
     let handler = Rc::clone(controller);
@@ -89,33 +122,35 @@ impl TilesPanel {
         update_rows(&self.names, names.collect());
         let polygons = session.tiles().tiling();
         let chosen = polygons
-            .and_then(|tiling| symmetry.tilings.iter().position(|other| other == tiling))
+            .and_then(|tiling| symmetry.tilings.iter().position(|other| *other == **tiling))
             .map_or(0, |place| place + 1);
         state.set_chosen(index(Some(chosen)));
-        state.set_mixed(polygons.is_some_and(PolygonTiling::has_several_kinds));
+        state.set_mixed(polygons.is_some_and(|tiling| tiling.has_several_kinds()));
         state.set_plain(session.shows_plain_polygons());
         state.set_no_pictures(session.no_pictures().unwrap_or_default().into());
         if !window.get_tiles_shown() {
             return self.show_previews(None, window);
         }
-        let numbers =
-            (1..=MOST_DEFAULT_COLOURS).map(|number| number_item(number, &session.known(number)));
+        let words = Words::of(polygons.map(Arc::as_ref));
+        let numbers = session.numbers().into_iter();
+        let numbers = numbers.map(|number| number_item(words, number, &session.known(number)));
         update_rows(&self.numbers, numbers.collect());
+        state.set_number_heading(format!("Number of {}s", words.part).into());
         let selected = session.selected_number();
-        state.set_number(selected.into());
-        state.set_note(note(selected, session.known(selected)).into());
-        let present = session.present_colouring();
-        let present = present.filter(|tiles| tiles.number() == selected.into());
-        state.set_chosen_preview(index(present.and_then(ColouredTiles::place)));
+        state.set_number(selected.map_or(0, i32::from));
+        let note = selected.map(|number| note(words, number, session.known(number)));
+        state.set_note(note.unwrap_or_default().into());
+        state.set_chosen_preview(index(session.chosen_place()));
         self.show_previews(session.previewed(), window)
     }
 
     fn show_previews(&self, of: Option<Previewed>, window: &MainWindow) -> Option<PreviewOrder> {
         let state = window.global::<TilesState<'_>>();
-        let side = u32::try_from(window.get_preview_pixels()).ok();
-        let side = side.filter(|&side| side > 0)?;
+        let side = |pixels| u32::try_from(pixels).ok().filter(|&side| side > 0);
+        let large_side = side(window.get_large_preview_pixels())?;
+        let side = side(window.get_preview_pixels())?;
         let mut drawn = self.drawn.borrow_mut();
-        let is_new = drawn.of != of || drawn.side != side;
+        let is_new = drawn.of != of || (drawn.side, drawn.large_side) != (side, large_side);
         if is_new {
             let list = |of: &Option<Previewed>| of.as_ref().map(|of| Arc::as_ptr(&of.list));
             if list(&drawn.of) != list(&of) {
@@ -125,6 +160,7 @@ impl TilesPanel {
             *drawn = Drawn {
                 of,
                 side,
+                large_side,
                 ..Drawn::default()
             };
             self.set.set(self.set.get() + 1);
@@ -138,49 +174,61 @@ impl TilesPanel {
         .map(|number| usize::try_from(number).unwrap_or(0));
         let first = (first * columns).min(count);
         let visible = first..(first + rows * columns).min(count);
-        if !is_new && drawn.visible == visible {
+        let pointed = usize::try_from(state.get_pointed()).ok();
+        let pointed = pointed.filter(|index| visible.contains(index));
+        if !is_new && (&drawn.visible, drawn.pointed) == (&visible, pointed) {
             return None;
         }
-        drawn.pictures.retain(|index, _| visible.contains(index));
         drawn.visible = visible;
+        drawn.pointed = pointed;
+        let mut pictures = core::mem::take(&mut drawn.pictures);
+        pictures.retain(|&place, _| drawn.keeps(place));
+        drawn.pictures = pictures;
         self.show_visible(&drawn);
+        show_pointed(&drawn, &state);
         let Some(of) = drawn.of.clone() else {
             return Some(PreviewOrder::Stop);
         };
-        let is_missing = |index: &usize| !drawn.pictures.contains_key(index);
         Some(PreviewOrder::Draw(Previews {
             set: self.set.get(),
             of,
-            side,
-            left: drawn.visible.clone().filter(is_missing).collect(),
+            left: drawn.missing(),
         }))
     }
 
-    pub(super) fn receive(&self, preview: Preview) {
+    pub(super) fn receive(&self, preview: Preview, window: &MainWindow) {
         let Preview {
             set,
-            index,
+            place,
             picture,
+            is_mirrored,
         } = preview;
         let mut drawn = self.drawn.borrow_mut();
-        if set == self.set.get() && drawn.visible.contains(&index) {
-            drawn.pictures.insert(index, picture.map(Image::from_rgb8));
+        if set == self.set.get() && drawn.keeps(place) {
+            let picture = picture.map(Image::from_rgb8);
+            drawn.pictures.insert(place, (picture, is_mirrored));
             self.show_visible(&drawn);
+            show_pointed(&drawn, &window.global::<TilesState<'_>>());
         }
     }
 
     fn show_visible(&self, drawn: &Drawn) {
+        let words = Words::of(drawn.of.as_ref().and_then(|of| of.tiling.as_deref()));
         let list = drawn.of.iter().flat_map(|of| of.list.list().iter());
         let visible = list.enumerate().skip(drawn.visible.start);
-        let items = visible.take(drawn.visible.len()).map(|(place, colouring)| {
-            let (picture, problem) = match drawn.pictures.get(&place) {
-                Some(Ok(picture)) => (picture.clone(), SharedString::new()),
-                Some(Err(problem)) => (Image::default(), problem.into()),
+        let items = visible.take(drawn.visible.len()).map(|(place, found)| {
+            let drawn = drawn.pictures.get(&drawn.small(place));
+            let (picture, problem) = match drawn {
+                Some((Ok(picture), _)) => (picture.clone(), SharedString::new()),
+                Some((Err(problem), _)) => (Image::default(), problem.into()),
                 None => Default::default(),
             };
+            let id = found.id();
             PreviewItem {
                 index: index(Some(place)),
-                name: colouring.id().to_string().into(),
+                name: id.to_string().into(),
+                label: format!("{} {id}", capitalized(words.choice)).into(),
+                mirrored: drawn.is_some_and(|&(_, is_mirrored)| is_mirrored),
                 picture,
                 problem,
             }
@@ -189,31 +237,48 @@ impl TilesPanel {
     }
 }
 
-fn number_item(number: u8, known: &Known) -> NumberItem {
+fn show_pointed(drawn: &Drawn, state: &TilesState<'_>) {
+    let found = drawn
+        .of
+        .as_ref()
+        .zip(drawn.pointed)
+        .and_then(|(of, index)| {
+            let words = Words::of(of.tiling.as_deref());
+            let id = of.list.list().get(index)?.id();
+            Some(format!("Larger preview of {} {id}", words.choice))
+        });
+    let picture = drawn.pointed_picture();
+    state.set_pointed_shown(picture.is_some());
+    state.set_pointed_label(found.unwrap_or_default().into());
+    state.set_pointed_picture(picture.cloned().unwrap_or_default());
+}
+
+fn number_item(Words { choice, part }: Words, number: u8, known: &Known) -> NumberItem {
     let (note, description) = match known {
         Known::Nothing => (String::new(), String::new()),
         Known::Searching => ("Searching".to_owned(), "Searching".to_owned()),
         Known::Stopped(reason) => ("too many".to_owned(), reason.clone()),
         Known::Failed(reason) => ("failed".to_owned(), reason.clone()),
-        Known::Listed(0) => (String::new(), "No colourings".to_owned()),
-        Known::Listed(count) => (count.to_string(), counted(*count, "colouring")),
+        Known::Listed(0) => (String::new(), format!("No {choice}s")),
+        Known::Listed(count) => (count.to_string(), counted(*count, choice)),
     };
     NumberItem {
         number: number.into(),
+        label: counted(number, part).into(),
         note: note.into(),
         description: description.into(),
         refused: *known == Known::Listed(0),
     }
 }
 
-fn note(number: u8, known: Known) -> String {
-    let colours = counted(number, "colour");
+fn note(Words { choice, part }: Words, number: u8, known: Known) -> String {
+    let parts = counted(number, part);
     match known {
         Known::Nothing => String::new(),
-        Known::Searching => format!("Searching the colourings with {colours}"),
+        Known::Searching => format!("Searching the {choice}s with {parts}"),
         Known::Stopped(reason) | Known::Failed(reason) => reason,
-        Known::Listed(0) => format!("No colourings with {colours}"),
-        Known::Listed(count) => format!("{} with {colours}", counted(count, "colouring")),
+        Known::Listed(0) => format!("No {choice}s with {parts}"),
+        Known::Listed(count) => format!("{} with {parts}", counted(count, choice)),
     }
 }
 
@@ -227,9 +292,9 @@ mod tests {
     use i_slint_backend_testing::init_no_event_loop;
     use slint::{ComponentHandle as _, Model as _, SharedPixelBuffer};
 
-    use super::number_item;
+    use super::{Drawn, Words, number_item};
     use crate::app::{Controller, assemble};
-    use crate::colourings::{Preview, PreviewOrder};
+    use crate::choices::{Place, Preview, PreviewOrder};
     use crate::session::{Action, Known, NextTiles};
     use crate::symmetry::Symmetry;
     use crate::threads::PATIENCE;
@@ -281,12 +346,16 @@ mod tests {
         wait(&window, || row(&window, 1).is_some());
         assert_eq!([0, 1].map(|index| width(&window, index)), [0, 0]);
         let set = panel.set.get();
+        let small_side = u32::try_from(window.get_preview_pixels()).expect("the side is positive");
         let send = |set, index, picture| {
-            panel.receive(Preview {
+            let side = small_side;
+            let preview = Preview {
                 set,
-                index,
+                place: Place { index, side },
                 picture,
-            });
+                is_mirrored: false,
+            };
+            panel.receive(preview, &window);
         };
         let small = || Ok(SharedPixelBuffer::new(3, 3));
         send(set - 1, 0, small());
@@ -312,6 +381,70 @@ mod tests {
         }
     }
 
+    fn point(window: &MainWindow, index: i32) {
+        let state = window.global::<TilesState<'_>>();
+        state.set_pointed(index);
+        state.invoke_view_changed();
+    }
+
+    #[test]
+    fn pointed_preview_is_shown_larger_and_follows_from_one_to_the_next() {
+        let (window, controller) = open("*22222");
+        let state = window.global::<TilesState<'_>>();
+        state.invoke_choose_number(4);
+        wait(&window, || {
+            row(&window, 1).is_some_and(|row| row.picture.size().width > 0)
+        });
+        assert!(!state.get_pointed_shown());
+        let small = width(&window, 0);
+        let large = u32::try_from(window.get_large_preview_pixels()).expect("it has a size");
+        let shown = || state.get_pointed_picture().size().width;
+        point(&window, 0);
+        assert!(state.get_pointed_shown());
+        assert_eq!(shown(), small);
+        wait(&window, || shown() == large);
+        assert_eq!(width(&window, 0), small);
+        let first = state.get_pointed_picture();
+        assert_eq!(state.get_pointed_label(), "Larger preview of colouring 4a");
+        point(&window, 1);
+        assert_eq!(shown(), small);
+        assert_eq!(state.get_pointed_label(), "Larger preview of colouring 4b");
+        wait(&window, || shown() == large);
+        assert_ne!(state.get_pointed_picture(), first);
+        point(&window, 0);
+        assert_eq!(state.get_pointed_picture(), first);
+        for beside in [-1, 1000] {
+            point(&window, beside);
+            assert!(!state.get_pointed_shown());
+        }
+        point(&window, 0);
+        assert!(state.get_pointed_shown());
+        window.global::<PanelState<'_>>().set_open(Panel::None);
+        controller.change(|_| {});
+        assert!(!state.get_pointed_shown());
+    }
+
+    #[test]
+    fn missing_small_previews_come_before_the_larger_one() {
+        let mut drawn = Drawn {
+            side: 72,
+            large_side: 360,
+            visible: 3..6,
+            pointed: Some(4),
+            ..Drawn::default()
+        };
+        let place = |index, side| Place { index, side };
+        let order = [place(3, 72), place(4, 72), place(5, 72), place(4, 360)];
+        assert_eq!(drawn.missing(), order);
+        assert!(order.into_iter().all(|place| drawn.keeps(place)));
+        assert!(drawn.keeps(place(5, 360)));
+        assert!(!drawn.keeps(place(6, 360)) && !drawn.keeps(place(4, 24)));
+        let picture = (Err("It failed.".to_owned()), false);
+        drawn.pictures.insert(place(4, 72), picture);
+        assert_eq!(drawn.missing(), [order[0], order[2], order[3]]);
+        assert!(drawn.pointed_picture().is_none());
+    }
+
     #[test]
     fn closed_panel_takes_its_previews_back() {
         let (window, controller) = open("*442");
@@ -329,7 +462,7 @@ mod tests {
             (Known::Stopped(reason()), "too many"),
             (Known::Failed(reason()), "failed"),
         ] {
-            let item = number_item(4, &known);
+            let item = number_item(Words::of(None), 4, &known);
             assert_eq!((item.note.as_str(), item.refused), (note, false));
             assert_eq!(item.description, reason().as_str());
         }

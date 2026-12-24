@@ -1,8 +1,8 @@
 use escher_group::SearchBudget;
 use escher_render::{FaceType, Paint};
 use escher_scene::{
-    DefaultArrangement, ErrorKind, PictureRefusal, PolygonTiling, default_colours, whole_face,
-    whole_face_fill,
+    ErrorKind, PictureRefusal, PolygonArrangement, PolygonTiling, arrangements_of_index,
+    default_colours, whole_face, whole_face_fill,
 };
 
 use crate::common::{budget, domain, kind_of};
@@ -19,7 +19,7 @@ fn default_of(
     signature: &str,
     name: &str,
     budget: SearchBudget,
-) -> Result<DefaultArrangement, ErrorKind> {
+) -> Result<PolygonArrangement, ErrorKind> {
     let tiling = tilings(signature)
         .into_iter()
         .find(|tiling| tiling.to_string() == name)
@@ -277,4 +277,61 @@ fn fill_is_the_picture_fill_of_the_id_and_checks_the_number_of_paints() {
             })
         );
     }
+}
+
+#[test]
+fn arrangements_lists_those_of_the_index_with_that_number_of_pictures() {
+    for (signature, name, numbers) in [
+        ("*632", "{6,3}", [(1, 12), (2, 24), (3, 36)].as_slice()),
+        ("*632", "001", &[(3, 12), (6, 24), (9, 36), (12, 48)]),
+        ("*732", "001", &[(10, 42)]),
+    ] {
+        let tiling = tilings(signature)
+            .into_iter()
+            .find(|tiling| tiling.to_string() == name)
+            .expect("the signature has the tiling");
+        let face = whole_face(&domain(signature), tiling.marks()).expect("the polygons exist");
+        let counts = tiling.picture_counts();
+        assert_eq!(
+            counts[..numbers.len()],
+            numbers
+                .iter()
+                .map(|&(number, _)| number)
+                .collect::<Vec<_>>()
+        );
+        for &(number, index) in numbers {
+            let found = tiling.arrangements(number, SearchBudget::DEFAULT);
+            let found = found.expect("the search runs");
+            let expected = arrangements_of_index(&face, index, SearchBudget::DEFAULT);
+            assert_eq!(found, expected.expect("the search runs"), "{signature}");
+            for arrangement in found.list() {
+                let edges = face.edges(arrangement).expect("the arrangement fits");
+                let taken = tiling.arrangement(arrangement.clone());
+                let taken = taken.expect("the arrangement fits");
+                assert_eq!(taken.id(), arrangement.id());
+                assert_eq!(taken.pictures().count(), number);
+                assert_eq!(
+                    taken.has_mirrored_neighbour(),
+                    edges.iter().any(|meeting| meeting.mirrored())
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_number_without_arrangements_and_the_arrangement_of_another_tiling_are_refused() {
+    let hexagons = tilings("*632").remove(0);
+    let polygons = tilings("*732");
+    let heptagons = &polygons[0];
+    for (tiling, pictures) in [(&hexagons, 0), (&hexagons, 13), (&polygons[6], 41)] {
+        let refused = kind_of(tiling.arrangements(pictures, SearchBudget::DEFAULT));
+        let expected = ErrorKind::InvalidPictureCount { pictures };
+        assert_eq!(refused.err(), Some(expected), "{tiling}");
+    }
+    assert_eq!(polygons[6].picture_counts(), [0_u32; 0]);
+    let found = heptagons.arrangements(1, SearchBudget::DEFAULT);
+    let found = found.expect("the search runs").list()[0].clone();
+    let refused = kind_of(hexagons.arrangement(found));
+    assert_eq!(refused.err(), Some(ErrorKind::Library));
 }

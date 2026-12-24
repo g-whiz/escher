@@ -625,7 +625,7 @@ impl Renderer {
             Fill::Parity(colours) => colours.len(),
             Fill::Cosets(fill) => fill.paints().len(),
             Fill::Wythoff(_) => return None,
-            Fill::WholeFace(fill) => return fill.outline(index, width, height),
+            Fill::WholeFace(fill) => return fill.picture_outline(colour, width, height),
         };
         let polygon = self.tiling.mask().filter(|_| index < count)?.polygon();
         Placement::new(polygon, width, height).outline(polygon)

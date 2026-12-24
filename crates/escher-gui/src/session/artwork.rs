@@ -31,14 +31,7 @@ impl Artwork {
     }
 
     pub(super) fn settle(&mut self, arrangements: &Arrangements) {
-        if let Tiles::Polygons {
-            tiling,
-            arrangement: arrangement @ Arrangement::Awaited,
-        } = &mut self.tiles
-            && let Some(known) = arrangements.find(tiling)
-        {
-            *arrangement = known.clone();
-        }
+        arrangements.settle(&mut self.tiles);
         match (&self.tiles, &self.symmetry) {
             (Tiles::Basic(chosen), Some(symmetry)) => {
                 let coloured = symmetry.colouring_or(chosen.as_ref());
@@ -57,7 +50,7 @@ impl Artwork {
                     Arrangement::Missing(_) if !tiling.has_several_kinds() => {
                         self.slots.hold_back(&colours, Pictures::Refused);
                     }
-                    Arrangement::Plain | Arrangement::Missing(_) => {
+                    Arrangement::Plain(_) | Arrangement::Missing(_) => {
                         self.slots.carry_over(&colours, Pictures::Refused);
                     }
                     Arrangement::Found { .. } => {

@@ -1,9 +1,11 @@
 use core::f64::consts::PI;
+use std::collections::BTreeSet;
 
 use escher_domain::FundamentalDomain;
 use escher_group::{Colouring, Word};
 use escher_render::{
-    Colour, CosetFill, ErrorKind, Fill, Paint, RenderOptions, Shading, WholeFace, Wythoff,
+    Colour, CosetFill, ErrorKind, Fill, Paint, RenderOptions, Shading, WholeFace, WholeFaceFill,
+    Wythoff,
 };
 use escher_signature::Geometry;
 use glam::{DMat2, DMat3, DVec2, DVec3};
@@ -1581,13 +1583,73 @@ fn an_arrangement_is_checked_for_its_generators_its_relators_its_colours_and_its
             invalid(&format!("cannot render face mask: {text}"))
         );
         assert_eq!(
-            refusal(escher_render::WholeFaceFill::new(
+            refusal(WholeFaceFill::new(
                 face.clone(),
                 (*colouring).clone(),
                 Vec::new()
             )),
             invalid(&format!("cannot build whole-face fill: {text}"))
         );
+    }
+}
+
+#[test]
+fn the_fit_of_a_picture_fills_its_image_with_the_faces_of_its_type() {
+    for (text, marks, types) in [
+        ("*632", [false, false, true], 2),
+        ("*632", [true, true, true], 3),
+        ("*532", [false, false, true], 2),
+        ("*442", REGULAR, 1),
+    ] {
+        let (domain, face) = several_face(text, marks);
+        let arrangement = least_arrangements(&face).swap_remove(0);
+        let reading = face
+            .edges(&arrangement)
+            .unwrap_or_else(|error| panic!("{text}: {error}"));
+        let mut paints = Vec::new();
+        while let Err(error) = WholeFaceFill::new(face.clone(), arrangement.clone(), paints.clone())
+        {
+            assert!(paints.len() < reading.len(), "{text}: {error}");
+            paints.push(Paint::Solid(Colour::WHITE));
+        }
+        let pictures = u32::try_from(paints.len()).unwrap_or(u32::MAX);
+        let fill = whole_face_fill(face, arrangement, paints);
+        let options = RenderOptions::builder(Fill::WholeFace(fill.clone()))
+            .size(8, 8)
+            .build()
+            .unwrap_or_else(|error| panic!("{text}: {error}"));
+        let renderer = renderer(&domain, options);
+        for (width, height) in [(30, 30), (30, 20), (20, 50)] {
+            let size = DVec2::new(f64::from(width), f64::from(height));
+            let room = size / size.min_element() / 2.0 - DVec2::splat(1.0 / 32.0);
+            let mut tight = BTreeSet::new();
+            for picture in 0..pictures {
+                let outline = fill
+                    .picture_outline(picture, width, height)
+                    .unwrap_or_else(|| panic!("{text}: no outline"));
+                assert_eq!(
+                    renderer.picture_outline(picture, width, height).as_ref(),
+                    Some(&outline)
+                );
+                let fit = fill
+                    .picture_fit(picture, width, height)
+                    .unwrap_or_else(|| panic!("{text}: no fit"));
+                assert!(fit <= 1.0 && (types > 1 || fit >= 1.0), "{text}: {fit}");
+                let reach = outline
+                    .iter()
+                    .fold(DVec2::ZERO, |reach, corner| reach.max(corner.abs()));
+                let share = (reach / fit / room).max_element();
+                assert!(share < 1.0 + 1e-9, "{text} {picture}: {share}");
+                if share > 1.0 - 1e-9 {
+                    tight.insert(outline.len());
+                }
+            }
+            assert_eq!(tight.len(), types, "{text}: {tight:?}");
+        }
+        assert_eq!(fill.picture_fit(pictures, 30, 30), None);
+        assert_eq!(fill.picture_fit(0, 0, 30), None);
+        assert_eq!(fill.picture_outline(pictures, 30, 30), None);
+        assert_eq!(fill.picture_outline(0, 30, 0), None);
     }
 }
 
@@ -1643,7 +1705,7 @@ fn the_face_mask_refuses_a_size_outside_the_limits_and_the_fill_another_number_o
         (&two, 3, "the arrangement needs 2 paints, and 3 were given"),
     ] {
         assert_eq!(
-            refusal(escher_render::WholeFaceFill::new(
+            refusal(WholeFaceFill::new(
                 face.clone(),
                 arrangement.clone(),
                 vec![paint.clone(); count]

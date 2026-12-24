@@ -16,7 +16,7 @@ The workspace holds the command-line tool, the window application, seven librari
 | Crate | Use it to |
 | --- | --- |
 | [escher-cli](https://github.com/g-whiz/escher/tree/main/crates/escher-cli) | Run the command-line tool `escher`, with its commands `info`, `render`, and `render-masks`. |
-| [escher-gui](https://github.com/g-whiz/escher/tree/main/crates/escher-gui) | Fill the tiles of a signature, or the polygons that they form, with pictures and colours in a window, choose a colouring, change the shape of the tiles, the view, the borders, and the background, undo and redo changes, and export the tiling as a PNG file. |
+| [escher-gui](https://github.com/g-whiz/escher/tree/main/crates/escher-gui) | Fill the tiles of a signature, or the polygons that they form, with pictures and colours in a window, choose a colouring or an arrangement of the pictures, change the shape of the tiles, the view, the borders, and the background, undo and redo changes, and export the tiling as a PNG file. |
 | [escher-project](https://github.com/g-whiz/escher/tree/main/crates/escher-project) | Save the symmetry, colours, pictures, and view of a tiling in a project file and read them back, which neither `escher` nor `escher-gui` does yet. |
 | [escher-scene](https://github.com/g-whiz/escher/tree/main/crates/escher-scene) | Choose the default colours, colourings, and arrangements of a tiling and build its fills, in a program that lets a user pick them. |
 | [escher-render](https://github.com/g-whiz/escher/tree/main/crates/escher-render) | Render the tiling of a fundamental domain into an image and encode it as a PNG file. |
@@ -93,11 +93,21 @@ Some entries of the list mix several kinds of polygon, such as `Hexagons and tri
 
 Some mixtures take plain colours only, most often because they would need too many different pictures. `Pictures` is then greyed out, with the reason below it.
 
+A picture starts at the size that fits its polygon. The masks that `escher render-masks` writes for a mixture need another size, because it draws all polygons at one scale, so a smaller polygon fills only the middle of its mask. A picture that you painted over such a mask therefore usually starts too small. Raise `Size %` in the panel for the pictures, or hold Ctrl and turn the mouse wheel over the outlined tile, until the painted part fills the polygon.
+
 The panel for the pictures also shows the whole picture with the outline of the tile over it. You can drag the outline there, or type exact values below it. `Remove` takes the picture off the tiles.
 
 To give the tiles of a letter a plain colour, click one of the colours at the bottom of the panel, or click `More` to mix your own. This colour also shows where a picture is transparent or does not cover the tile.
 
-To spread the colours over the tiles in another pattern, click `Tiles` above the tiling. If the panel has the list `Tiling`, choose `Basic tiles` there. Then pick a number of colours from 1 to 12, and click one of the small images. Below each number, the panel shows how many patterns it has. A number without any is greyed out, and `too many` means that Escher cannot list them. If a number is not greyed out but has nothing below it, click it to search its patterns. Your colours and pictures stay with their letters. In a hyperbolic tiling with many colours, some of the small images look nearly alike, so click them to compare the patterns on the large tiling.
+To spread the colours or pictures over the tiles in another pattern:
+
+1. Click `Tiles` above the tiling. If the panel has the list `Tiling`, choose the tiles or polygons that you want to fill.
+2. Click a number of colours or, for polygons, a number of pictures. Below each number, the panel shows how many patterns it has.
+3. Point at a small image to see it larger, and click the one that you want. Your colours and pictures stay with their letters.
+
+A number without any pattern is greyed out, and `too many` means that Escher cannot list them. If a number is not greyed out but has nothing below it, click it to search its patterns.
+
+The small images of the patterns for polygons show a letter F in place of your pictures, so you can see how each pattern turns them. `mirrored` below an image means that some neighbouring polygons show their pictures as mirror images. In a hyperbolic tiling with many colours, some images look alike even when enlarged, so click them to compare the patterns on the large tiling.
 
 The tiles of some symmetries, such as `*2222`, `o`, and `*3333`, can change their shape. For these, the button `Shape` appears above the tiling. Click it and move the sliders, or type a number beside one and press Enter. `Proportions` makes the tiles wider or taller, and `Slant` leans them to one side. `Side` and `Width`, with a number when there are several, stretch the tiles of a hyperbolic tiling. The pictures stay on their tiles, but a tile can then show another part of its picture. For a symmetry under `Plane`, the picture keeps its proportions. In a hyperbolic tiling, it bends with the tile. `Reset` brings back the shape that the symmetry starts with.
 

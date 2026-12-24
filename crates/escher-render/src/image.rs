@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use glam::DVec2;
 
-use crate::error::{DECODE, Error, Result};
+use crate::error::{DECODE, Error, IMAGE, Result};
 use crate::options::check_size;
 use crate::screen::MARGIN;
 
@@ -66,6 +66,47 @@ impl fmt::Debug for Image {
 }
 
 impl Image {
+    /// Returns the image of the given texels, row by row from the top, as
+    /// red, green, blue, and alpha in 8 bits each.
+    ///
+    /// Use it for an image that the program draws itself. The colours are in
+    /// sRGB and not multiplied by the alpha, as [`Image::texels`] returns
+    /// them.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use escher_render::Image;
+    ///
+    /// let image = Image::from_rgba8(2, 1, &[255, 0, 0, 255, 0, 0, 255, 0])?;
+    /// assert_eq!((image.width(), image.height()), (2, 1));
+    /// # Ok::<(), escher_render::Error>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns an error of kind
+    /// [`ErrorKind::InvalidOption`](crate::ErrorKind::InvalidOption) when the
+    /// width or the height is 0,
+    /// [`ErrorKind::LimitExceeded`](crate::ErrorKind::LimitExceeded) when the
+    /// size is above the limits of [`Image::decode_png`], and
+    /// [`ErrorKind::InvalidBuffer`](crate::ErrorKind::InvalidBuffer) when
+    /// `texels` does not hold 4 bytes for each pixel.
+    pub fn from_rgba8(width: u32, height: u32, texels: &[u8]) -> Result<Self> {
+        check_size(width, height).map_err(|error| error.during(IMAGE))?;
+        let (pixels, rest) = texels.as_chunks::<TEXEL_BYTES>();
+        if !rest.is_empty()
+            || u64::try_from(pixels.len()) != Ok(u64::from(width) * u64::from(height))
+        {
+            return Err(Error::wrong_image(texels.len(), width, height).during(IMAGE));
+        }
+        Ok(Self {
+            width,
+            height,
+            texels: texels.into(),
+        })
+    }
+
     /// Decodes one PNG image from a reader.
     ///
     /// It accepts every colour type of PNG at a bit depth of 8 or less,
@@ -400,6 +441,17 @@ impl Placement {
             .into_iter()
             .map(|placement| Self { scale, ..placement })
             .collect()
+    }
+
+    pub(crate) fn fit(polygons: &[Vec<DVec2>], chosen: usize, width: u32, height: u32) -> f64 {
+        let least = |polygons: &mut dyn Iterator<Item = &Vec<DVec2>>| {
+            polygons
+                .map(|polygon| Self::new(polygon, width, height).scale)
+                .fold(f64::INFINITY, f64::min)
+        };
+        let sides = polygons[chosen].len();
+        let own = least(&mut polygons.iter().filter(|polygon| polygon.len() == sides));
+        least(&mut polygons.iter()) / own
     }
 
     pub(crate) fn scale(&self) -> f64 {

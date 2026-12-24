@@ -4,7 +4,7 @@ use std::io::Cursor;
 use escher_domain::{FundamentalDomain, ShapeParameters, parameters};
 use escher_group::{Colouring, SearchBudget};
 use escher_project::{
-    ErrorKind, FoundResult, Look, Page, PageShape, Picture, PolygonArrangement, Project, Slot,
+    ErrorKind, FoundResult, Look, Page, PageShape, Picture, Project, Slot, StoredArrangement,
     Symmetry, TileColouring, Tiles, read, write,
 };
 use escher_render::{Colour, HyperbolicModel, PicturePlacement, Shading, View, WholeFace};
@@ -304,7 +304,7 @@ pub(crate) fn polygon_project() -> Project {
         symmetry("*632", &[]),
         Tiles::Polygons {
             marks: HEXAGONS,
-            arrangement: PolygonArrangement::Found(FoundResult::new(&arrangements(12)[2])),
+            arrangement: StoredArrangement::Found(FoundResult::new(&arrangements(12)[2])),
         },
         vec![
             Slot::new(

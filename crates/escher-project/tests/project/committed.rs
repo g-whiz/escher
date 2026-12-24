@@ -1,6 +1,6 @@
 use escher_group::SearchBudget;
 use escher_project::{
-    FoundResult, PageShape, PolygonArrangement, Project, Slot, TileColouring, Tiles,
+    FoundResult, PageShape, Project, Slot, StoredArrangement, TileColouring, Tiles,
 };
 use escher_render::{Colour, HyperbolicModel, PicturePlacement, Shading, View};
 use escher_scene::{arrangements_of_index, colourings_with, find_by_table};
@@ -74,7 +74,7 @@ fn the_committed_project_with_polygons_opens() {
     assert_eq!(project.symmetry(), &symmetry("*632", &[]));
     let Tiles::Polygons {
         marks,
-        arrangement: PolygonArrangement::Found(found),
+        arrangement: StoredArrangement::Found(found),
     } = project.tiles()
     else {
         panic!("the project has a found arrangement");
@@ -138,8 +138,8 @@ fn every_name_in_the_text_has_its_value() {
     }
     let found = found_text(POLYGONS);
     for (name, arrangement) in [
-        ("\"plain\"", PolygonArrangement::Plain),
-        ("\"default\"", PolygonArrangement::Default),
+        ("\"plain\"", StoredArrangement::Plain),
+        ("\"default\"", StoredArrangement::Default),
     ] {
         for (digits, marks) in [
             ("\"100\"", [true, false, false]),

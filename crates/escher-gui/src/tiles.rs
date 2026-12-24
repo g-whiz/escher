@@ -1,10 +1,10 @@
 use std::sync::Arc;
 
 use escher_domain::FundamentalDomain;
-use escher_group::SearchBudget;
-use escher_render::{Colour, FaceType, Fill, Paint, Wythoff};
+use escher_group::{ColouringId, SearchBudget};
+use escher_render::{Colour, FaceType, Fill, Paint, WholeFaceFill, Wythoff};
 use escher_scene::{
-    ChosenColouring, ColouringChoice, DefaultArrangement, ErrorKind, PictureRefusal, PolygonTiling,
+    ChosenColouring, ColouringChoice, ErrorKind, PictureRefusal, PolygonArrangement, PolygonTiling,
     default_colours, wythoff_fill,
 };
 
@@ -67,14 +67,22 @@ impl PartialEq for ColouredTiles {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Key {
+    Plain(Option<ColouringId>),
+    Default,
+    Chosen(ColouringId),
+}
+
 #[derive(Clone, Debug)]
 pub(crate) enum Arrangement {
-    Plain,
+    Plain(Option<Arc<PolygonArrangement>>),
     Awaited,
     Missing(String),
     Found {
-        arrangement: Arc<DefaultArrangement>,
+        arrangement: Arc<PolygonArrangement>,
         colours: Vec<Colour>,
+        is_default: bool,
     },
 }
 
@@ -83,35 +91,81 @@ impl Arrangement {
         if tiling.takes_pictures() {
             Self::Awaited
         } else {
-            Self::Plain
+            Self::Plain(None)
         }
     }
 
-    fn is_plain(&self) -> bool {
-        matches!(self, Self::Plain)
+    fn key(&self) -> Key {
+        match self {
+            Self::Plain(kept) => Key::Plain(kept.as_ref().map(|kept| kept.id())),
+            Self::Awaited
+            | Self::Missing(_)
+            | Self::Found {
+                is_default: true, ..
+            } => Key::Default,
+            Self::Found { arrangement, .. } => Key::Chosen(arrangement.id()),
+        }
+    }
+
+    pub(crate) fn settled(&self, default: &Self) -> Option<Self> {
+        let is_default = |kept: &PolygonArrangement| match default {
+            Self::Found { arrangement, .. } => arrangement.id() == kept.id(),
+            _ => false,
+        };
+        match self {
+            Self::Awaited => Some(default.clone()),
+            Self::Found { arrangement, .. } if is_default(arrangement) => Some(default.clone()),
+            Self::Plain(Some(kept)) if is_default(kept) => Some(Self::Plain(None)),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn chosen(arrangement: PolygonArrangement) -> escher_scene::Result<Self> {
+        Self::found(Arc::new(arrangement), false)
+    }
+
+    pub(crate) fn in_plain_colours(&self) -> Self {
+        Self::Plain(match self {
+            Self::Found {
+                arrangement,
+                is_default: false,
+                ..
+            } => Some(Arc::clone(arrangement)),
+            _ => None,
+        })
+    }
+
+    pub(crate) fn in_pictures(&self) -> Self {
+        let kept = match self {
+            Self::Plain(kept) => kept.clone(),
+            _ => None,
+        };
+        kept.and_then(|kept| Self::found(kept, false).ok())
+            .unwrap_or(Self::Awaited)
+    }
+
+    fn found(arrangement: Arc<PolygonArrangement>, is_default: bool) -> escher_scene::Result<Self> {
+        Ok(Self::Found {
+            colours: default_colours(arrangement.pictures().count())?,
+            arrangement,
+            is_default,
+        })
     }
 
     pub(crate) fn colours(&self, tiling: &PolygonTiling) -> Vec<Colour> {
         match self {
             Self::Found { colours, .. } => colours.clone(),
-            Self::Plain | Self::Awaited | Self::Missing(_) => plain_colours(tiling),
+            Self::Plain(_) | Self::Awaited | Self::Missing(_) => plain_colours(tiling),
         }
     }
 
     pub(crate) fn search(tiling: &PolygonTiling, budget: SearchBudget) -> Self {
-        let found = tiling.default_arrangement(budget).and_then(|arrangement| {
-            Ok((
-                default_colours(arrangement.pictures().count())?,
-                arrangement,
-            ))
-        });
-        match found {
-            Ok((colours, arrangement)) => Self::Found {
-                arrangement: Arc::new(arrangement),
-                colours,
-            },
-            Err(error) => Self::Missing(missing(tiling, error.kind(), &explained(&error))),
-        }
+        let found = tiling.default_arrangement(budget);
+        found
+            .and_then(|arrangement| Self::found(Arc::new(arrangement), true))
+            .unwrap_or_else(|error| {
+                Self::Missing(missing(tiling, error.kind(), &explained(&error)))
+            })
     }
 }
 
@@ -128,7 +182,7 @@ impl PartialEq for Tiles {
                     tiling: other_tiling,
                     arrangement: other,
                 },
-            ) => arrangement.is_plain() == other.is_plain() && tiling == other_tiling,
+            ) => arrangement.key() == other.key() && tiling == other_tiling,
             (Self::Basic(_), Self::Polygons { .. }) | (Self::Polygons { .. }, Self::Basic(_)) => {
                 false
             }
@@ -184,7 +238,42 @@ impl Tiles {
         })
     }
 
-    pub(crate) fn tiling(&self) -> Option<&PolygonTiling> {
+    pub(crate) fn arrangement(&self) -> Option<&PolygonArrangement> {
+        match self {
+            Self::Polygons {
+                arrangement: Arrangement::Found { arrangement, .. },
+                ..
+            } => Some(arrangement),
+            Self::Basic(_) | Self::Polygons { .. } => None,
+        }
+    }
+
+    pub(crate) fn has_mirrored_neighbour(&self) -> bool {
+        self.arrangement()
+            .is_some_and(PolygonArrangement::has_mirrored_neighbour)
+    }
+
+    pub(crate) fn polygons(&self) -> Option<WholeFaceFill> {
+        let Self::Polygons {
+            arrangement:
+                Arrangement::Found {
+                    arrangement,
+                    colours,
+                    ..
+                },
+            ..
+        } = self
+        else {
+            return None;
+        };
+        let paints = colours.iter().copied().map(Paint::Solid).collect();
+        match arrangement.fill(paints) {
+            Ok(Fill::WholeFace(polygons)) => Some(polygons),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn tiling(&self) -> Option<&Arc<PolygonTiling>> {
         match self {
             Self::Basic(_) => None,
             Self::Polygons { tiling, .. } => Some(tiling),
@@ -415,7 +504,7 @@ mod tests {
             let arrangement = if arranged {
                 Arrangement::search(tiling, SearchBudget::DEFAULT)
             } else {
-                Arrangement::Plain
+                Arrangement::Plain(None)
             };
             let tiles = Tiles::Polygons {
                 tiling: Arc::new(tiling.clone()),

@@ -69,7 +69,7 @@ mod write;
 
 pub use error::{Error, ErrorKind, Result};
 pub use project::{
-    FoundResult, Look, Page, PageShape, Picture, PolygonArrangement, Project, Slot, Symmetry,
+    FoundResult, Look, Page, PageShape, Picture, Project, Slot, StoredArrangement, Symmetry,
     TileColouring, Tiles,
 };
 pub use read::read;
