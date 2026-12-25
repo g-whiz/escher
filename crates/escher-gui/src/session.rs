@@ -61,6 +61,7 @@ pub(crate) struct Session {
     canvas: Size,
     area: Area,
     shown: Option<Shown>,
+    outlined: Option<Shown>,
     gesture: Option<Gesture>,
     at_pan_limit: bool,
     frame_problem: Option<String>,
@@ -100,6 +101,12 @@ pub(crate) struct Shown {
     pub(crate) renderer: Arc<Renderer>,
     pub(crate) size: DVec2,
     pub(crate) lost_pictures: bool,
+}
+
+impl Shown {
+    fn has_outlines(&self) -> bool {
+        self.renderer.is_picture_map_ready()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -192,6 +199,7 @@ impl Session {
             },
             area: Area::default(),
             shown: None,
+            outlined: None,
             gesture: None,
             at_pan_limit: false,
             frame_problem: None,
@@ -327,7 +335,11 @@ impl Session {
                 self.restart_gesture();
             }
             let loses_pictures = shown.lost_pictures && self.is_of_present_shape(&shown);
-            self.shown = Some(shown);
+            let last = self.shown.replace(shown);
+            let is_kept = |last: &Shown| last.number == self.laid && last.has_outlines();
+            if last.as_ref().is_some_and(is_kept) {
+                self.outlined = last;
+            }
             self.renew_hold();
             if loses_pictures {
                 self.refuse_pictures();

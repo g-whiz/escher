@@ -168,6 +168,7 @@ impl Session {
         self.entry_refused = false;
         self.end_editing();
         self.laid += 1;
+        self.outlined = None;
         self.change_image();
         self.select_present_number();
     }
