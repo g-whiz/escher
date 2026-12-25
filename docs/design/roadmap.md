@@ -69,7 +69,7 @@ This release has the window application of `docs/design/gui.md` and, as the plan
 
 The owner also decided these points on 2026-12-25:
 
-- Release 1 has the version number 1.0.0.
+- Release 1 has the version number 1.0.0, which `escher-cli` and `escher-gui` carry. By the planning, not by the owner, the library crates share the version 0.1.0, because those that expose `glam` types have to stay below 1.0 (Section 3.5 of `docs/design/architecture.md`).
 - It ships for Linux x86_64, Windows x86_64, and macOS on Apple silicon only.
 - It has an icon, which the owner chooses from suggestions.
 - The bundle identifier on macOS is `ca.0rchard.escher`, from the owner's domain `0rchard.ca`, whose first character is the digit zero.
@@ -79,7 +79,6 @@ The archives and their licence texts exist. These parts are still missing:
 
 | Missing | What is known |
 | --- | --- |
-| The version number | The root `Cargo.toml` says 0.1.0 |
 | The icon | No program, bundle, or desktop entry has one |
 | How a user checks a signature, and where the public key is published | Nothing is decided |
 | The changes to `README.md` | Listed below this table |

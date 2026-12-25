@@ -107,6 +107,7 @@ A document that describes this configuration describes the accepted text instead
 | `readme-window` | `rust` | The example `window_image` of `escher-gui` in release mode, which writes `docs/images/window.png`. It draws the window in memory, with pictures that it paints itself, so it needs no display. The text uses the fonts of the system, so the file can differ on another machine | No |
 | `gui` | `rust` | `cargo run --release --locked -p escher-gui`, which opens the window and needs a display | No |
 | `check-deny` | `checks` | The cargo-deny command of Section 4.8 | Through `check-rust` |
+| `check-licences` | `checks` | `scripts/collect-licences` for each of the three targets of the release archives (Section 8.1). It builds nothing and keeps no output | Through `check-rust` |
 | `check-rust-comments` | `checks` | The comment checker of Section 6.2 | Through `check-rust` |
 | `check-doc-headings` | `checks` | The heading checker of Section 6.3 | Through `check-rust` |
 | `check-doctest-attributes` | `checks` | The doctest attribute checker of Section 6.4 | Through `check-rust` |
@@ -114,6 +115,7 @@ A document that describes this configuration describes the accepted text instead
 | `check-workflow-pins` | `checks` | The workflow pin checker of Section 6.8 | Yes |
 | `check-doc-references` | `checks` | The document reference checker of Section 6.9 | Yes |
 | `check-<checker>-self-test`, one for each custom checker and for `check-commit-message` | `checks` | The self-test of the checker (TOOL-15) | Yes |
+| `pack-release-archive-self-test` | `checks` | `scripts/pack-release-archive` on small folders, to check that packing a folder twice gives equal archives and that a symbolic link is refused | Yes |
 | `check-typos` | `checks` | The typos command of Section 4.8 | Yes |
 | `check-toml` | `checks` | The taplo command of Section 4.8 | Yes |
 | `check-workflows` | `checks` | The actionlint command of Section 4.8 | Yes |
@@ -404,9 +406,25 @@ Section 9 of `docs/design/render.md` states why the crate keeps the pin, and its
 
 ### 8.1. Licence Texts in the Release Archives
 
-`scripts/collect-licences` writes `LICENCES-CRATES.txt`, which lists every crate from crates.io that Cargo links into the two programs for the target, with its licence expression, and then gives the licence and notice files at the root of each crate. Build dependencies and procedural macros, which only run during the build, are left out. Equal texts appear once.
+`scripts/collect-licences` writes `LICENCES-CRATES.txt`, which lists every crate from crates.io that Cargo links into the two programs for the target, with its licence expression, and then gives their licence texts. Build dependencies and procedural macros, which only run during the build, are left out. Equal texts appear once.
 
-Some crates ship no licence text, or lack one for a part of their contents. `packaging/licences/` holds these texts, and its `packages.json` names the files to add for each crate at one exact version. The script fails when a linked crate has no text, and when `packages.json` names another version of a linked crate than the linked one. It cannot tell when a crate ships a licence text but lacks one for a part of its contents, so an agent checks that by hand for each new crate.
+The script takes the licence and notice files at the root of each crate, the whole of a licence folder there, and the copyright notices inside Wayland protocol files, from which code is generated. It skips files whose name starts with `LicenseRef-`, because they are the licences that Slint offers beside the GPL, under which Escher uses it. A crate that needs anything else has an entry in `packaging/licences/packages.json` for one exact version, with these keys:
+
+| Key | Names |
+| --- | --- |
+| `add` | Texts from `packaging/licences/`, for a crate that ships none or lacks one for a part of its contents |
+| `nested` | Licence files deeper in the crate, which the script includes |
+| `ignored` | Licence files deeper in the crate, which the script leaves out, each with the reason |
+
+The script exits with status 1 in these cases:
+
+- A linked crate has no licence file at its root or in a licence folder there, and none under `add`.
+- A crate holds a nested licence file that `packages.json` does not name, or lacks one that it names.
+- `packages.json` names another version of a linked crate than the linked one.
+
+`just check-licences` runs it for all three targets, so a dependency update that causes one of these failures fails `just check`.
+
+The script cannot tell when a part of a crate, such as an embedded font, has a licence of its own but no licence file that points to it. An agent checks that by hand for each new crate.
 
 The project does not use cargo-about for this. In a trial, version 0.9.3 gave a generic text without the copyright line for crates that ship a licence file, such as `libm`, `dpi`, and the `windows` crates.
 
@@ -478,7 +496,7 @@ This table lists every environment variable that the recipes, the hooks, or the 
 | `INSTA_WORKSPACE_ROOT` | `insta` | `insta` finds the workspace root with `cargo metadata`, through the `cargo` that `CARGO` names. |
 | `ESCHER_UPDATE_GOLDEN` | The golden image tests of `escher-render` | Unset. A golden image test compares its rendering with the committed file. Only the recipe `update-golden` sets it, to `1`, and the test then writes its rendering over the committed file (Section 14.9). |
 | `SLINT_BACKEND` | `escher-gui`, which the recipe `gui` starts | Unset. The application then takes the renderer that Section 10 of `docs/design/gui.md` names. |
-| `XDG_STATE_HOME` and `HOME`, or `LOCALAPPDATA` on Windows | `escher-gui`, which the recipe `gui` starts | They give the recovery folder, as Section 6.8.1 of `docs/design/gui.md` describes. |
+| `XDG_STATE_HOME` and `HOME`, or `LOCALAPPDATA` on Windows | `escher-gui`, which the recipe `gui` starts | They give the recovery folder, as Section 6.8.1 of `docs/design/gui.md` describes. `test-release-archive` sets them to a temporary folder. |
 | `ESCHER_TEST_RECOVERY_FOLDER` | The window tests of `escher-gui` | Unset. Only one test sets it, for the second program that it starts and kills. |
 | `CARGO_HOME` | `release-archive` | `~/.cargo`. The recipe replaces this path in the programs, so that they do not name a folder of the machine that built them. |
 | `CARGO_TARGET_DIR` | `release-archive` | `target`. The recipe takes the built programs from there. The archives always go to `target/release-archives/`. |
@@ -521,10 +539,12 @@ A failing recipe prints what is wrong. This table lists the failures that need m
 | `check-deny` | The exit status is the sum of 1 for advisories, 2 for bans, 4 for licences, and 8 for sources | Replaces or upgrades the dependency, or records an exception that TOOL-24 or TOOL-26 permits |
 | A custom checker | Exit status 1 is a broken rule at each reported `path:line`. Exit status 2 is a file that cannot be read or a broken setup (Section 6.1) | For status 1, fixes the text as the rule that Section 6 names requires. For status 2, fixes the file or the setup that the message names |
 | `check-doc-references` | As for every custom checker. Exit status 2 can also mean that no document defines a rule identifier (Section 6.9) | For status 1, removes the citation and states what the code needs on its own terms. For status 2, restores the documents under `docs/` |
-| A self-test recipe | A case gave a different output or exit status from the expected one | Fixes the checker, or, when the change to its behaviour is intended, the expected files of the case |
+| The self-test of a checker | A case gave a different output or exit status from the expected one | Fixes the checker, or, when the change to its behaviour is intended, the expected files of the case |
 | `check-typos` | typos found a spelling mistake | Fixes the word, or accepts a correct word in `typos.toml` (TOOL-30) |
 | `check-features`, `check-msrv` | A feature combination does not compile, or the code needs a newer toolchain than `rust-version` | Fixes the code, or raises `rust-version` under TOOL-5 |
-| `release-archive` | The build failed, a crate has no licence text, `packages.json` names another version of a linked crate, the toolchain lacks the licence file of the standard library, or no archive is defined for the system | For a licence text, follows Section 8.1. For the toolchain, installs the one that rustup provides |
+| `check-licences` | Exit status 1 is a licence text that is missing or not accounted for in `packages.json`. Exit status 2 is a failure of cargo, such as a download without network access, or a file that cannot be read | For status 1, follows Section 8.1. For status 2, fixes what the message names |
+| `pack-release-archive-self-test` | Packing a folder twice gave different archives, or a symbolic link was packed | Fixes `scripts/pack-release-archive` |
+| `release-archive` | The build failed, the licence texts are incomplete as for `check-licences`, the toolchain lacks the licence file of the standard library, or no archive is defined for the system | For the licence texts, follows the row of `check-licences`. For the toolchain, installs the one that rustup provides |
 
 Clippy can report a `clippy::cargo_common_metadata` warning again after the manifest has been fixed, because it replays its cached result until a source file of the crate changes. The developer then updates the modification time of a source file of the crate, or cleans the build output of the crate, and runs the check again.
 
@@ -534,7 +554,7 @@ A job that GitHub cancelled before any step ran, with the annotation "The job wa
 
 ### 14.6. Network Access
 
-`just check` needs network access. `check-deny` fetches the advisory database from <https://github.com/RustSec/advisory-db> on every run, and fails with exit status 1 when it cannot. With a database already cached, `cargo deny --offline check` works without network access.
+`just check` needs network access. `check-deny` fetches the advisory database from <https://github.com/RustSec/advisory-db> on every run, and fails with exit status 1 when it cannot. With a database already cached, `cargo deny --offline check` works without network access. `check-licences` reads the crates of all three release targets, so Cargo downloads those that the machine does not have yet.
 
 ### 14.7. Verifying and Merging a Branch
 
@@ -575,15 +595,15 @@ The developer never edits a golden file by hand and never sets `ESCHER_UPDATE_GO
 
 ### 14.10. Release Archives
 
-A release archive holds both programs for one system and the licence texts: `LICENSE.txt` of Escher, `LICENCES-CRATES.txt` (Section 8.1), and `LICENCES-RUST.html` of the Rust standard library. On macOS, the window application is the bundle `Escher.app`, and on Linux, a desktop entry lies beside it. The archive is a `.zip` file for Windows and a `.tar.gz` file otherwise, with its SHA-256 checksum in a file beside it.
+A release archive holds both programs for one system and the licence texts: `LICENSE.txt` of Escher, `LICENCES-CRATES.txt` (Section 8.1), and `LICENCES-RUST.html` of the Rust standard library. `SOURCE.txt` gives the address of the source code and the time of the commit that was built, but not the commit itself. On macOS, the window application is the bundle `Escher.app`, and on Linux, a desktop entry lies beside it. The archive is a `.zip` file for Windows and a `.tar.gz` file otherwise, with its SHA-256 checksum in a file beside it.
 
-`just release-archive` leaves the folder that it packed in `target/release-archives/`. After a change in this folder, such as signing a program, this command packs it again and replaces the archive and its checksum. The next `just release-archive` for the same version and system deletes the folder, with everything signed in it:
+`just release-archive` leaves the folder that it packed in `target/release-archives/`. Until the folder is complete, its name ends in `.partial`. After a change in the complete folder, such as signing a program, this command packs it again and replaces the archive and its checksum. The next `just release-archive` for the same version and system deletes the folder, with everything signed in it:
 
 ```sh
 just pack-release-archive target/release-archives/<folder>
 ```
 
-The entries of an archive are sorted and carry the time of the last commit, so equal folders of one commit give equal archives. No job builds an archive twice to compare the programs in it.
+The entries of an archive are sorted and carry the time in `SOURCE.txt`, so packing an unchanged folder again gives an equal archive. No job builds an archive twice to compare the programs in it.
 
 No program is signed with a key. `Escher.app` has only an ad hoc signature, because macOS on Apple silicon runs only signed code [APPLE-ADHOC]. Section 3.1 of `docs/design/roadmap.md` covers signing.
 
