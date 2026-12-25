@@ -2,8 +2,6 @@ name: Release archives
 
 on:
   workflow_dispatch:
-  push:
-    branches: [feature/release-archives]
 
 permissions:
   contents: read
