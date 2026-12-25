@@ -265,7 +265,7 @@ mod tests {
     #[test]
     fn refused_shape_leaves_the_last_one_and_a_message() {
         let clear: [(&str, Act); 3] = [
-            ("another shape", |session| slide(session, WIDTH, 1.0)),
+            ("another shape", |session| slide(session, WIDTH, 2.0)),
             ("undo", |session| assert!(session.undo())),
             ("symmetry", |session| apply(session, "o")),
         ];

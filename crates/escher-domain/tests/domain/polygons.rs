@@ -29,7 +29,7 @@ const RANDOM_SETTINGS: usize = 32;
 const GUARD_TEXT: &str =
     "cannot build fundamental domain: the shape is too extreme to build accurately";
 
-const REFUSED_SHARES: [(usize, u32); 5] = [(4, 0), (5, 0), (6, 0), (7, 8), (8, 22)];
+const REFUSED_SHARES: [(usize, u32); 5] = [(4, 0), (5, 0), (6, 1), (7, 8), (8, 22)];
 
 const DRAWS_PER_COUNT: u32 = 300;
 

@@ -1238,7 +1238,7 @@ mod tests {
             ),
             (
                 "*22222 cornerpair1.length 3.5 cornerpair2.length 3.5",
-                [DVec3::new(1e-310, 0.0, 0.0), DVec3::new(0.0, -1e-310, 0.0)],
+                [DVec3::new(1e-310, 0.0, 0.0), DVec3::new(-1e-310, 0.0, 0.0)],
             ),
             (
                 "*522",
