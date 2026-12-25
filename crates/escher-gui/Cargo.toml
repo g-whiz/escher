@@ -2,7 +2,7 @@
 name = "escher-gui"
 description = "Window application of Escher, a tool for symmetry-based graphics."
 publish = false
-version.workspace = true
+version = "1.0.0"
 authors.workspace = true
 edition.workspace = true
 rust-version.workspace = true
