@@ -498,7 +498,7 @@ taplo fmt --check
 actionlint
 ```
 
-These command lines are those of the recipes, except that the recipe `update-golden` narrows the test command, as TOOL-7 of `docs/design/tooling.md` states. They hold two additions that TOOL-7 permits. The first is `--profile default` in the nextest command and the `cargo llvm-cov` command, which selects the nextest profile. The second is `--lcov --output-path target/lcov.info`, the arguments of the `coverage` recipe, which make the `cargo llvm-cov` command write an LCOV report to `target/lcov.info`. With these options, the command prints no coverage summary. The command itself holds `--exclude-from-report escher-reference`, which keeps the test support crate out of the report while the tests of every member still run (TEST-15).
+These command lines are those of the recipes, except that the recipes `update-golden` and `check-clippy-no-debug-assertions` narrow the test command and the Clippy command, as TOOL-7 of `docs/design/tooling.md` states. They hold two additions that TOOL-7 permits. The first is `--profile default` in the nextest command and the `cargo llvm-cov` command, which selects the nextest profile. The second is `--lcov --output-path target/lcov.info`, the arguments of the `coverage` recipe, which make the `cargo llvm-cov` command write an LCOV report to `target/lcov.info`. With these options, the command prints no coverage summary. The command itself holds `--exclude-from-report escher-reference`, which keeps the test support crate out of the report while the tests of every member still run (TEST-15).
 
 The command for `cargo semver-checks` is chosen with the first release, because the tool fails on a crate that has no published version.
 

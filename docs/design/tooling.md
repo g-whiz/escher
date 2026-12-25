@@ -53,11 +53,13 @@ TOOL-7. A recipe that runs a command of Section 4.8 of the coding standard MUST 
 2. The arguments that Section 4.8 names for the recipe `coverage`.
 3. In the recipe `test`, the arguments of the caller.
 
-The recipe `update-golden` is the one exception. It MUST run the command of `test` narrowed to the golden image test of `escher-render`, with `-p escher-render` in place of `--workspace`, that test as the filter of `-E`, and `ESCHER_UPDATE_GOLDEN=1` in its environment, because its purpose is to rewrite the golden files, and a failure of an unrelated test would make it fail after it has written them. It is not part of `check` and verifies nothing, so the narrowing loses no check.
+Two recipes are exceptions. `check-clippy-no-debug-assertions` MUST run the Clippy command with `-p escher-gui` in place of `--workspace --all-targets`, and with `CARGO_PROFILE_DEV_DEBUG_ASSERTIONS=false` in its environment, because `escher-gui` has code only for Windows builds without debug assertions (Section 4 of `docs/design/gui.md`), which `check-clippy` never compiles.
+
+`update-golden` MUST run the command of `test` narrowed to the golden image test of `escher-render`, with `-p escher-render` in place of `--workspace`, that test as the filter of `-E`, and `ESCHER_UPDATE_GOLDEN=1` in its environment, because its purpose is to rewrite the golden files, and a failure of an unrelated test would make it fail after it has written them. It is not part of `check` and verifies nothing, so the narrowing loses no check.
 
 An agent that has to change the command MUST change Section 4.8 in the same change. Two command lines for one check diverge, and an agent that runs the documented command then gets a result different from the recipe's.
 
-The commands that run Clippy, build the documentation, run the doctests, run the tests, and measure coverage pass `--workspace` and `--all-features`, so each of them covers every member and the code of every Cargo feature. The coverage report alone leaves out the test support crate `escher-reference` (TEST-15 of the coding standard).
+The commands of Section 4.8 that run Clippy, build the documentation, run the doctests, run the tests, and measure coverage pass `--workspace` and `--all-features`, so each of them covers every member and the code of every Cargo feature. The coverage report alone leaves out the test support crate `escher-reference` (TEST-15 of the coding standard).
 
 The formatting command of Section 4.8 ends with the list of every Rust file that git tracks or does not ignore. `fmt` and `check-fmt` compute that list with `git ls-files`, and it is part of the command, not an addition.
 
@@ -95,6 +97,7 @@ A document that describes this configuration describes the accepted text instead
 | `check-rust` | `checks` | The recipes that this table marks (Section 3.3) | Yes |
 | `check-fmt` | `checks` | The formatting command of Section 4.8 | Through `check-rust` |
 | `check-clippy` | `checks` | The Clippy command of Section 4.8 | Through `check-rust` |
+| `check-clippy-no-debug-assertions` | `checks` | Clippy on `escher-gui` without debug assertions (TOOL-7) | No, the CI job `platforms` runs it on Windows |
 | `check-doc` | `checks` | The documentation command of Section 4.8 | Through `check-rust` |
 | `check-doctest` | `checks` | The doctest command of Section 4.8 | Through `check-rust` |
 | `test` | `rust` | The nextest command of Section 4.8 with the `default` profile and any arguments of the caller, such as `--no-fail-fast` | Through `check-rust` |
@@ -306,7 +309,7 @@ Every job except `platforms` runs on the hosted runner `ubuntu-latest`, Linux x8
 | `check` | `just check` |
 | `ci-only` | `just check-features` and `just check-msrv`, as a matrix of the two recipes |
 | `coverage` | `just coverage`, then the upload of `target/lcov.info` as the artifact `coverage-lcov`, which GitHub keeps for 14 days |
-| `platforms` | `just check-clippy`, `just check-doctest`, and `just test --no-fail-fast`, as a matrix of the three recipes and the runners `macos-latest` and `windows-latest`. When a recipe fails, the PNG files under `target/tmp` are uploaded as an artifact, which GitHub keeps for 14 days |
+| `platforms` | `just check-clippy`, `just check-doctest`, and `just test --no-fail-fast`, as a matrix of the three recipes and the runners `macos-latest` and `windows-latest`, and `just check-clippy-no-debug-assertions` on `windows-latest` only. When a recipe fails, the PNG files under `target/tmp` are uploaded as an artifact, which GitHub keeps for 14 days |
 
 The job `coverage` sets no threshold, so the report informs a reviewer and does not gate a merge. The uploaded report is the only result of the job.
 
@@ -471,7 +474,7 @@ A failing recipe prints what is wrong. This table lists the failures that need m
 | Recipe | A failure means | What the developer does |
 | --- | --- | --- |
 | `check-fmt`, `check-toml` | A file is not formatted. `check-fmt` and `fmt` also fail when `git ls-files` fails or lists no Rust file | Runs `just fmt`. For a failed listing, runs the recipe inside the git checkout of the repository |
-| `check-clippy`, `check-doc`, `check-doctest` | A lint fired, or a doctest failed | Follows Section 4.4 of the coding standard and the lint's row in Section 4.5 |
+| `check-clippy`, `check-clippy-no-debug-assertions`, `check-doc`, `check-doctest` | A lint fired, or a doctest failed | Follows Section 4.4 of the coding standard and the lint's row in Section 4.5 |
 | `check-deny` | The exit status is the sum of 1 for advisories, 2 for bans, 4 for licences, and 8 for sources | Replaces or upgrades the dependency, or records an exception that TOOL-24 or TOOL-26 permits |
 | A custom checker | Exit status 1 is a broken rule at each reported `path:line`. Exit status 2 is a file that cannot be read or a broken setup (Section 6.1) | For status 1, fixes the text as the rule that Section 6 names requires. For status 2, fixes the file or the setup that the message names |
 | `check-doc-references` | As for every custom checker. Exit status 2 can also mean that no document defines a rule identifier (Section 6.9) | For status 1, removes the citation and states what the code needs on its own terms. For status 2, restores the documents under `docs/` |

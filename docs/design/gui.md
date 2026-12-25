@@ -79,7 +79,7 @@ The terms view, home view, screen map, pan limit, picture placement, mask polygo
 
 The crate `escher-gui` holds the window, the application state, the threads, and the file dialogs. Its binary of the same name only calls `run` of the library target. The library also exports `App`, the window with its state and threads, so that the tests can drive the window without the binary. `App::new` takes the recovery folder, or `None` for no copies, and `run` passes the one that the exported function `recovery_folder` finds (Section 6.8.1). Section 3.1 of `docs/design/architecture.md` gives the dependencies between the crates, and Section 10 of this document covers the external crates.
 
-When the window cannot open, a thread cannot start, or the event loop fails later, `run` writes the reason to standard error and returns a failure status, because no window is left to show it. `ErrorKind` names these causes `Window`, `Threads`, and `EventLoop`.
+When the window cannot open, a thread cannot start, or the event loop fails later, `run` writes the reason to standard error and returns a failure status, because no window is left to show it. On Windows, a build without debug assertions has no console, so `run` also shows the reason in a message box of the system (Section 13). `ErrorKind` names these causes `Window`, `Threads`, and `EventLoop`.
 
 `escher-scene` lists the tilings by polygons, chooses their default arrangement, lists the colourings and the arrangements, and makes fills from one that a search has already found (Sections 5.1 and 6.3 of `docs/design/scene.md`). Only the GUI needs these, but that crate holds the rules for colours, colourings, and arrangements.
 
@@ -461,7 +461,7 @@ The editing ends with `Escape`, with a click in the picture area outside the til
 | `Ctrl+Shift+O` | Closes the panel that has taken the place of the slot list, which would hide the messages about the picture, and opens a picture |
 | `Ctrl+E` | Opens the export panel |
 
-On macOS, Slint reports the Command key as Ctrl, so Command replaces Ctrl in every row, and the list of actions in the window names `Cmd`. macOS reports Shift and wheel as a sideways scroll (Section 13), so with Shift the window also takes a purely sideways scroll as a turn of the wheel, on every system.
+On macOS, Slint reports the Command key as Ctrl, so Command replaces Ctrl in every row, and the list of actions in the window names `Cmd`. macOS also reports Shift and wheel as a sideways scroll (Section 13). On macOS only, the window therefore takes a purely sideways scroll with Shift and without Command as a turn of the wheel.
 
 The wheel scales and turns a picture about the middle of the part that the tile takes from it, which is the mean of the corners of its polygon. The visible part then stays in place, while about the centre of the picture, which can lie far outside the tile, it would move away.
 
@@ -630,7 +630,7 @@ GUI-15. An export MUST write a hidden temporary file in the target directory, na
 
 A rename puts the image in the place of an agreed file. A new file gets its name through a hard link instead, because a rename would replace a file that has taken the name in the meantime. Where hard links do not work, the export checks the name once more and renames.
 
-On Windows, the rename fails while another program holds the file open and does not allow replacing it. The old file then stays as it is, and the message says that it may be open in another program.
+On Windows, the rename fails while another program holds the file open and does not allow replacing it. The old file then stays as it is. Windows can also deny the rename because the artist may not replace the file, so the message names both causes and ends with the error of the system.
 
 An export through a symbolic link replaces the file behind it and keeps the link. On Unix, only the artist can read the temporary file while an export replaces a file, because the old file may be private, and before the rename it takes the read, write, and execute bits of the old file, but not its special bits, owner, or access control list. On Windows, an export copies no permissions, so the new file has those of its folder (Section 13).
 
@@ -678,7 +678,7 @@ On a domain without a mask polygon, for the basic tiles of a shape without a mas
 | --- | --- | --- | --- |
 | `slint` | `~1.19` | Defaults off, with `std`, `compat-1-18`, `backend-winit`, `renderer-femtovg-wgpu`, and `renderer-software` | The user interface |
 | `slint-build` | `~1.19` | Default | Compiles the `.slint` files in the build script |
-| `rfd` | As in the workspace | Defaults off, with `xdg-portal`, which loads `libdbus-1` at run time | The open and save dialogs |
+| `rfd` | As in the workspace | Defaults off, with `xdg-portal`, which loads `libdbus-1` at run time | The open and save dialogs, and the message box of Section 4 |
 | `rayon` | As in the workspace | Default | The render pool and the export pool |
 | `glam` | As in the workspace | As in the workspace | Positions and the view of `escher-render` |
 | `i-slint-backend-testing` | Exactly the version of `slint` | Default | Tests only |
@@ -746,6 +746,7 @@ One milestone remains, and it comes in a release after the first.
 | That a file that a save or an export replaces on Windows takes the permissions of its folder. No source read states it | Section 9 | No test checks it |
 | That on a Windows network share, a rename over a file that another program holds open fails even when that program allows replacing it. It failed in one trial on a CI runner, with a share of the same machine | Section 9 | The old file stays, with the message of Section 9. No test of the repository covers a share |
 | That the file dialogs of macOS and Windows open, and that the save dialog asks before it accepts an existing file. The source of `rfd` 0.18.0 opens the dialogs of the system and sets no option for this question | Sections 9 and 10 | A test by hand before release 1 of `docs/design/roadmap.md`. A typed path needs no dialog |
+| That the message box for a window that fails appears on Windows. Nobody has seen it on a real system | Section 4 | A test by hand before release 1 |
 | That macOS reports Shift and wheel as a sideways scroll. No source read states it | Section 7.2 | A test by hand with a real mouse |
 | Whether `renderer-femtovg-wgpu` stalls while the window is hidden | Section 10 | A test by hand before live rendering on the GPU uses that renderer |
 

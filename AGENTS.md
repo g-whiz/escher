@@ -63,7 +63,7 @@ The window application `escher-gui`, which `just gui` starts, shows the tiling o
 | `escher-render` | Renders a tiling per pixel and encodes it as PNG | `render.md` |
 | `escher-scene` | Chooses default colours, colourings, and arrangements and builds the fills, for every front end | `scene.md` |
 | `escher-project` | Reads and writes the project files of the window application | `project.md` |
-| `escher-reference` | Test support: reference arithmetic and signature strategies | `architecture.md` |
+| `escher-reference` | Test support: reference arithmetic, signature strategies, and file helpers | `architecture.md` |
 
 These do not exist yet: the parts of the graphical user interface (GUI) that `docs/design/gui.md` marks with a milestone, rendering on the graphics processing unit (GPU), and a Lean development. The agent MUST NOT assume that a planned crate, recipe, file, or tool exists, because code built on something absent cannot work.
 
@@ -114,7 +114,7 @@ The owner's decisions for the product:
 
 ## Validating Changes
 
-Run `just check` before every merge. It needs network access. `just fmt` formats Rust and TOML files. `just --list` shows the narrower recipes, and Section 3.2 of `docs/design/tooling.md` says what each one runs. `just check` leaves out `check-features`, `check-msrv`, and `coverage`, which CI runs. Section 14.4 of that document covers failures that need more than fixing what the output names.
+Run `just check` before every merge. It needs network access. `just fmt` formats Rust and TOML files. `just --list` shows the narrower recipes, and Section 3.2 of `docs/design/tooling.md` says what each one runs. `just check` leaves out `check-features`, `check-msrv`, `check-clippy-no-debug-assertions`, and `coverage`, which CI runs. Section 14.4 of that document covers failures that need more than fixing what the output names.
 
 A change to a command or an image that `README.md` shows also needs `just readme-images`, or `just readme-window` for the image of the window, with the changed images committed.
 
