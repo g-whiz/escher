@@ -272,3 +272,20 @@ check-msrv:
 [group('rust')]
 coverage:
     cargo llvm-cov nextest --workspace --exclude-from-report escher-reference --all-features --profile default --no-tests=warn --lcov --output-path target/lcov.info
+
+# Build escher and escher-gui in release mode for the present system, and pack them with every licence text into target/release-archives/, beside the SHA-256 checksum of the archive
+[group('release')]
+release-archive:
+    @scripts/release-archive
+
+# Pack a folder of target/release-archives/ into its archive again, and write its SHA-256 checksum, for example after signing a program in it
+[group('release')]
+[no-cd]
+pack-release-archive FOLDER:
+    @python3 -I "{{ justfile_directory() }}/scripts/pack-release-archive" "$1"
+
+# Check the SHA-256 checksum of a release archive, unpack it, run escher, and start escher-gui for some seconds, which needs a display
+[group('release')]
+[no-cd]
+test-release-archive ARCHIVE:
+    @"{{ justfile_directory() }}/scripts/test-release-archive" "$1"
