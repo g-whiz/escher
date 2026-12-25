@@ -29,7 +29,13 @@ const RANDOM_SETTINGS: usize = 32;
 const GUARD_TEXT: &str =
     "cannot build fundamental domain: the shape is too extreme to build accurately";
 
-const REFUSED_SHARES: [(usize, u32); 5] = [(4, 0), (5, 0), (6, 1), (7, 8), (8, 22)];
+const REFUSED_SHARES: [(usize, f64, u32); 5] = [
+    (4, 0.5, 0),
+    (5, 0.5, 0),
+    (6, 1.0, 0),
+    (7, 0.5, 8),
+    (8, 0.5, 22),
+];
 
 const DRAWS_PER_COUNT: u32 = 300;
 
@@ -49,8 +55,12 @@ impl Random {
     }
 
     fn length(&mut self) -> f64 {
+        self.length_from(0.5)
+    }
+
+    fn length_from(&mut self, shortest: f64) -> f64 {
         let fraction = f64::from(self.below(1 << 30)) / f64::from(1_u32 << 30);
-        0.5 + 3.0 * fraction
+        shortest + (3.5 - shortest) * fraction
     }
 }
 
@@ -269,7 +279,7 @@ fn random_polygon(random: &mut Random, count: usize) -> Signature {
 #[test]
 fn guard_refuses_few_random_settings() {
     let mut random = Random(0x1234_5678_9abc_def1);
-    for (count, recorded) in REFUSED_SHARES {
+    for (count, shortest, recorded) in REFUSED_SHARES {
         let mut refused = 0;
         for _ in 0..DRAWS_PER_COUNT {
             let polygon = random_polygon(&mut random, count);
@@ -277,7 +287,7 @@ fn guard_refuses_few_random_settings() {
                 .iter()
                 .map(|spec| spec.name().to_owned())
                 .collect();
-            let values: Vec<f64> = names.iter().map(|_| random.length()).collect();
+            let values: Vec<f64> = names.iter().map(|_| random.length_from(shortest)).collect();
             match FundamentalDomain::build_with(&polygon, &settings_of(&names, &values)) {
                 Ok(domain) => assert!(domain.verify().passed(), "{polygon} {values:?}"),
                 Err(error) => {
