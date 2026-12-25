@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Status | Living document |
-| Date | 2026-12-24 |
+| Date | 2026-12-25 |
 | Applies to | The repository's configuration, recipes, hooks, and continuous integration |
 
 ## 1. Scope
@@ -99,6 +99,7 @@ A document that describes this configuration describes the accepted text instead
 | `test` | `rust` | The nextest command of Section 4.8 with the `default` profile | Through `check-rust` |
 | `update-golden` | `rust` | The golden image test of `escher-render`, which writes each image over its committed file (TOOL-7, Section 14.9) | No |
 | `readme-images` | `rust` | `scripts/readme-images`, which builds `escher` in release mode and runs each `escher render` and `escher render-masks` command that `README.md` shows in `docs/images/`, and then removes the masks that `README.md` does not show | No |
+| `readme-window` | `rust` | The example `window_image` of `escher-gui` in release mode, which writes `docs/images/window.png`. It draws the window in memory, with pictures that it paints itself, so it needs no display. The text uses the fonts of the system, so the file can differ on another machine | No |
 | `gui` | `rust` | `cargo run --release --locked -p escher-gui`, which opens the window and needs a display | No |
 | `check-deny` | `checks` | The cargo-deny command of Section 4.8 | Through `check-rust` |
 | `check-rust-comments` | `checks` | The comment checker of Section 6.2 | Through `check-rust` |

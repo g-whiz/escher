@@ -81,7 +81,7 @@ A change that alters what exists updates this section in the same short form, wi
 | `docs/design/poc-plan.md` | The milestone labels and the unverified statements `UNV-n` |
 | `docs/design/tooling.md` | The recipes, hooks, checkers, CI, dependency policy, and container image |
 | `docs/research/` | The subject-matter references, the surveys, and the sources to supply |
-| `docs/images/` | The images of `README.md`, which `just readme-images` writes |
+| `docs/images/` | The images of `README.md`, which `just readme-images` writes, except `window.png`, the image of the window, which `just readme-window` writes |
 | `references/` | Copyrighted sources that the owner supplies, ignored by git |
 
 Each crate `crates/escher-<name>/` has one integration-test binary in `tests/<name>/`, with `main.rs` and the shared helpers in `common.rs`. `escher-reference` has only `src/lib.rs`.
@@ -116,7 +116,7 @@ The owner's decisions for the product:
 
 Run `just check` before every merge. It needs network access. `just fmt` formats Rust and TOML files. `just --list` shows the narrower recipes, and Section 3.2 of `docs/design/tooling.md` says what each one runs. `just check` leaves out `check-features`, `check-msrv`, and `coverage`, which CI runs. Section 14.4 of that document covers failures that need more than fixing what the output names.
 
-A change to a command or an image that `README.md` shows also needs `just readme-images`, with the changed images committed.
+A change to a command or an image that `README.md` shows also needs `just readme-images`, or `just readme-window` for the image of the window, with the changed images committed.
 
 When a snapshot test fails because the output change is intended, review and accept it with this command, which no recipe wraps, and commit the `.snap` file:
 

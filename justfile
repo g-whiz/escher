@@ -223,6 +223,11 @@ update-golden:
 readme-images:
     scripts/readme-images
 
+# Draw the window of escher-gui with four painted birds on its tiles into docs/images/window.png, which needs no display and takes its letters from the fonts of the system
+[group('rust')]
+readme-window:
+    cargo run --release --locked -p escher-gui --example window_image -- docs/images/window.png
+
 # Build the window application escher-gui in release mode and start it
 [group('rust')]
 gui:

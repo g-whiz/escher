@@ -3,14 +3,14 @@
 | Field | Value |
 | --- | --- |
 | Status | Living document |
-| Date | 2026-12-24 |
+| Date | 2026-12-25 |
 | Applies to | The root `README.md`, and the `README.md` of each crate once a crate has its own |
 
 ## 1. Scope
 
 This guide governs the content, structure, examples, links, and rendering of every README. `docs/writing-documentation.md`, the writing guide, governs their language and punctuation.
 
-The product is the command-line tool `escher` of the package `escher-cli`, with the window application `escher-gui` beside it. Every crate of the workspace sets `publish = false` and inherits the workspace field `readme = "README.md"`, so the root README is the only README, and no crate has hosted API documentation. The rules that only a published crate needs stay in this guide with their identifiers, and each says that it applies from the first publication of a crate.
+The product is the window application `escher-gui`, with the command-line tool `escher` of the package `escher-cli` beside it. Every crate of the workspace sets `publish = false` and inherits the workspace field `readme = "README.md"`, so the root README is the only README, and no crate has hosted API documentation. The rules that only a published crate needs stay in this guide with their identifiers, and each says that it applies from the first publication of a crate.
 
 ## 2. Requirements Language
 
@@ -34,7 +34,7 @@ The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "S
 
 ## 3. Readers and Purpose
 
-RDM-1. Each README MUST answer, in this order, what its subject is, why a reader would use it, how to take the first step, and where to go next, for the reader of its kind. The reader of the root README is a visitor who wants to render tilings with `escher`. A README that answers these questions out of order, or for another kind of reader, loses the reader before the first step.
+RDM-1. Each README MUST answer, in this order, what its subject is, why a reader would use it, how to take the first step, and where to go next, for the reader of its kind. The reader of the root README is an artist who wants to make tilings from their own pictures and is not a programmer. The sections from `Command-Line Tool` on also address other visitors. A README that answers these questions out of order, or for another kind of reader, loses the reader before the first step.
 
 The README links to the design documents for reference material, such as every option of `escher`.
 
@@ -51,7 +51,8 @@ Table 1. Where each fact lives.
 | Fact | Home | Elsewhere |
 | --- | --- | --- |
 | The status of the project: a proof of concept, nothing published, and commands, options, and output that can change in any commit | Section `Status` of the root README | From the first publication of a crate, the status notice of its crate README (Section 6.3) |
-| Every command, option, output line, diagnostic, and exit status of `escher` | `docs/design/cli.md` | Commands and their output as examples in `Getting Started` and `Examples` of the root README, and a link in `Documentation` |
+| Every command, option, output line, diagnostic, and exit status of `escher` | `docs/design/cli.md` | Commands and their output as examples in `Command-Line Tool` and `Command-Line Examples` of the root README, and a link in `Documentation` |
+| The behaviour of the window, with its controls, keys, limits, and messages | `docs/design/gui.md` | `Getting Started` and `Using the Window` of the root README, as steps for a task and as facts that the window itself does not explain |
 | The signatures that have a fundamental domain, and the shape parameters of each with their ranges and defaults | `docs/design/domain.md` | `Supported Signatures` of the root README, as a table by geometry with examples and the limits on corner orders, and a list of the signatures that take each shape parameter, without ranges or defaults |
 | Minimum supported Rust version (MSRV) | `Requirements` of the root README, matching `rust-version` in the workspace manifest | None |
 | Supported operating systems | `Requirements` of the root README | From the first publication of a crate, `Requirements` of its crate README states only what differs for it |
@@ -89,15 +90,17 @@ Table 2. Sections of the root README.
 | Order | Heading | Presence | Content |
 | --- | --- | --- | --- |
 | 1 | `# Escher` | Required | The title, optionally followed by the badge of Section 8.6 |
-| 2 | None | Required | The opening paragraph of Section 5.2 |
+| 2 | None | Required | The opening paragraph of Section 5.2, with the image of the window (RDM-29) |
 | 3 | `## Status` | Required | The status notice of Section 5.3 |
-| 4 | `## Crates` | Required | The table of Section 5.4 |
-| 5 | `## Requirements` | Required | The MSRV, what the first build downloads, the supported platforms, and what `escher-gui` needs beyond them |
-| 6 | `## Getting Started` | Required | The first step of Section 5.5, with the image of its first render (RDM-29), and the command that starts `escher-gui`, with a short explanation of how to use its window |
-| 7 | `## Examples` | Optional | Commands of `escher` in the form that RDM-23 gives, each with the output that RDM-19 allows or the image that RDM-29 requires |
-| 8 | `## Supported Signatures` | Required | The summary of the signatures and shape parameters that Table 1 allows |
-| 9 | `## Documentation` | Required | Links to the design document of the command-line tool, the design documents, the research documents, and, for contributors, `AGENTS.md`. From the first publication of a crate, also a link to its hosted API documentation |
-| 10 | `## Licence` | Required | The licence of the project, with a link to its text |
+| 4 | `## Requirements` | Required | The MSRV, what the first build downloads, the supported platforms, and what `escher-gui` needs beyond them |
+| 5 | `## Getting Started` | Required | The first step of Section 5.5 |
+| 6 | `## Using the Window` | Required | One subsection for each task of the window, with what the window itself does not explain |
+| 7 | `## Command-Line Tool` | Required | How to build `escher`, and its first render (Section 5.5) |
+| 8 | `## Command-Line Examples` | Optional | Commands of `escher` in the form that RDM-23 gives, each with the output that RDM-19 allows or the image that RDM-29 requires |
+| 9 | `## Supported Signatures` | Required | The summary of the signatures and shape parameters that Table 1 allows |
+| 10 | `## Crates` | Required | The table of Section 5.4 |
+| 11 | `## Documentation` | Required | Links to the design document of the command-line tool, the design documents, the research documents, and, for contributors, `AGENTS.md`. From the first publication of a crate, also a link to its hosted API documentation |
+| 12 | `## Licence` | Required | The licence of the project, with a link to its text |
 
 A Contributing section is absent while the project has no contribution policy. GitHub builds a table of contents from the headings, so the README has none of its own.
 
@@ -108,7 +111,7 @@ RDM-6. The first sentence of the root README MUST say what the project is by its
 This illustration shows the form of the opening:
 
 ```markdown
-Escher is a command-line tool that renders symmetric tilings into PNG images. You name a symmetry in Conway's orbifold notation, and Escher draws its tiling in the Euclidean plane, on a shaded ball, or in the Poincare disk.
+Escher is an application for artists that makes symmetric tilings from your own pictures. You choose a symmetry, put your pictures on the tiles, and export the tiling as a PNG image.
 ```
 
 ### 5.3. Status
@@ -121,11 +124,11 @@ From the first publication of a crate, the alert also states that the published 
 
 RDM-8. The section `Crates` MUST hold one table with one row for each crate of the workspace and the columns Crate and Use it to. The Crate column links the crate name to its source directory on GitHub, and the Use it to column has one sentence. From the first publication of a crate, its row links to its crate README, and the table gains the column API documentation, which links to the page of each published crate on the hosted API documentation.
 
-The rows start with `escher-cli`, which holds the tool that a visitor runs, and `escher-gui`, followed by the libraries, each above every library that it depends on: `escher-project`, `escher-scene`, `escher-render`, `escher-domain`, `escher-group`, `escher-signature`, and `escher-geometry`. The test support crate `escher-reference` comes last. A visitor scans the table top down from the product to its parts.
+The rows start with the programs that a visitor runs, `escher-gui` and then `escher-cli`, followed by the libraries, each above every library that it depends on: `escher-project`, `escher-scene`, `escher-render`, `escher-domain`, `escher-group`, `escher-signature`, and `escher-geometry`. The test support crate `escher-reference` comes last. A visitor scans the table top down from the product to its parts.
 
 ### 5.5. Getting Started
 
-RDM-9. The section `Getting Started` MUST show, as commands in a `sh` block, how to build `escher` from a clone, and MUST show one command that renders a first image, because a visitor who cannot try the tool from the page has no way to judge whether it fits. From the first publication of `escher-cli`, the section also shows the command that installs the published tool with its full version.
+RDM-9. The section `Getting Started` MUST show, as commands in a `sh` block, how to download and start `escher-gui`, and MUST then lead to an exported image with the reader's own picture on the tiles. The section `Command-Line Tool` MUST show in the same form how to build `escher` from a clone, and one command that renders a first image. A visitor who cannot try a program from the page has no way to judge whether it fits. From the first publication of `escher-cli`, the section `Command-Line Tool` also shows the command that installs the published tool with its full version.
 
 Checked by: judgement, for Sections 5.1 to 5.5. A tool could check the headings and their order, but no configured tool does.
 
@@ -260,11 +263,13 @@ RDM-28. A README MUST NOT contain raw HTML. crates.io sanitizes HTML and keeps o
 
 ### 8.6. Images and Badges
 
-RDM-29. The root README MUST show, directly under the code block of each command in `Getting Started` and `Examples` that renders an image, the image that the command writes. Each such command is in a code block of its own. Each image MUST meet all of these conditions:
+RDM-29. The root README MUST show, directly under the code block of each command in `Command-Line Tool` and `Command-Line Examples` that renders an image, the image that the command writes. Each such command is in a code block of its own. Each image MUST meet all of these conditions:
 
 - It is a file under `docs/images/` that the recipe `readme-images` writes with exactly the command shown.
 - It is linked by an absolute URL of the form `https://raw.githubusercontent.com/g-whiz/escher/main/docs/images/<name>.png`.
 - Its alternative text describes what the image shows, in one short sentence.
+
+Directly under the opening paragraph, the root README also MUST show `docs/images/window.png`, an image of the window with pictures on the tiles, because an artist judges the application by it. The recipe `readme-window` writes it, and the second and third conditions hold for it too. A change that visibly alters the window as this image shows it runs that recipe and commits the image.
 
 The README MUST NOT hold an image other than these and the badge of RDM-30, and a crate README holds no image. A change that alters a shown command or the output of `escher render` MUST run `readme-images` and commit the changed images in the same change. A reader sees what each command draws before running it and compares the result with the image, so an image that another command wrote reads as a failure.
 

@@ -2,63 +2,149 @@
 
 [![CI](https://github.com/g-whiz/escher/actions/workflows/ci.yml/badge.svg)](https://github.com/g-whiz/escher/actions/workflows/ci.yml)
 
-Escher is a command-line tool that renders symmetric tilings, like those in some works of M. C. Escher, into PNG images. You name a symmetry in Conway's orbifold notation, such as `*632`, and Escher draws its tiling in the Euclidean plane, on a shaded ball for a spherical symmetry, or in the Poincare disk or another model of the hyperbolic plane for a hyperbolic one. It also counts and lists the colourings of a tiling that respect its symmetry and give neighbouring tiles different colours, and draws any of them in colours that you choose. A second program, `escher-gui`, shows a tiling in a window, where you can pick a symmetry and a colouring from small images, put your own pictures on the tiles or on whole polygons, change the shape of the tiles, the view, the borders, and the background, save your work to continue it later, and export the tiling, or masks to paint your pictures over, as PNG images.
+Escher is an application for artists that makes symmetric tilings from your own pictures. You choose a symmetry, like those in some works of M. C. Escher, put your pictures on the tiles, and export the tiling as a PNG image. The tiling lies in the plane, on a ball, or in the hyperbolic plane, where the tiles shrink toward the edge of a disk.
+
+![The window of Escher, with red, gold, teal, and white birds on the tiles of a hyperbolic tiling and one tile outlined.](https://raw.githubusercontent.com/g-whiz/escher/main/docs/images/window.png)
 
 ## Status
 
 > [!WARNING]
-> Escher is a proof of concept. No crate or binary is published, and the commands, options, and output can change in any commit.
-
-## Crates
-
-The workspace holds the command-line tool, the window application, seven libraries, and a test support crate. Every crate uses this README.
-
-| Crate | Use it to |
-| --- | --- |
-| [escher-cli](https://github.com/g-whiz/escher/tree/main/crates/escher-cli) | Run the command-line tool `escher`, with its commands `info`, `render`, and `render-masks`. |
-| [escher-gui](https://github.com/g-whiz/escher/tree/main/crates/escher-gui) | Fill the tiles of a signature, or the polygons that they form, with pictures and colours in a window, choose a colouring or an arrangement of the pictures, change the shape of the tiles, the view, the borders, and the background, undo and redo changes, save the work as a project file and open it again, and export the tiling, or masks to paint the pictures over, as PNG files. |
-| [escher-project](https://github.com/g-whiz/escher/tree/main/crates/escher-project) | Save the symmetry, colours, pictures, and view of a tiling in a project file and read them back, as `escher-gui` does. |
-| [escher-scene](https://github.com/g-whiz/escher/tree/main/crates/escher-scene) | Choose the default colours, colourings, and arrangements of a tiling and build its fills, in a program that lets a user pick them. |
-| [escher-render](https://github.com/g-whiz/escher/tree/main/crates/escher-render) | Render the tiling of a fundamental domain into an image and encode it as a PNG file. |
-| [escher-domain](https://github.com/g-whiz/escher/tree/main/crates/escher-domain) | Build and verify the fundamental domain of a signature and the side pairings of its group. |
-| [escher-group](https://github.com/g-whiz/escher/tree/main/crates/escher-group) | Work with group presentations, run coset enumeration, and search for the colourings of a tiling. |
-| [escher-signature](https://github.com/g-whiz/escher/tree/main/crates/escher-signature) | Parse an orbifold signature into its canonical form and classify it as spherical, Euclidean, or hyperbolic. |
-| [escher-geometry](https://github.com/g-whiz/escher/tree/main/crates/escher-geometry) | Compute distances and isometries in the hyperbolic plane, in the Euclidean plane, and on the sphere. |
-| [escher-reference](https://github.com/g-whiz/escher/tree/main/crates/escher-reference) | Compute high-precision reference values and generate signatures, for this project's own tests only. |
+> Escher is a proof of concept. No crate or binary is published, so you build it from its source code. The window, the commands, options, and output can change in any commit.
 
 ## Requirements
 
-Building needs Rust 1.99 or later. The first build needs network access, because Cargo downloads the dependencies from crates.io.
+Escher supports Linux only, with a Wayland or X11 desktop. Rendering runs on the CPU and needs no GPU.
 
-Escher supports Linux only. Rendering runs on the CPU and needs no GPU.
+Building needs Rust 1.99 or later, which [rustup](https://rustup.rs) installs, and Git, a C compiler for linking, `pkg-config`, and the development files of fontconfig. On Ubuntu, these are in the packages `git`, `build-essential`, `pkg-config`, and `libfontconfig1-dev`. The first build needs network access, because Cargo downloads the dependencies from crates.io. After the downloads, it takes about 7 minutes on a fast computer. It needs about 2 GB of disk space.
 
-The command-line tool needs no display. `escher-gui` needs a Wayland or X11 desktop. Building it also needs `pkg-config` and the development files of fontconfig, which Ubuntu provides in the packages `pkg-config` and `libfontconfig1-dev`.
+The command-line tool needs no desktop, `pkg-config`, or fontconfig.
 
 ## Getting Started
 
-From the root of a clone, build the tool and print its help:
+In a terminal, in the directory where you want the source code, run these commands to download Escher, build it, and open its window:
+
+```sh
+git clone https://github.com/g-whiz/escher.git
+cd escher
+cargo run --release -p escher-gui
+```
+
+To open the window again later, run the last command in the directory `escher`.
+
+The window opens with a hyperbolic tiling. To put your own picture on it and save the result as an image:
+
+1. Click `Open picture for A` on the right, and choose a PNG or JPEG file. If no file dialog appears, type the path of the file in the field below the button and press Enter. Your picture appears on every tile with the letter A. The other tiles have the letter B and keep a plain colour until you give B a picture too.
+2. Click one of the tiles with your picture. An outline marks it. Drag the tile to move the picture, or hold Ctrl and turn the mouse wheel to resize it.
+3. Click `Export` above the tiling. Click `Choose file`, or type a path in an existing folder, such as `~/tiling.png`, where `~` stands for your home folder.
+4. Click `Export image`.
+
+## Using the Window
+
+### Choosing a Symmetry
+
+Click `Plane`, `Sphere`, or `Hyperbolic` on the left, and then one of the small images below. A red mark on a small image, such as that of `*55`, means that the symmetry takes plain colours only.
+
+Each symmetry has a short name in Conway's orbifold notation, its signature, such as `*642`. You can also type a signature in the field above the images and press Enter. [Supported Signatures](#supported-signatures) lists the ones that Escher draws.
+
+The list `Mouse and keys` in the window shows how to move, turn, and zoom the tiling. After a click on the tiling, these keys work too:
+
+| Key | Effect |
+| --- | --- |
+| Arrow keys | Move the picture of the outlined tile, or the view when no picture is outlined |
+| `+` and `-` | Zoom |
+| `[` and `]` | Turn the view |
+| Home | Go back to the first view |
+| Escape | Stop editing the outlined tile |
+
+### Placing Pictures
+
+All tiles with the same letter show the same picture. Click a tile to choose its letter, then open a picture in the panel on the right, and place it with the mouse. For exact work, use the outline that the panel shows over the whole picture: drag it, or type values below it.
+
+Escher reads PNG and JPEG files with up to 16384 pixels on each side and 67 million pixels in total. It does not read images with 16 bits for each colour channel, so save such an image with 8 bits first.
+
+The colours at the bottom of the panel, or `More`, give the tiles of a letter a plain colour. This colour also shows where a picture is transparent or does not cover the tile.
+
+### Filling Whole Polygons
+
+Several tiles together can form a larger polygon that shows one picture. Click `Tiles` above the tiling, and choose the polygons under `Tiling`. For `*642`, `Basic tiles` stands for the triangles that you see first, and `Hexagons {6,4}` for hexagons made of them. Some symmetries have no such list.
+
+Entries such as `Hexagons and squares` mix several kinds of polygon. Under `Fill with`, `Pictures` gives each kind pictures of its own, and `Plain colours` one colour. Some polygons take plain colours only, for example because they would need more than the 12 pictures that Escher offers.
+
+### Painting Over a Mask
+
+A mask is a template in the exact shape of a tile, for painting a picture in another program.
+
+1. Choose the symmetry, the tiles, the pattern, and the shape first, because the masks belong to them.
+2. Click `Export` above the tiling, and choose `Masks` under `Contents`.
+3. Click `Choose file`, or type a path such as `~/mask.png`. Then click `Export masks`. Escher writes one mask for each letter, such as `mask-A.png` and `mask-B.png`.
+4. Paint over the whole tile in each mask, and beyond its outline by at least the width of the coloured borders. The black ends of the coloured borders and the short black tick on a larger polygon belong to the tile, so paint over them too. Edges that meet in the tiling have the same border colour, and their black ends meet. Do not crop or stretch the image.
+5. Open each painted file as the picture of its letter. If you had moved, resized, or turned the earlier picture of that letter, click `Reset` in the panel on the right.
+
+Three limits hold for masks:
+
+- Most masks of the basic tiles of a hyperbolic symmetry from an earlier version of Escher no longer fit, so export them again.
+- In a hyperbolic symmetry without a star and with a large number, such as `(40)222`, the colours that you paint do not quite meet close to the sharpest corner of a tile, where a tiny part of the picture covers much of the tile.
+- For a mixture of polygons, use the masks of the window and not those of the command-line tool, in which a smaller polygon fills only the middle.
+
+### Choosing a Pattern
+
+A pattern spreads the colours or pictures over the tiles. The window calls a pattern of the basic tiles a colouring, and a pattern of pictures on polygons an arrangement.
+
+1. Click `Tiles` above the tiling.
+2. Click a number of colours or, for polygons, a number of pictures. Below each number stands how many patterns it has.
+3. Click the small image of a pattern. Your colours and pictures stay with their letters.
+
+A greyed number has no pattern, and `too many` means that Escher cannot list them. When a number shows nothing below it, click it to search its patterns.
+
+For polygons, a letter F stands for your picture, so you can see how a pattern turns it. `mirrored` means that some neighbouring polygons show mirror images. In a hyperbolic tiling with many colours, some small images look alike, so click them to compare the patterns on the large tiling.
+
+### Changing the Shape
+
+For a symmetry whose tiles can change their shape, such as `*2222`, `o`, or `*3333`, the button `Shape` appears above the tiling. It opens sliders for the proportions and the slant of the tiles, or for the lengths in a hyperbolic tile. `Reset` in this panel brings back the first shape.
+
+The pictures stay on their tiles, but a tile can then show another part of its picture. In the plane, the picture keeps its proportions. On the basic tiles of a hyperbolic tiling, the shapes in a picture keep their form, except right at the corners, and only their size changes from place to place.
+
+### Changing the Look
+
+Click `Look` above the tiling to change the width and colour of the borders, the background, and the shading of a ball. For a hyperbolic tiling, the list `Model` beside the buttons shows the hyperbolic plane in another way, such as a band or a half-plane.
+
+`Undo` and `Redo` above the tiling, or Ctrl+Z and Ctrl+Shift+Z, take back changes and restore them.
+
+### Saving Your Work
+
+A project keeps your work, so that you can continue it another day. Click `Project` above the tiling for its buttons, or use these keys:
+
+| Key | Effect |
+| --- | --- |
+| Ctrl+S | Save the project |
+| Ctrl+Shift+S | Save it as a new file |
+| Ctrl+O | Open a project |
+| Ctrl+N | Start a new project |
+
+If no file dialog appears, type the path in the field of the panel, such as `~/fish.escher`, and click the button again. A star in the title of the window means that some changes are not saved.
+
+A project is a single file that includes your pictures, so it opens on another computer without the original files. While Escher is a proof of concept, a new version may refuse a project that an older version saved.
+
+While you have unsaved changes, Escher also writes a recovery copy about once a minute, starting a minute after the first change. After a crash, it offers this copy at the next start. `Not now` keeps the copy for a later start. If it cannot recover a part of the work, it says so and keeps the copy.
+
+> [!NOTE]
+> The pictures in a project are exact copies of your files. A photo can contain hidden data, such as the place where it was taken, and anyone who gets the project can read that data.
+>
+> A recovery copy contains the same pictures. Escher removes it when you save or discard your changes. After a crash, it stays until you click `Delete`, or click `Recover` and then save or discard the work. To delete all recovery copies yourself, close every Escher window and delete the folder `.local/state/escher/recovery`, which is in your home folder by default.
+
+### Exporting an Image
+
+Click `Export` above the tiling or press Ctrl+E, and choose `Image` under `Contents`. The image shows the tiling as it is in the window. You can choose its shape and its size, up to the same limits as for a picture that you open. If you type the path of an existing file, Escher asks before it replaces the file.
+
+## Command-Line Tool
+
+The command-line tool `escher` draws tilings from a terminal or a script. From the root of a clone, build the tool:
 
 ```sh
 cargo build --release -p escher-cli
-./target/release/escher --help
 ```
 
-The help shows the three commands:
-
-```text
-Command-line program of Escher, a tool for symmetry-based graphics.
-
-Usage: escher <COMMAND>
-
-Commands:
-  info          Print the canonical form, the geometry, and other properties of a signature in orbifold notation
-  render        Render the tiling of a signature in orbifold notation and write it to a PNG file
-  render-masks  Write one PNG mask for each colour of a colouring: the tile as a flat polygon in white, over which to paint the image fill of that colour for render, with each edge bordered in the same colour as every edge that it can meet in the tiling
-
-Options:
-  -h, --help     Print help
-  -V, --version  Print version
-```
+It has three commands: `escher info` prints the properties of a signature, `escher render` draws its tiling, and `escher render-masks` writes masks. `./target/release/escher --help` prints its help.
 
 The commands below call the tool `escher`. Add `target/release` of the clone to your `PATH`, or write `./target/release/escher` instead.
 
@@ -70,85 +156,7 @@ escher render '*632' -o tiling.png
 
 ![Teal and sand triangles with black borders tile the plane, with twelve meeting at each centre of order 6.](https://raw.githubusercontent.com/g-whiz/escher/main/docs/images/tiling.png)
 
-From the root of a clone, this command builds the window application and opens its window:
-
-```sh
-cargo run --release -p escher-gui
-```
-
-The window opens with the tiling of `*642`. To see another one, click `Plane`, `Sphere`, or `Hyperbolic` on the left, and then one of the small images below. You can also type a signature in the field above, without quotes, and press Enter. Drag the tiling to move it, drag it with the right mouse button to turn it, and turn the mouse wheel to zoom.
-
-To put a picture on the tiles:
-
-1. Click a tile. An outline marks it, and the panel on the right selects its letter. All tiles with the same letter show the same picture.
-2. Click `Open picture for A` in that panel, where `A` stands for the letter of the tile, and choose a PNG or JPEG file. You can also type the path of the file in the field below the button and press Enter.
-3. Drag the outlined tile to move the picture on it. Hold Ctrl and turn the mouse wheel to resize the picture, or hold Shift and turn the wheel to turn it.
-
-To put each picture on a whole polygon instead, click `Tiles` above the tiling before these steps. Choose the polygons under `Tiling`, and click `Close`. For `*642`, `Basic tiles` stands for the triangles that you see first, and `Hexagons {6,4}` and `Squares {4,6}` for polygons made of them, which then count as the tiles. The window shows `Finding the arrangement` until the polygons can take pictures. Other signatures offer other polygons, or have no such list.
-
-Some entries of the list mix several kinds of polygon, such as `Hexagons and triangles` for `*632`. When you choose one, `Fill with` appears below the list, with two ways to fill the polygons:
-
-- `Pictures` gives each kind its own pictures. One kind can need several, each with its own letter, and the panel for the pictures names the kind beside each letter.
-- `Plain colours` gives each kind one colour. Your pictures leave the tiling, and come back when you choose `Pictures` again.
-
-Some mixtures take plain colours only, most often because they would need too many different pictures. `Pictures` is then greyed out, with the reason below it.
-
-To paint a picture that fits its tiles exactly, start from a mask, which shows the shape of the tile in white:
-
-1. Choose the symmetry, the tiles, their pattern, and their shape first, because the masks belong to them.
-2. Click `Export` above the tiling, and choose `Masks` under `Contents`.
-3. Type a path such as `/tmp/mask.png`, or click `Choose file`. Then click `Export masks`. Escher writes one mask for each letter, such as `mask-A.png` and `mask-B.png`.
-4. Paint over each mask in another program, also over its coloured borders. Borders of the same colour show which edges meet in the tiling. Do not crop or stretch the image.
-5. Open each painted file as the picture of its letter. If you had moved, resized, or turned an earlier picture of that letter, click `Reset` in the panel for the pictures.
-
-Most masks of the basic tiles of a hyperbolic symmetry, such as `*642` or `22222`, from an earlier version of Escher no longer fit, so export them again.
-
-In a hyperbolic symmetry without a star and with a large number, such as `(40)222`, the colours that you paint do not quite meet close to the sharpest corner of a tile, where a tiny part of the picture covers much of the tile.
-
-For a mixture of polygons, use these masks and not those of `escher render-masks`, in which a smaller polygon fills only the middle.
-
-The panel for the pictures also shows the whole picture with the outline of the tile over it. You can drag the outline there, or type exact values below it. `Remove` takes the picture off the tiles.
-
-To give the tiles of a letter a plain colour, click one of the colours at the bottom of the panel, or click `More` to mix your own. This colour also shows where a picture is transparent or does not cover the tile.
-
-To spread the colours or pictures over the tiles in another pattern:
-
-1. Click `Tiles` above the tiling. If the panel has the list `Tiling`, choose the tiles or polygons that you want to fill.
-2. Click a number of colours or, for polygons, a number of pictures. Below each number, the panel shows how many patterns it has.
-3. Point at a small image to see it larger, and click the one that you want. Your colours and pictures stay with their letters.
-
-A number without any pattern is greyed out, and `too many` means that Escher cannot list them. If a number is not greyed out but has nothing below it, click it to search its patterns.
-
-The small images of the patterns for polygons show a letter F in place of your pictures, so you can see how each pattern turns them. `mirrored` below an image means that some neighbouring polygons show their pictures as mirror images. In a hyperbolic tiling with many colours, some images look alike even when enlarged, so click them to compare the patterns on the large tiling.
-
-The tiles of some symmetries, such as `*2222`, `o`, and `*3333`, can change their shape. For these, the button `Shape` appears above the tiling. Click it and move the sliders, or type a number beside one and press Enter. `Proportions` makes the tiles wider or taller, and `Slant` leans them to one side. `Side` and `Width`, with a number when there are several, stretch the tiles of a hyperbolic tiling. The pictures stay on their tiles, but a tile can then show another part of its picture. For a symmetry under `Plane`, the picture keeps its proportions. In a hyperbolic tiling, the shapes in a picture on the basic tiles keep their form, except right at the corners, and only their size changes from place to place. `Reset` brings back the shape that the symmetry starts with.
-
-To change the width and the colour of the borders, the background, or the shading of a ball, click `Look` above the tiling. In this panel and in those for the tiles and the shape, `Close` brings the panel for the pictures back.
-
-To take back a change, click `Undo` above the tiling or press Ctrl+Z. `Redo` or Ctrl+Shift+Z restores it.
-
-To continue your work another day, save it as a project:
-
-1. Click `Project` above the tiling, and then `Save as`, or press Ctrl+Shift+S.
-2. Choose a folder and a name in the dialog. A name without an extension gets `.escher`. If no dialog appears, type the path in the field of the panel, such as `/home/me/fish.escher`, and click `Save as` again.
-3. After more changes, press Ctrl+S or click `Save` to update the same file.
-
-The title of the window shows the name of the project. A star before it, as in `*fish.escher`, means that some changes are not saved yet. If you then close the window or go to another project, Escher first asks whether to save or discard them.
-
-To open the project again, press Ctrl+O, or click `Project` and then `Open`, and choose the file. `New` or Ctrl+N starts a new project.
-
-A project is a single file that includes your pictures. You can move it or send it to someone else who has Escher, and it opens without the original picture files. Until the first release, a new version of Escher may refuse a project that an older version saved.
-
-While you have unsaved changes, Escher writes a recovery copy of your work about once a minute, starting a minute after the first change. After a crash, Escher asks about the copy at the next start. Click `Recover` to go on with that work and then save it, `Delete` to remove the copy, or `Not now` to be asked again at the next start.
-
-> [!NOTE]
-> The pictures in a project are exact copies of your files. A photo can contain hidden data, such as the place where it was taken, and anyone who gets the project can read that data.
->
-> A recovery copy contains the same pictures. Escher removes it when you save or discard your changes. After a crash, it stays until you click `Delete`, or click `Recover` and then save or discard the work. If Escher cannot recover a part of the work, it says so, and the copy stays until you click `Delete` at a later start. To delete all recovery copies yourself, close every Escher window and delete the folder `.local/state/escher/recovery`, which is in your home folder by default.
-
-To export the tiling as a PNG file, click `Export` above the tiling. In the panel that opens, choose `Image` under `Contents` if it shows `Masks`. You can change the shape and the size of the image, whose longer side has 4096 pixels by default. Type the path of the file, such as `/tmp/tiling.png`, or click `Choose file`. A name without an extension gets `.png`. Then click `Export image`.
-
-## Examples
+## Command-Line Examples
 
 Run each command in the directory where you want the images.
 
@@ -333,7 +341,7 @@ escher render-masks '*442' --wythoff 010 --arrangement 16ab -o square.png
 
 ![The same square turned half a turn, with the tick across the middle of the red edge at the right and each border black near its other end.](https://raw.githubusercontent.com/g-whiz/escher/main/docs/images/square-1.png)
 
-Paint one picture over each mask, then pass the painted files to `escher render`. `--colours` takes one item for each picture, in the order A, B, and so on. This command passes the unpainted masks instead, so the borders show how the squares meet. The mask of B is the mask of A turned a half turn, except that each border is black near the other end of its edge:
+Paint one picture over each mask, then pass the painted files to `escher render`. `--colours` takes one item for each picture, in the order A, B, and so on. This command passes the unpainted masks instead, so the borders show how the squares meet:
 
 ```sh
 escher render '*442' --wythoff 010 --arrangement 16ab --colours 'image:square-0.png,image:square-1.png' -o squares.png
@@ -341,7 +349,7 @@ escher render '*442' --wythoff 010 --arrangement 16ab --colours 'image:square-0.
 
 ![A grid of white squares whose coloured borders meet across every edge, with ticks on both sides of each red edge.](https://raw.githubusercontent.com/g-whiz/escher/main/docs/images/squares.png)
 
-On a tiling with several kinds of polygon, such as the octagons and squares of `*442` with `111`, one arrangement puts pictures on the polygons of every kind, and every edge matches. The pictures of each kind are named by the position of their corner, in the order that `escher info` prints, followed by a letter, such as `2B`. To use them, list the arrangements with `escher info` and `--wythoff`, write the masks of one arrangement with `escher render-masks`, paint a picture over each mask, and pass the painted files to `escher render` with one `--colours` item for each picture, in the order of the picture names. This command lists the arrangements of the octagons and squares of `*442`:
+On a tiling with several kinds of polygon, such as the octagons and squares of `*442` with `111`, one arrangement puts pictures on the polygons of every kind, and every edge matches. The pictures of each kind are named by the position of their corner, in the order that `escher info` prints, followed by a letter, such as `2B`. This command lists the arrangements of the octagons and squares of `*442`:
 
 ```sh
 escher info '*442' --wythoff 111
@@ -410,7 +418,7 @@ escher render '*532' --rotation 20,35,0 -o ball.png
 
 ## Supported Signatures
 
-`escher info` reports on any valid signature. `escher render` draws a signature only when Escher builds its fundamental domain, which the `Domain` line of `escher info` shows. This table lists the signatures with a fundamental domain:
+`escher info` reports on any valid signature. The window and `escher render` draw a signature only when Escher builds its fundamental domain, which the `Domain` line of `escher info` shows. This table lists the signatures with a fundamental domain:
 
 | Geometry | Supported | Not supported yet |
 | --- | --- | --- |
@@ -418,11 +426,28 @@ escher render '*532' --rotation 20,35,0 -o ball.png
 | Spherical | Every spherical signature, such as `*532`, `3*2`, `5x`, and `1`, with orders up to 100, and up to 50 for `2*n` | Orders above these limits |
 | Hyperbolic | Compact reflection triangles `*pqr` and their rotation signatures `pqr`, such as `*732` and `732`, and compact reflection polygons `*p1...pn` with 4 to 8 corners and their rotation signatures `p1...pn`, such as `*3333` and `3333`, with orders up to 100 | Every other hyperbolic signature, such as `3*4`, signatures with an infinite order, and signatures with more than 8 orders |
 
-These signatures take shape parameters through `--set`:
+These signatures take shape parameters, through `--set` or the sliders of the window:
 
 - `o` and `2222` take `aspect` and `skew`.
 - `*2222`, `**`, `xx`, `*x`, `22*`, `22x`, and `2*22` take `aspect`.
 - A reflection polygon `*p1...pn` takes one length for each corner beyond three. Its rotation signature takes none.
+
+## Crates
+
+The workspace holds the window application, the command-line tool, seven libraries, and a test support crate. Every crate uses this README.
+
+| Crate | Use it to |
+| --- | --- |
+| [escher-gui](https://github.com/g-whiz/escher/tree/main/crates/escher-gui) | Fill the tiles of a symmetry with your own pictures in a window, and export the tiling. |
+| [escher-cli](https://github.com/g-whiz/escher/tree/main/crates/escher-cli) | Run the command-line tool `escher`, with its commands `info`, `render`, and `render-masks`. |
+| [escher-project](https://github.com/g-whiz/escher/tree/main/crates/escher-project) | Save the symmetry, colours, pictures, and view of a tiling in a project file and read them back, as `escher-gui` does. |
+| [escher-scene](https://github.com/g-whiz/escher/tree/main/crates/escher-scene) | Choose the default colours, colourings, and arrangements of a tiling and build its fills, in a program that lets a user pick them. |
+| [escher-render](https://github.com/g-whiz/escher/tree/main/crates/escher-render) | Render the tiling of a fundamental domain into an image and encode it as a PNG file. |
+| [escher-domain](https://github.com/g-whiz/escher/tree/main/crates/escher-domain) | Build and verify the fundamental domain of a signature and the side pairings of its group. |
+| [escher-group](https://github.com/g-whiz/escher/tree/main/crates/escher-group) | Work with group presentations, run coset enumeration, and search for the colourings of a tiling. |
+| [escher-signature](https://github.com/g-whiz/escher/tree/main/crates/escher-signature) | Parse an orbifold signature into its canonical form and classify it as spherical, Euclidean, or hyperbolic. |
+| [escher-geometry](https://github.com/g-whiz/escher/tree/main/crates/escher-geometry) | Compute distances and isometries in the hyperbolic plane, in the Euclidean plane, and on the sphere. |
+| [escher-reference](https://github.com/g-whiz/escher/tree/main/crates/escher-reference) | Compute high-precision reference values and generate signatures, for this project's own tests only. |
 
 ## Documentation
 
