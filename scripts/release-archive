@@ -44,7 +44,7 @@ case "${target}" in
         cargo_home="$(cygpath --windows "${cargo_home}")"
         build_root="$(cygpath --windows "${root}")"
         suffix=".exe"
-        flags+=("-Ctarget-feature=+crt-static")
+        flags+=("-Ctarget-feature=+crt-static" "-Clink-arg=/Brepro")
         ;;
     *) die "no archive is defined for ${target}" ;;
 esac
