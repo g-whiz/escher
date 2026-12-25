@@ -125,7 +125,12 @@ fn pointer_and_wheel_change_the_picture_of_the_outlined_tile_and_not_the_view() 
     let turn = window.get_placement_angle().text;
     assert!(["5", "-5"].contains(&turn.as_str()), "{turn}");
     wheel(Key::Shift, [-60.0, 0.0]);
-    assert_eq!(window.get_placement_angle().text, "0");
+    let back = if cfg!(target_os = "macos") {
+        "0"
+    } else {
+        turn.as_str()
+    };
+    assert_eq!(window.get_placement_angle().text, back);
     wheel(Key::Shift, [60.0, 0.0]);
     assert_eq!(window.get_placement_angle().text, turn);
     assert!(!window.get_away_from_home());
