@@ -761,6 +761,10 @@ fn describe(session: &Session, window: &MainWindow) {
         .symmetry()
         .map(|symmetry| symmetry.domain.geometry());
     window.set_hyperbolic(geometry == Some(Geometry::Hyperbolic));
+    let model = MODELS
+        .iter()
+        .position(|&(model, _)| model == session.model());
+    window.set_model(index(model));
     if let Some(symmetry) = session.symmetry() {
         let surface = match symmetry.domain.geometry() {
             Geometry::Hyperbolic => "hyperbolic plane",

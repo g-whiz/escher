@@ -117,6 +117,10 @@ impl SymmetryPanel {
         }
     }
 
+    pub(super) fn forget(&self) {
+        self.shown.replace(None);
+    }
+
     pub(super) fn show(&self, session: &Session, window: &MainWindow) {
         let Some(symmetry) = session.symmetry() else {
             return;

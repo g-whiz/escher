@@ -442,6 +442,10 @@ impl Session {
         }
     }
 
+    pub(crate) fn model(&self) -> HyperbolicModel {
+        self.model
+    }
+
     pub(crate) fn choose_model(&mut self, model: HyperbolicModel) {
         if self.model != model {
             self.model = model;

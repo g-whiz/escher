@@ -229,6 +229,8 @@ impl Desk for Controller {
     fn show_project(&self, contents: Contents, standing: Standing) {
         self.session.borrow_mut().replace(contents, standing);
         self.typed_opening.set(None);
+        self.export_panel.forget();
+        self.symmetry_panel.forget();
         if let Some(window) = self.window.upgrade() {
             self.forget_texts(&window);
             window.set_picture_path(shown_text(SharedString::new()));
