@@ -3,24 +3,41 @@ import json
 import re
 import subprocess
 import sys
+import textwrap
 from pathlib import Path
+from xml.etree import ElementTree
 
 USAGE = """usage: collect-licences TARGET OUTPUT PACKAGE...
 
 Writes to OUTPUT the licence and notice files of every crate from a registry
 that Cargo links into the given workspace packages for the target triple
-TARGET. Equal texts appear once, under the list of the crates that use them.
+TARGET, and the copyright notices inside the Wayland protocol files of these
+crates, from which code is generated.
+Equal texts appear once, under the list of the crates that use them. Files whose
+name starts with LicenseRef- are left out: they are the licences that Slint
+offers beside the GPL, and Escher does not use Slint under them.
 
-packaging/licences/packages.json names the texts to add for a crate version,
-such as the text of the upstream repository when the crate holds none.
+The files at the root of a crate, and in a licence folder there, are taken as
+they are. packaging/licences/packages.json holds the rest for each crate at one
+exact version:
 
-Exits 1 when a crate has no licence text, or when packages.json names another
-version of a linked crate than the linked one. Exits 2 on wrong usage."""
+  add      texts from packaging/licences/, for a crate that ships none, or for
+           a part of its contents
+  nested   licence files deeper in the crate that are to be included
+  ignored  licence files deeper in the crate that are left out, each with the
+           reason
+
+Exits 1 when a crate has no licence text, when a licence file deeper in a crate
+is not named there or is named there and does not exist, and when packages.json
+names another version of a linked crate than the linked one. Exits 2 on wrong
+usage, when cargo fails, and when a file cannot be read."""
 
 ROOT = Path(__file__).resolve().parent.parent
 SUPPLIED = ROOT / "packaging" / "licences"
-LICENCE = re.compile(r"(licen[cs]es?|copying|unlicense)([-_.].*)?$", re.IGNORECASE)
-NOTICE = re.compile(r"(copyright|notices?)([-_.].*)?$", re.IGNORECASE)
+LICENCE = re.compile(
+    r"(.*[-_.])?(licen[cs]es?|copying|unlicense|ofl)([-_.].*)?$", re.IGNORECASE
+)
+NOTICE = re.compile(r"(.*[-_.])?(copyright|notices?)([-_.].*)?$", re.IGNORECASE)
 REFUSED = "LicenseRef-"
 RULE = "=" * 78
 
@@ -56,21 +73,34 @@ def linked_crates(target, packages):
 
 
 def read(path):
-    data = path.read_bytes()
     try:
-        text = data.decode("utf-8-sig")
-    except UnicodeDecodeError:
-        text = data.decode("latin-1")
-    return "\n".join(line.rstrip() for line in text.splitlines()).strip("\n")
+        return path.read_bytes().decode("utf-8").replace("\r\n", "\n")
+    except UnicodeDecodeError as error:
+        raise OSError(f"{path} is not UTF-8 text") from error
 
 
-def files_matching(folder, pattern):
-    found = []
-    for entry in sorted(folder.iterdir()):
-        if pattern.match(entry.name):
-            files = sorted(entry.rglob("*")) if entry.is_dir() else [entry]
-            found += [f for f in files if f.is_file() and not f.name.startswith(REFUSED)]
-    return found
+def licence_files(folder):
+    licences, notices, nested = [], [], set()
+    for path in sorted(folder.rglob("*")):
+        if not path.is_file() or path.suffix == ".rs" or path.name.startswith(REFUSED):
+            continue
+        parts = path.relative_to(folder).parts
+        if LICENCE.match(parts[0]):
+            licences.append(path)
+        elif NOTICE.match(parts[0]):
+            notices.append(path)
+        elif any(LICENCE.match(part) or NOTICE.match(part) for part in parts[1:]):
+            nested.add("/".join(parts))
+    return licences, notices, nested
+
+
+def protocol_notices(folder):
+    for path in sorted(folder.rglob("*.xml")):
+        if b"<protocol name=" not in path.read_bytes():
+            continue
+        notice = ElementTree.parse(path).findtext("copyright")
+        if notice:
+            yield textwrap.dedent(notice).strip() + "\n"
 
 
 def main(arguments):
@@ -99,14 +129,20 @@ def main(arguments):
     for crate in crates:
         label = f"{crate['name']}@{crate['version']}"
         folder = Path(crate["manifest_path"]).parent
-        extra = [SUPPLIED / name for name in supplied.get(label, [])]
-        licences = files_matching(folder, LICENCE)
-        if crate["license_file"]:
-            licences.append(folder / crate["license_file"])
-        if not licences and not extra:
+        entry = supplied.get(label, {})
+        added = [SUPPLIED / name for name in entry.get("add", [])]
+        wanted = entry.get("nested", [])
+        named = {*wanted, *entry.get("ignored", {})}
+        licences, notices, nested = licence_files(folder)
+        if not licences and not added:
             problems.append(f"{label} has no licence text ({crate['repository']})")
-        for path in licences + extra + files_matching(folder, NOTICE):
-            crates_of_text = users.setdefault(read(path), [])
+        for name in sorted(nested - named):
+            problems.append(f"{label} holds {name}, which packages.json does not name")
+        for name in sorted(named - nested):
+            problems.append(f"packages.json names {name}, which {label} does not hold")
+        paths = licences + added + notices + [folder / name for name in wanted if name in nested]
+        for text in [*map(read, paths), *protocol_notices(folder)]:
+            crates_of_text = users.setdefault(text, [])
             if label not in crates_of_text:
                 crates_of_text.append(label)
     if problems:
@@ -120,8 +156,7 @@ def main(arguments):
         "",
     ]
     lines += [
-        f"{crate['name']} {crate['version']}: {crate['license'] or 'see its licence text'}"
-        for crate in crates
+        f"{crate['name']} {crate['version']}: {crate['license']}" for crate in crates
     ]
     for text, crates_of_text in sorted(users.items(), key=lambda item: item[1]):
         lines += ["", RULE, *(label.replace("@", " ") for label in crates_of_text), RULE, "", text]
@@ -131,4 +166,10 @@ def main(arguments):
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except subprocess.CalledProcessError as error:
+        print(f"collect-licences: {' '.join(error.cmd[:2])} failed", file=sys.stderr)
+    except (OSError, ValueError, ElementTree.ParseError) as error:
+        print(f"collect-licences: {error}", file=sys.stderr)
+    sys.exit(2)
