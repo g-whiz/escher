@@ -36,7 +36,7 @@ jobs:
       - name: Install the stable Rust toolchain
         run: rustup toolchain install stable --profile minimal --component rustfmt,clippy
       - name: Install the check tools
-        uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
+        uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with:
           tool: just,shellcheck,typos,taplo,cargo-machete,cargo-deny,cargo-nextest
           fallback: none
@@ -77,7 +77,7 @@ jobs:
       - name: Install the stable Rust toolchain
         run: rustup toolchain install stable --profile minimal
       - name: Install just and cargo-hack
-        uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
+        uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with:
           tool: just,cargo-hack
           fallback: none
@@ -96,7 +96,7 @@ jobs:
       - name: Install the stable Rust toolchain
         run: rustup toolchain install stable --profile minimal --component rustfmt,llvm-tools
       - name: Install just, cargo-nextest, and cargo-llvm-cov
-        uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
+        uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with:
           tool: just,cargo-nextest,cargo-llvm-cov
           fallback: none
@@ -124,7 +124,7 @@ jobs:
       - name: Install the stable Rust toolchain
         run: rustup toolchain install stable --profile minimal --component clippy
       - name: Install just and cargo-nextest
-        uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
+        uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with:
           tool: just,cargo-nextest
           fallback: none
