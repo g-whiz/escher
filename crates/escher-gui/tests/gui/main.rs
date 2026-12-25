@@ -5,6 +5,8 @@ mod colourings;
 #[cfg(test)]
 mod common;
 #[cfg(test)]
+mod controls;
+#[cfg(test)]
 mod event_loop;
 #[cfg(test)]
 mod export;

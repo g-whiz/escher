@@ -302,6 +302,10 @@ impl ExportPanel {
         self.exporter.wait_until(deadline);
     }
 
+    pub(super) fn forget(&self) {
+        self.shown.set(None);
+    }
+
     pub(super) fn show(&self, session: &Session, window: &MainWindow) {
         let state = export_state(window);
         let page = session.page();
