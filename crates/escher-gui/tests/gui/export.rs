@@ -6,7 +6,7 @@ use escher_render::{Image, encode_png};
 use slint::LogicalPosition;
 use slint::platform::Key;
 
-use crate::common::{Fixture, fits, has};
+use crate::common::{Fixture, fits, has, link_file, shown_real_path};
 
 const PATH: &str = "Path of the exported file";
 const START: &str = "Export image";
@@ -177,17 +177,16 @@ fn artist_agrees_before_a_file_is_replaced() {
     fixture.wait("another question", asks);
 }
 
-#[cfg(unix)]
 #[test]
 fn question_names_the_file_behind_a_link() {
     let (fixture, folder) = open("export-link");
-    let folder = folder.canonicalize().expect("the folder exists");
     let [file, link] = ["a.png", "b.png"].map(|name| folder.join(name));
     std::fs::write(&file, "old").expect("the file is written");
-    std::os::unix::fs::symlink(&file, &link).expect("the link is made");
+    link_file(&file, &link);
     fixture.type_into(PATH, &link.to_string_lossy());
     fixture.activate(START);
-    let question = format!("b.png is a link to {}. Replace that file?", file.display());
+    let file = shown_real_path(&file);
+    let question = format!("b.png is a link to {file}. Replace that file?");
     fixture.wait("the question", |window| has(window, &question));
 }
 

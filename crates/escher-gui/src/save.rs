@@ -174,11 +174,12 @@ impl Destination {
     fn publish(&self, target: &Target, file: File, temporary: &Path) -> Result<(), Stop> {
         match self.confirm(target)? {
             Target::Existing(path) => {
+                #[cfg(unix)]
                 path.metadata()
                     .and_then(|replaced| copy_permissions(&replaced, &file))
                     .map_err(|error| failed(&error))?;
                 drop(file);
-                fs::rename(temporary, path).map_err(|error| failed(&error))
+                replace(temporary, &path)
             }
             Target::New(path) => {
                 drop(file);
@@ -375,9 +376,14 @@ fn copy_permissions(from: &Metadata, to: &File) -> io::Result<()> {
     to.set_permissions(fs::Permissions::from_mode(bits(from)))
 }
 
-#[cfg(not(unix))]
-fn copy_permissions(_: &Metadata, _: &File) -> io::Result<()> {
-    Ok(())
+pub(crate) fn replace(temporary: &Path, path: &Path) -> Result<(), Stop> {
+    fs::rename(temporary, path).map_err(|error| {
+        if cfg!(windows) && error.kind() == ErrorKind::PermissionDenied {
+            Stop::Failed("the file may be open in another program".to_owned())
+        } else {
+            failed(&error)
+        }
+    })
 }
 
 fn failed(error: &io::Error) -> Stop {
@@ -397,13 +403,23 @@ pub(crate) fn unwritable(error: &io::Error) -> String {
 }
 
 #[cfg(test)]
+pub(crate) fn link_file(file: &Path, link: &Path) {
+    #[cfg(unix)]
+    let made = std::os::unix::fs::symlink(file, link);
+    #[cfg(windows)]
+    let made = std::os::windows::fs::symlink_file(file, link);
+    made.expect("the link is made");
+}
+
+#[cfg(test)]
 mod tests {
     use core::cell::Cell;
     use std::io::{self, ErrorKind, Write as _};
     use std::path::{Path, PathBuf};
 
     use super::{
-        Agreement, CHUNK, Destination, Part, Stop, Target, failed, publish_new, with_extension,
+        Agreement, CHUNK, Destination, Part, Stop, Target, failed, link_file, publish_new,
+        with_extension,
     };
 
     struct Folder(PathBuf);
@@ -677,6 +693,54 @@ mod tests {
         );
     }
 
+    #[test]
+    fn save_asks_for_the_file_behind_a_link_and_keeps_the_link() {
+        let folder = Folder::new("link");
+        let path = folder.file("a.png", "old");
+        let link = folder.0.join("b.png");
+        link_file(&path, &link);
+        let asked = destination(&link, None).check();
+        assert_eq!(asked, Err(Stop::Exists(path.clone())));
+        let dialog = Destination::chosen_in_dialog(&link, "png");
+        assert_eq!(dialog, destination(&link, None));
+        let agreed = destination(&link, Some(&path));
+        assert_eq!(save_while(&agreed, "new", || {}), Ok(()));
+        assert_eq!(content(&path), "new");
+        assert!(link.is_symlink());
+    }
+
+    #[test]
+    fn save_asks_again_when_the_link_leads_to_another_file() {
+        let folder = Folder::new("relink");
+        let path = folder.file("a.png", "old");
+        let other = folder.file("other.png", "other");
+        let link = folder.0.join("b.png");
+        link_file(&path, &link);
+        let saved = save_while(&destination(&link, Some(&path)), "new", || {
+            std::fs::remove_file(&link).expect("the link is removed");
+            link_file(&other, &link);
+        });
+        assert_eq!(saved, Err(Stop::Exists(other.clone())));
+        let saved = save_while(&destination(&link, Some(&other)), "new", || {
+            std::fs::remove_file(&link).expect("the link is removed");
+        });
+        assert!(matches!(saved, Err(Stop::Failed(_))), "{saved:?}");
+        assert_eq!(content(&path), "old");
+        assert_eq!(content(&other), "other");
+        assert_eq!(folder.names(), ["a.png", "other.png"]);
+    }
+
+    #[test]
+    fn check_refuses_a_broken_link() {
+        let folder = Folder::new("broken");
+        let link = folder.0.join("link.png");
+        link_file(&folder.0.join("none.png"), &link);
+        let found = destination(&link, Some(&link)).check();
+        let refused = Stop::Failed("it is a link that cannot be followed".to_owned());
+        assert_eq!(found, Err(refused));
+        assert!(link.is_symlink());
+    }
+
     #[cfg(unix)]
     mod unix {
         use std::os::unix::fs::{PermissionsExt as _, symlink};
@@ -701,47 +765,7 @@ mod tests {
         }
 
         #[test]
-        fn save_asks_for_the_file_behind_a_link_and_keeps_the_link() {
-            let folder = Folder::new("link");
-            let path = folder.file("a.png", "old");
-            let link = folder.0.join("b.png");
-            symlink(&path, &link).expect("the link is made");
-            let asked = destination(&link, None).check();
-            assert_eq!(asked, Err(Stop::Exists(path.clone())));
-            let dialog = Destination::chosen_in_dialog(&link, "png");
-            assert_eq!(dialog, destination(&link, None));
-            let agreed = destination(&link, Some(&path));
-            assert_eq!(save_while(&agreed, "new", || {}), Ok(()));
-            assert_eq!(content(&path), "new");
-            assert!(link.is_symlink());
-        }
-
-        #[test]
-        fn save_asks_again_when_the_link_leads_to_another_file() {
-            let folder = Folder::new("relink");
-            let path = folder.file("a.png", "old");
-            let other = folder.file("other.png", "other");
-            let link = folder.0.join("b.png");
-            symlink(&path, &link).expect("the link is made");
-            let saved = save_while(&destination(&link, Some(&path)), "new", || {
-                std::fs::remove_file(&link).expect("the link is removed");
-                symlink(&other, &link).expect("the link is made");
-            });
-            assert_eq!(saved, Err(Stop::Exists(other.clone())));
-            let saved = save_while(&destination(&link, Some(&other)), "new", || {
-                std::fs::remove_file(&link).expect("the link is removed");
-            });
-            assert!(matches!(saved, Err(Stop::Failed(_))), "{saved:?}");
-            assert_eq!(content(&path), "old");
-            assert_eq!(content(&other), "other");
-            assert_eq!(folder.names(), ["a.png", "other.png"]);
-        }
-
-        #[test]
-        fn check_refuses_a_broken_link_and_a_socket() {
-            let folder = Folder::new("special");
-            let link = folder.0.join("link.png");
-            symlink(folder.0.join("none.png"), &link).expect("the link is made");
+        fn check_refuses_a_socket() {
             let socket = PathBuf::from("/tmp").join(format!("escher-{}.png", std::process::id()));
             let listener = UnixListener::bind(&socket).expect("the socket is made");
             let real = socket.canonicalize().expect("the socket exists");
@@ -750,9 +774,6 @@ mod tests {
             std::fs::remove_file(&socket).expect("the socket is removed");
             let refused = |reason: &str| Err(Stop::Failed(reason.to_owned()));
             assert_eq!(found, refused("it is not an ordinary file"));
-            let found = destination(&link, Some(&link)).check();
-            assert_eq!(found, refused("it is a link that cannot be followed"));
-            assert!(link.is_symlink());
         }
 
         #[test]
@@ -786,6 +807,83 @@ mod tests {
             assert_eq!(saved, Ok(()));
             assert_eq!(mode(&private), 0o600);
             assert_eq!(content(&private), "secret");
+        }
+    }
+
+    #[cfg(windows)]
+    mod windows {
+        use std::fs::OpenOptions;
+        use std::io::Read as _;
+        use std::os::windows::fs::OpenOptionsExt as _;
+
+        use super::*;
+
+        const SHARES_READING: u32 = 1;
+
+        #[test]
+        fn save_leaves_a_file_that_another_program_keeps_open() {
+            let folder = Folder::new("open");
+            let path = folder.file("a.png", "old");
+            let agreed = destination(&path, Some(&path));
+            let mut options = OpenOptions::new();
+            let options = options.read(true).share_mode(SHARES_READING);
+            let other = options.open(&path).expect("the file is opened");
+            let saved = save_while(&agreed, "new", || {});
+            let reason = "the file may be open in another program".to_owned();
+            assert_eq!(saved, Err(Stop::Failed(reason)));
+            assert_eq!(content(&path), "old");
+            assert_eq!(folder.names(), ["a.png"]);
+            drop(other);
+            assert_eq!(save_while(&agreed, "new", || {}), Ok(()));
+            assert_eq!(content(&path), "new");
+        }
+
+        #[test]
+        fn save_replaces_a_file_whose_reader_allows_it() {
+            let folder = Folder::new("shared");
+            let path = folder.file("a.png", "old");
+            let mut other = std::fs::File::open(&path).expect("the file is opened");
+            let agreed = destination(&path, Some(&path));
+            assert_eq!(save_while(&agreed, "new", || {}), Ok(()));
+            assert_eq!(content(&path), "new");
+            let mut text = String::new();
+            other.read_to_string(&mut text).expect("the file is read");
+            assert_eq!(text, "old");
+            assert_eq!(folder.names(), ["a.png"]);
+        }
+
+        #[test]
+        fn save_agrees_to_one_file_however_its_path_is_written() {
+            let folder = Folder::new("written");
+            let path = folder.file("a.png", "old");
+            let plain = crate::files::readable(path.as_os_str());
+            assert!(!plain.starts_with(r"\\?\"));
+            for typed in [
+                plain.clone(),
+                plain.to_uppercase(),
+                plain.replace('\\', "/"),
+            ] {
+                let typed = Path::new(&typed);
+                let asked = destination(typed, None).check();
+                assert_eq!(asked, Err(Stop::Exists(path.clone())), "{typed:?}");
+                let agreed = destination(typed, Some(&path));
+                assert_eq!(save_while(&agreed, "new", || {}), Ok(()), "{typed:?}");
+            }
+            assert_eq!(folder.names(), ["a.png"]);
+        }
+
+        #[test]
+        fn save_takes_a_path_longer_than_260_characters() {
+            let folder = Folder::new("long");
+            let plain = PathBuf::from(crate::files::readable(folder.0.as_os_str()));
+            let deep = plain.join("a".repeat(150)).join("b".repeat(150));
+            std::fs::create_dir_all(&deep).expect("the folder is made");
+            let path = deep.join("a.png");
+            assert_eq!(save_while(&destination(&path, None), "old", || {}), Ok(()));
+            let real = path.canonicalize().expect("the file exists");
+            let agreed = destination(&path, Some(&real));
+            assert_eq!(save_while(&agreed, "new", || {}), Ok(()));
+            assert_eq!(content(&path), "new");
         }
     }
 }

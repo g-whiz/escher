@@ -16,7 +16,7 @@ use crate::files::{PROJECT_EXTENSION, shown_name};
 use crate::mailbox::{Delivery, Mailbox};
 use crate::news::NewsSender;
 use crate::project::{caught, write_project};
-use crate::save::{Part, Stamp, Stop, remove, write_and_publish};
+use crate::save::{Part, Stamp, Stop, remove, replace, write_and_publish};
 use crate::symmetry::counted;
 use crate::threads::spawn;
 
@@ -598,7 +598,7 @@ impl Number {
         let written = caught(|| {
             write_and_publish(file, &part, contents, is_cancelled, |file| {
                 drop(file);
-                Ok(fs::rename(&part, &copy)?)
+                replace(&part, &copy)
             })
         });
         written.unwrap_or_else(|reason| {
@@ -803,6 +803,7 @@ mod tests {
     use crate::news::NewsSender;
     use crate::project::tests::project_of;
     use crate::project::write_project;
+    use crate::save::link_file;
     use crate::threads::PATIENCE;
 
     struct Folder(PathBuf);
@@ -1222,17 +1223,12 @@ mod tests {
     fn folder_or_link_in_place_of_a_copy_is_not_offered() {
         let folder = Folder::new("no-file");
         fs::create_dir_all(folder.file("1.escher")).expect("the folder is made");
-        #[cfg(unix)]
-        {
-            folder.put("real", "");
-            let link = folder.file("2.escher");
-            std::os::unix::fs::symlink(folder.file("real"), link).expect("the link is made");
-        }
+        folder.put("real", "");
+        link_file(&folder.file("real"), &folder.file("2.escher"));
         let mut window = folder.window();
         assert_eq!(look(&mut window), []);
         assert_eq!(window.clean_up(), None);
         assert!(folder.file("1.escher").is_dir());
-        #[cfg(unix)]
         assert!(folder.file("2.escher").is_symlink());
     }
 
@@ -1409,14 +1405,41 @@ mod tests {
         drop(both_ends);
     }
 
-    #[cfg(unix)]
+    #[cfg(windows)]
+    #[test]
+    fn copy_that_another_program_keeps_open_stays_until_it_is_closed() {
+        use std::os::windows::fs::OpenOptionsExt as _;
+
+        let folder = Folder::new("open");
+        let mut window = folder.window();
+        assert_eq!(write(&mut window, "*442", None), complete());
+        let mut options = File::options();
+        let options = options.read(true).share_mode(1);
+        let other = options.open(folder.file("1.escher"));
+        let told = write(&mut window, "*632", None);
+        let reason = "the file may be open in another program";
+        assert_eq!(failure(&told), Some(reason));
+        assert_eq!(folder.signature_in(1), "*442");
+        assert_eq!(folder.names(), ["1.escher", "1.lock"]);
+        let [_, left] = work(&mut window, Job::Remove);
+        assert!(matches!(left, Some(Told::CleanedUp(Err(_)))), "{left:?}");
+        assert_eq!(folder.names(), ["1.escher", "1.lock"]);
+        drop(other.expect("the copy is opened"));
+        assert_eq!(work(&mut window, Job::CleanUp), removed());
+        assert_eq!(folder.names(), ["1.lock"]);
+    }
+
     #[test]
     fn link_in_place_of_the_folder_is_not_followed() {
         let folder = Folder::new("link");
         let real = folder.file("real");
         fs::create_dir_all(&real).expect("the folder is made");
         fs::write(real.join("1.escher"), "").expect("the file is written");
-        std::os::unix::fs::symlink(&real, folder.file("link")).expect("the link is made");
+        #[cfg(unix)]
+        let made = std::os::unix::fs::symlink(&real, folder.file("link"));
+        #[cfg(windows)]
+        let made = std::os::windows::fs::symlink_dir(&real, folder.file("link"));
+        made.expect("the link is made");
         let mut window = window_at(folder.file("link"));
         assert_eq!(unsearched(&mut window), LINK);
         let told = write(&mut window, "*442", None);

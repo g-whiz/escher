@@ -13,7 +13,7 @@ use i_slint_backend_testing::{ElementHandle, mock_elapsed_time};
 use slint::platform::{Key, WindowEvent};
 use slint::{ComponentHandle as _, SharedString};
 
-use crate::common::{Fixture, PATH, fits, has, saved, shows, texts};
+use crate::common::{Fixture, PATH, fits, has, link_file, saved, shown_real_path, shows, texts};
 
 pub(crate) const FIELD: &str = "Path of the project";
 pub(crate) const UNSAVED: &str = "The project has changes that are not saved. Save them first?";
@@ -794,7 +794,6 @@ fn project_with_an_unknown_colouring_opens_without_its_file() {
     assert_eq!(std::fs::read(&path).expect("the file exists"), before);
 }
 
-#[cfg(unix)]
 #[test]
 fn question_about_a_changed_file_names_the_file_behind_a_link() {
     let folder = empty_folder("project-link");
@@ -802,15 +801,14 @@ fn question_about_a_changed_file_names_the_file_behind_a_link() {
     let fixture = open();
     save_as(&fixture, &path);
     wait_for_title(&fixture, "a.escher");
-    std::os::unix::fs::symlink(&path, &link).expect("the link is made");
+    link_file(&path, &link);
     open_file(&fixture, &link);
     wait_for_title(&fixture, "link.escher");
     std::fs::write(&path, "another").expect("the file is written");
     fixture.activate("Save");
     fixture.wait("the question", |window| has(window, "Replace"));
-    let file = path.canonicalize().expect("the file exists");
+    let file = shown_real_path(&path);
     fixture.element(&format!(
-        "Another program has changed {}, the file behind the link link.escher. Replace it?",
-        file.display()
+        "Another program has changed {file}, the file behind the link link.escher. Replace it?"
     ));
 }
