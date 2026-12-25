@@ -34,9 +34,13 @@ window=""
 cleanup() {
     if [[ -n "${window}" ]]; then
         kill "${window}" 2>/dev/null || true
-        sleep 1
+        for _ in {1..10}; do
+            kill -0 "${window}" 2>/dev/null || break
+            sleep 1
+        done
+        kill -KILL "${window}" 2>/dev/null || true
     fi
-    rm -rf -- "${work}"
+    rm -rf -- "${work}" || printf 'test-release-archive: cannot remove %s\n' "${work}" >&2
 }
 trap cleanup EXIT
 
@@ -54,9 +58,8 @@ case "${file}" in
         ;;
     *) die "${file} is neither a .tar.gz nor a .zip file" ;;
 esac
-ls -lR "${folder}"
 
-for text in LICENSE.txt LICENCES-CRATES.txt LICENCES-RUST.html; do
+for text in SOURCE.txt LICENSE.txt LICENCES-CRATES.txt LICENCES-RUST.html; do
     [[ -s "${folder}/${text}" ]] || die "the archive has no ${text}"
 done
 "${folder}/escher" info '*642'
@@ -78,11 +81,16 @@ else
 fi
 sleep "${SECONDS_OPEN}"
 if ! kill -0 "${window}" 2>/dev/null; then
+    status="unknown"
+    if [[ ! -d "${folder}/Escher.app" ]]; then
+        status=0
+        wait "${window}" || status="$?"
+    fi
     window=""
-    die "escher-gui stopped within ${SECONDS_OPEN} seconds: $(cat "${log}")"
+    die "escher-gui stopped within ${SECONDS_OPEN} seconds, exit status ${status}: $(cat "${log}")"
 fi
 cat "${log}"
-if grep -q '^error: ' "${log}"; then
-    die "escher-gui reported an error"
+if grep -Eq '^error: |panicked at' "${log}"; then
+    die "escher-gui reported an error or a panic"
 fi
 printf 'test-release-archive: %s passed\n' "${file}"
