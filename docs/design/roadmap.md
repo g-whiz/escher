@@ -49,13 +49,13 @@ Everything else about the order, the contents, and the dependencies is a proposa
 | --- | --- | --- | --- |
 | 1. The window | Download Escher for Linux, macOS, or Windows, and make, save, and export tilings with their own pictures | The missing parts of Section 3.1 | Owner |
 | 2. Hyperbolic models | Show a hyperbolic tiling as a bent band, a ring, or a star | Release 1 and the reference on hyperbolic models | Owner, proposal for the reference |
-| 3. Live rendering | See the full picture at once while moving the view, a picture, or a slider | Release 2, and the publication of `slango` and `slang-slint` | Owner |
+| 3. Live rendering | See the full picture at once while moving the view, a picture, or a slider | Release 2 | Owner |
 | 4. Motifs | Draw on the tiles in Escher, across several tiles if they like, and fill tiles with patterns that Escher computes | Release 1 | Owner for the contents, proposal for the place |
 | 5. Shapes | Drag the edges of a tile, reshape more symmetries, and cut off the corners of the polygons with a slider | Release 1, `M15` for some of the symmetries, and the deformation and truncation references | Owner for reshaping and truncated tilings, proposal for the place and the joint release |
 | 6. Animation | Let shapes, colours, and pictures change over time | Release 3 and the animation reference | Owner for the contents, proposal for the place |
 | 7. Video | Save the result as a video, and fill tiles with a video | Releases 4 and 6 | Owner for the contents, proposal for the place |
 
-Section 5 lists the references. A release whose dependency is missing waits, and no release works around a missing dependency. If `slango` and `slang-slint` are not published when release 2 is out, release 4 comes before release 3, by the owner's decision.
+Section 5 lists the references. A release whose dependency is missing waits, and no release works around a missing dependency.
 
 Every release needs these before it ships, the first two by the owner's decision and the last as a proposal:
 
@@ -69,7 +69,7 @@ This release has the window application of `docs/design/gui.md` and, as the plan
 
 | Missing | What the documents say |
 | --- | --- |
-| Building and testing on macOS and Windows | The checks run on Linux only (Section 14.3 of `docs/design/tooling.md`), and Section 10 of `docs/design/gui.md` describes the file dialogs of Linux only. The planning proposes a continuous integration (CI) matrix over the three platforms |
+| Trying the window by hand on macOS and Windows | Continuous integration (CI) builds and tests Escher there (Section 14.3 of `docs/design/tooling.md`), but it shows nothing about the file dialogs, Finder and Explorer, a real mouse or trackpad, high-resolution screens, or Intel Macs |
 | The archive for each platform, and the lowest version of the platform that it supports | Nothing. TQ-4 of `docs/design/tooling.md` asks only about publishing the crates. The planning proposes a SHA-256 checksum for each archive. On Apple silicon, macOS runs only signed code, for which an ad hoc signature without a certificate is enough [APPLE-ADHOC] |
 | How a user checks a signature, and where the public key is published | Nothing |
 | The licence texts in each archive, of Escher and of its dependencies | Section 8 of `docs/design/tooling.md` lists the licences. TQ-6 covers the crates only |
@@ -88,7 +88,7 @@ The renderer needs the inverse of each map to find the point of the plane under 
 
 ### 3.3. Release 3: Live Rendering
 
-This release renders on the GPU with wgpu and Slang shaders, through the crates `slango` and `slang-slint` of the sibling project slang-rust, once those crates are published. That much is the owner's decision.
+This release renders on the GPU with wgpu and Slang shaders, through the crates `slango` and `slang-slint` of the sibling project slang-rust. That much is the owner's decision. Version 1.0.0 of both crates is on crates.io, as of 2026-12-25.
 
 Section 16.4 of `rust-ecosystem.md` recommends Slint with its feature `unstable-wgpu-30` and wgpu 30.0.2. Section 16.3 records that this feature "may be removed or changed in future minor releases". A survey's recommendation is not a decision.
 
@@ -101,7 +101,7 @@ The planning proposes these points:
 
 ### 3.4. Release 4: Motifs
 
-This release starts with drawing on a tile inside Escher, seen live over the whole tiling. The user draws the motif on one or more fundamental domains, depending on the chosen subgroup. All of this is the owner's decision. If this release comes before release 3, its design has to settle how the CPU renderer keeps up with a stroke.
+This release starts with drawing on a tile inside Escher, seen live over the whole tiling. The user draws the motif on one or more fundamental domains, depending on the chosen subgroup. All of this is the owner's decision.
 
 The planning proposes that the renderer folds each pixel into the fundamental domain and that the colour sampler gives the colour from the folded point and the coset of the tile. It also proposes that the image fills of `M22` (`DEC-66`) and `M24` (`DEC-110`) are the first form of the image medium.
 

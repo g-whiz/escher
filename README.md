@@ -13,9 +13,9 @@ Escher is an application for artists that makes symmetric tilings from your own 
 
 ## Requirements
 
-Escher supports Linux only, with a Wayland or X11 desktop. Rendering runs on the CPU and needs no GPU.
+Escher supports Linux only, with a Wayland or X11 desktop. Its tests also pass on Windows and on macOS with Apple silicon, but nobody has used the window there yet. On macOS, press Cmd where this README says Ctrl. Rendering runs on the CPU and needs no GPU.
 
-Building needs Rust 1.99 or later, which [rustup](https://rustup.rs) installs, and Git, a C compiler for linking, `pkg-config`, and the development files of fontconfig. On Ubuntu, these are in the packages `git`, `build-essential`, `pkg-config`, and `libfontconfig1-dev`. The first build needs network access, because Cargo downloads the dependencies from crates.io. After the downloads, it takes about 7 minutes on a fast computer. It needs about 2 GB of disk space.
+On Linux, building needs Rust 1.99 or later, which [rustup](https://rustup.rs) installs, and Git, a C compiler for linking, `pkg-config`, and the development files of fontconfig. On Ubuntu, these are in the packages `git`, `build-essential`, `pkg-config`, and `libfontconfig1-dev`. The automated builds on macOS and Windows needed only Rust and the usual developer tools of the system. The first build needs network access, because Cargo downloads the dependencies from crates.io. After the downloads, it takes about 7 minutes on a fast computer. It needs about 2 GB of disk space.
 
 The command-line tool needs no desktop, `pkg-config`, or fontconfig.
 

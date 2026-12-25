@@ -96,8 +96,8 @@ The owner's decisions for the product:
 
 - The workspace has several crates, each with one concern.
 - The GUI application uses Slint, and its first iteration renders on the CPU.
-- Live rendering on the GPU comes in a later release (Section 3 of `docs/design/roadmap.md`). It uses Slang through the crates `slango` and `slang-slint` of the sibling project slang-rust, once those crates are published.
-- The platforms are Linux during development, then macOS and Windows with the first release, then Android and iOS.
+- Live rendering on the GPU comes in a later release (Section 3 of `docs/design/roadmap.md`). It uses Slang through the crates `slango` and `slang-slint` of the sibling project slang-rust, which are on crates.io.
+- The platforms are Linux during development, then macOS and Windows with the first release, then Android and iOS. CI already builds and tests on macOS and Windows, and Section 3.1 of `docs/design/roadmap.md` names what is missing there.
 - All rendering is raster and per pixel. Escher has no vector output and no forward rendering path.
 - Aperiodic tilings are out of scope for now.
 
@@ -106,7 +106,7 @@ The owner's decisions for the product:
 1. Start from the section of the design document that covers the change. A new component gets its design document first, on a branch that merges before its code, and mathematics starts from its subject-matter reference (Hard Rule 14).
 2. Make the change in a worktree with the document updates of Hard Rule 1, and fix what the checks report.
 3. Commit in small commits, each with one group of related changes. The subject line is in the imperative mood, such as `Add the PNG renderer`, and the body says why.
-4. Push the branch, and verify it in CI with the procedure of Section 14.7 of `docs/design/tooling.md`. Every CI check is a `just` recipe, so a failure reproduces in the container with the same command.
+4. Push the branch, and verify it in CI with the procedure of Section 14.7 of `docs/design/tooling.md`. Every CI check is a `just` recipe, so a failure on Linux reproduces in the container with the same command.
 5. The agent MUST fix every review finding labelled Important before the merge, because such a finding is a defect that would reach `main`. It lists the deferred nits in its report.
 6. Run `just merge BRANCH` from the main checkout. It squash-merges the branch, removes the worktree and the branch, and pushes `main`.
 

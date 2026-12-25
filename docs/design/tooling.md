@@ -47,10 +47,11 @@ The `justfile` follows Hard Rule 8 of `AGENTS.md` and has three groups:
 
 TOOL-6. An agent MUST add each recipe of Section 3.2 with the name, the group, and the membership of `check` that the table gives, and MUST update the table in the same change when one of them has to differ. Agents, hooks, and CI call recipes by name, and a recipe that differs from this table breaks every caller that follows it.
 
-TOOL-7. A recipe that runs a command of Section 4.8 of the coding standard MUST run that command as Section 4.8 gives it, and MUST add only these two things:
+TOOL-7. A recipe that runs a command of Section 4.8 of the coding standard MUST run that command as Section 4.8 gives it, and MUST add only these three things:
 
 1. The option `--profile` with a nextest profile of Section 4.
 2. The arguments that Section 4.8 names for the recipe `coverage`.
+3. In the recipe `test`, the arguments of the caller.
 
 The recipe `update-golden` is the one exception. It MUST run the command of `test` narrowed to the golden image test of `escher-render`, with `-p escher-render` in place of `--workspace`, that test as the filter of `-E`, and `ESCHER_UPDATE_GOLDEN=1` in its environment, because its purpose is to rewrite the golden files, and a failure of an unrelated test would make it fail after it has written them. It is not part of `check` and verifies nothing, so the narrowing loses no check.
 
@@ -96,7 +97,7 @@ A document that describes this configuration describes the accepted text instead
 | `check-clippy` | `checks` | The Clippy command of Section 4.8 | Through `check-rust` |
 | `check-doc` | `checks` | The documentation command of Section 4.8 | Through `check-rust` |
 | `check-doctest` | `checks` | The doctest command of Section 4.8 | Through `check-rust` |
-| `test` | `rust` | The nextest command of Section 4.8 with the `default` profile | Through `check-rust` |
+| `test` | `rust` | The nextest command of Section 4.8 with the `default` profile and any arguments of the caller, such as `--no-fail-fast` | Through `check-rust` |
 | `update-golden` | `rust` | The golden image test of `escher-render`, which writes each image over its committed file (TOOL-7, Section 14.9) | No |
 | `readme-images` | `rust` | `scripts/readme-images`, which builds `escher` in release mode and runs each `escher render` and `escher render-masks` command that `README.md` shows in `docs/images/`, and then removes the masks that `README.md` does not show | No |
 | `readme-window` | `rust` | The example `window_image` of `escher-gui` in release mode, which writes `docs/images/window.png`. It draws the window in memory, with pictures that it paints itself, so it needs no display. The text uses the fonts of the system, so the file can differ on another machine | No |
@@ -296,15 +297,16 @@ One workflow, `.github/workflows/ci.yml`, runs on every push to `main`, on every
 
 Nothing cancels a run on `main`, so every commit on `main` keeps its own result. For any other git reference, a new push cancels the earlier run for that reference.
 
-TOOL-18. A workflow MUST run every check through a `just` recipe and MUST NOT run a check command directly. CI then runs the same commands as the development container, so a check that fails in one place has the same command to reproduce it in the other. Steps that only prepare a runner, such as installing a tool, are not checks.
+TOOL-18. A workflow MUST run every check through a `just` recipe and MUST NOT run a check command directly. CI then runs the same commands as the development container, so a check that fails in one place has the same command to reproduce it in the other, except a failure that only macOS or Windows shows. Steps that only prepare a runner, such as installing a tool, are not checks.
 
-Every job runs on the hosted runner `ubuntu-latest`, Linux x86_64:
+Every job except `platforms` runs on the hosted runner `ubuntu-latest`, Linux x86_64:
 
 | Job | Runs |
 | --- | --- |
 | `check` | `just check` |
 | `ci-only` | `just check-features` and `just check-msrv`, as a matrix of the two recipes |
 | `coverage` | `just coverage`, then the upload of `target/lcov.info` as the artifact `coverage-lcov`, which GitHub keeps for 14 days |
+| `platforms` | `just check-clippy`, `just check-doctest`, and `just test --no-fail-fast`, as a matrix of the three recipes and the runners `macos-latest` and `windows-latest`. When a recipe fails, the PNG files under `target/tmp` are uploaded as an artifact, which GitHub keeps for 14 days |
 
 The job `coverage` sets no threshold, so the report informs a reviewer and does not gate a merge. The uploaded report is the only result of the job.
 
@@ -314,7 +316,7 @@ CI installs the tools on each runner, because no container image is published fo
 - actionlint, through an inline step that verifies the release archive against the checksums file of the same release before it extracts the archive.
 - Every other tool, through the action `taiki-e/install-action`, which verifies the SHA-256 checksum of each prebuilt binary against the manifest that it carries. The workflow sets `fallback: none`, so the action fails instead of installing a tool by a route that its manifest does not cover.
 
-Every job compiles `escher-gui`, so each one first installs the system packages `libfontconfig1-dev` and `pkg-config` with apt, which verifies packages against the signed index of the distribution.
+Every job compiles `escher-gui`. Each job on Linux therefore first installs the system packages `libfontconfig1-dev` and `pkg-config` with apt, which verifies packages against the signed index of the distribution. The macOS and Windows jobs install no system package.
 
 Each route installs the latest version that it provides, as the container image does. A tool in CI can therefore have a different version from the same tool in the development container, and a check can pass in one and fail in the other until both have the same version.
 
@@ -456,7 +458,7 @@ This table lists every environment variable that the recipes, the hooks, or the 
 
 ### 14.3. Platforms and Minimum Supported Rust Version
 
-The checks run on Linux x86_64, in the development container and in CI.
+`just check` runs on Linux x86_64, in the development container and in CI. CI also runs Clippy, the doctests, and the tests on macOS with Apple silicon and on Windows (Section 7.1). Nothing runs on an Intel Mac.
 
 cargo hack always uses the rustup toolchain named exactly like `rust-version` (TOOL-4), and installs it with rustup when it is missing, even when the installed stable toolchain is a later patch release. The first run of `check-msrv` on a machine therefore downloads a toolchain and needs network access.
 
@@ -481,7 +483,7 @@ Clippy can report a `clippy::cargo_common_metadata` warning again after the mani
 
 A check that passes in the development container and fails in CI, or the reverse, can come from a difference in tool versions (Section 7.1). The developer compares the version in the log of the job with the version in the container before changing the code.
 
-A job that GitHub cancelled before any step ran, with the annotation "The job was not acquired by Runner of type hosted even after multiple attempts", did not fail because of the change. The developer reruns that job and judges the change by the result of the rerun.
+A job that GitHub cancelled before any step ran, with the annotation "The job was not acquired by Runner of type hosted even after multiple attempts", did not fail because of the change. Neither did a macOS job that was cancelled in the queue because no runner was free. The developer reruns only that job and judges the change by the result of the rerun.
 
 ### 14.6. Network Access
 
@@ -515,7 +517,7 @@ The directory `references/` at the root of the repository holds copyrighted sour
 
 ### 14.9. Updating Golden Images
 
-A golden image test that fails under `test` writes the rendered image and an image of the differences under the directory that `CARGO_TARGET_TMPDIR` names, inside `target/` (Section 8.4 of `docs/design/render.md`). The developer follows these steps:
+A golden image test that fails under `test` writes the rendered image and an image of the differences under the directory that `CARGO_TARGET_TMPDIR` names, inside `target/` (Section 8.4 of `docs/design/render.md`). For a failure on macOS or Windows, both are in the artifact of the job (Section 7.1). All systems compare with the same committed files, so an image that fails on one system only is no reason to update them. The developer follows these steps:
 
 1. Opens the rendered image and the difference image, and decides whether the change to the image is intended.
 2. When it is not intended, fixes the code and runs `just test` again.

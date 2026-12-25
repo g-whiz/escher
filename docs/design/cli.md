@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Status | Living document |
-| Date | 2026-12-23 |
+| Date | 2026-12-25 |
 | Applies to | `crates/escher-cli`: the library target, the binary `escher`, and its tests |
 
 ## 1. Scope
@@ -366,7 +366,7 @@ A successful `render-masks` writes nothing to standard output or standard error.
 
 CLI-58. `render-masks` MUST name the mask file of colour $c$ by the file stem of the value of `--output`, `-`, $c$ in decimal with no leading zero, and, when the value has an extension, `.` and that extension, in the directory of the value. The stem and the extension are those of `std::path::Path`. It MUST stop at step 2 with the diagnostic of Section 6.10 when the value has no file stem, such as `/` or `..`. The user finds each mask by the position that its colour has in `--colours`, and the path alone tells which files the command can write.
 
-So `-o archive.tar.png` gives `archive.tar-0.png`, `-o masks` gives `masks-0`, and `-o mask.` gives `mask-0.`. The names keep the bytes of a path that is not UTF-8.
+So `-o archive.tar.png` gives `archive.tar-0.png`, `-o masks` gives `masks-0`, and `-o mask.` gives `mask-0.`. The names keep a path that is not valid Unicode unchanged.
 
 CLI-59. `render-masks` MUST NOT create, truncate, or otherwise change any file before steps 1 to 7, or with `--wythoff` steps 1 to 6, have succeeded. It MUST write the files in the order of the colours or the pictures, each after its mask has rendered and encoded, MUST stop at the first write that fails, MUST replace an existing file without asking (`DEC-30`), and MUST create no directory, because a failed check then changes no file, and the order tells the user which files a failed write left.
 
@@ -750,7 +750,7 @@ A snapshot ends with the marker line `--- end`, because `insta` trims the whites
 
 CLI-20. A snapshot MUST NOT hold a residual of a check, which the snapshot helper replaces with `<residual>`. The exact value of each of rows 14 to 16 of a snapshot MUST lie farther from a rounding boundary of the sixth digit than the error bound of Sections 9.3 to 9.9 of `docs/design/domain.md`. Otherwise the test fails on a platform whose mathematics library rounds differently, although the program is correct.
 
-CLI-28. A snapshot MUST NOT hold the value of a statistics line other than `Samples`, which the snapshot helper replaces with `<value>`, because the time differs on every run and the fold counts can differ between correct builds (`UNV-3`).
+CLI-28. A snapshot MUST NOT hold the value of a statistics line other than `Samples`, which the snapshot helper replaces with `<value>`, because the time differs on every run and the fold counts can differ between correct builds (`UNV-3`). For a missing file, the helper also replaces the error text of the system, which differs between Unix and Windows.
 
 CLI-50. A snapshot test of `info` on a reflection polygon or on its double MUST set `--max-colours` to at most 4, to at most 3 for a reflection polygon with 7 or 8 corners and for the double of a polygon with 6 or more corners, and to at most 2 with `--check` or `--presentation`, because a larger colour limit can make the test take seconds or its search reach the step budget.
 
