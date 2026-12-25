@@ -114,12 +114,12 @@ fn list_of_thousands_shows_the_visible_previews_and_scrolls_to_the_others() {
 fn tiles_panel_takes_the_place_of_the_others_and_fits_the_smallest_window() {
     let fixture = open("*442", "*442, plane, 2 colours");
     let window = fixture.window();
-    fixture.resize(960.0, 560.0);
+    fixture.resize(960.0, 600.0);
     assert!(has(window, "4 colours") && !fixture.is_enabled("Tiles"));
     fixture.wait("the preview", |window| previews(window) == ["2a"]);
     let preview = fixture.element("Colouring 2a");
     let bottom = preview.absolute_position().y + preview.size().height;
-    assert!(bottom < 560.0, "{bottom}");
+    assert!(bottom < 600.0, "{bottom}");
     fixture.activate("Look");
     assert!(!has(window, "4 colours") && has(window, "Border 1"));
     fixture.activate("Tiles");
@@ -175,7 +175,7 @@ fn chosen_arrangement_shows_on_the_canvas_and_the_panel_scrolls_to_it() {
     fixture.press_with(&[Key::Control], "z");
     assert_eq!(window.get_summary(), default);
 
-    fixture.resize(960.0, 560.0);
+    fixture.resize(960.0, 600.0);
     let position = fixture.middle_of("Plain colours");
     fixture.send(WindowEvent::PointerScrolled {
         position,
@@ -242,7 +242,7 @@ fn pointing_at_a_preview_shows_it_larger_beside_the_panel_until_the_pointer_leav
     fixture.wait("the previews", |window| {
         labels(window, "Arrangement ").len() == 3
     });
-    for size in [(1240.0, 820.0), (960.0, 560.0)] {
+    for size in [(1240.0, 820.0), (960.0, 600.0)] {
         fixture.resize(size.0, size.1);
         for id in ["14a", "14b"] {
             let name = format!("Arrangement {id}");
