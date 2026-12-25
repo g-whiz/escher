@@ -38,8 +38,16 @@ pub(crate) fn snapshot(args: &[&str]) -> String {
         "status: {:?}\n--- stdout\n{}--- stderr\n{}--- end\n",
         outcome.status,
         without_statistics(&without_residuals(&outcome.stdout)),
-        outcome.stderr
+        without_system_text(&outcome.stderr)
     )
+}
+
+fn without_system_text(text: &str) -> String {
+    let codes: &[i32] = if cfg!(windows) { &[2, 3] } else { &[2] };
+    codes.iter().fold(text.to_owned(), |text, code| {
+        let missing = io::Error::from_raw_os_error(*code).to_string();
+        text.replace(&missing, "<no such file or directory>")
+    })
 }
 
 fn without_residuals(text: &str) -> String {

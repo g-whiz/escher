@@ -1,6 +1,5 @@
 use std::ffi::OsString;
 use std::io;
-use std::os::unix::ffi::OsStringExt as _;
 
 use escher_cli::{Status, run};
 
@@ -129,12 +128,23 @@ fn unknown_subcommand_returns_usage() {
     );
 }
 
+#[cfg(unix)]
+fn argument_that_is_not_unicode() -> OsString {
+    use std::os::unix::ffi::OsStringExt as _;
+
+    OsString::from_vec(vec![b'*', 0xFF, b'2'])
+}
+
+#[cfg(windows)]
+fn argument_that_is_not_unicode() -> OsString {
+    use std::os::windows::ffi::OsStringExt as _;
+
+    OsString::from_wide(&[0x2A, 0xD800, 0x32])
+}
+
 #[test]
-fn argument_that_is_not_utf8_returns_usage() {
-    let outcome = run_os(vec![
-        OsString::from("info"),
-        OsString::from_vec(vec![b'*', 0xFF, b'2']),
-    ]);
+fn argument_that_is_not_unicode_returns_usage() {
+    let outcome = run_os(vec![OsString::from("info"), argument_that_is_not_unicode()]);
     assert_eq!(outcome.status, Status::Usage);
     assert_eq!(outcome.stdout, "");
     assert!(

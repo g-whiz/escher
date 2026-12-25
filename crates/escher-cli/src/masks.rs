@@ -131,7 +131,6 @@ impl<'a> MaskNames<'a> {
 #[cfg(test)]
 mod tests {
     use std::ffi::OsString;
-    use std::os::unix::ffi::OsStringExt as _;
     use std::path::{Path, PathBuf};
 
     use super::MaskNames;
@@ -142,6 +141,21 @@ mod tests {
 
     fn paths(texts: [&str; 3]) -> Vec<PathBuf> {
         texts.into_iter().map(PathBuf::from).collect()
+    }
+
+    #[cfg(unix)]
+    fn not_unicode(start: &str, end: &str) -> OsString {
+        use std::os::unix::ffi::OsStringExt as _;
+
+        OsString::from_vec([start.as_bytes(), b"\xff", end.as_bytes()].concat())
+    }
+
+    #[cfg(windows)]
+    fn not_unicode(start: &str, end: &str) -> OsString {
+        use std::os::windows::ffi::OsStringExt as _;
+
+        let units = start.encode_utf16().chain([0xD800]);
+        OsString::from_wide(&units.chain(end.encode_utf16()).collect::<Vec<_>>())
     }
 
     #[test]
@@ -181,17 +195,11 @@ mod tests {
     }
 
     #[test]
-    fn mask_names_keep_the_bytes_of_a_stem_that_is_not_utf8() {
-        let output = PathBuf::from(OsString::from_vec(b"/tmp/m\xffsk.png".to_vec()));
-        let expected = (0..3_u8)
-            .map(|colour| {
-                let mut bytes = b"/tmp/m\xffsk-".to_vec();
-                bytes.push(b'0' + colour);
-                bytes.extend_from_slice(b".png");
-                PathBuf::from(OsString::from_vec(bytes))
-            })
-            .collect();
-        assert_eq!(names(&output), Some(expected));
+    fn mask_names_keep_a_stem_that_is_not_unicode() {
+        let output = PathBuf::from(not_unicode("/tmp/m", "sk.png"));
+        let expected =
+            ["sk-0.png", "sk-1.png", "sk-2.png"].map(|end| not_unicode("/tmp/m", end).into());
+        assert_eq!(names(&output), Some(expected.to_vec()));
     }
 
     #[test]
