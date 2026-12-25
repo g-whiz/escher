@@ -29,12 +29,13 @@ const RANDOM_SETTINGS: usize = 32;
 const GUARD_TEXT: &str =
     "cannot build fundamental domain: the shape is too extreme to build accurately";
 
-const REFUSED_SHARES: [(usize, f64, u32); 5] = [
+const MOST_REFUSED: [(usize, f64, u32); 6] = [
     (4, 0.5, 0),
     (5, 0.5, 0),
     (6, 1.0, 0),
-    (7, 0.5, 8),
-    (8, 0.5, 22),
+    (7, 0.5, 16),
+    (8, 0.5, 44),
+    (6, 0.5, 8),
 ];
 
 const DRAWS_PER_COUNT: u32 = 300;
@@ -279,7 +280,7 @@ fn random_polygon(random: &mut Random, count: usize) -> Signature {
 #[test]
 fn guard_refuses_few_random_settings() {
     let mut random = Random(0x1234_5678_9abc_def1);
-    for (count, shortest, recorded) in REFUSED_SHARES {
+    for (count, shortest, most) in MOST_REFUSED {
         let mut refused = 0;
         for _ in 0..DRAWS_PER_COUNT {
             let polygon = random_polygon(&mut random, count);
@@ -297,12 +298,12 @@ fn guard_refuses_few_random_settings() {
             }
         }
         println!(
-            "{count} corners: {refused} of {DRAWS_PER_COUNT} settings refused, {:.1}%",
+            "{count} corners from {shortest}: {refused} of {DRAWS_PER_COUNT} settings refused, {:.1}%",
             100.0 * f64::from(refused) / f64::from(DRAWS_PER_COUNT)
         );
         assert!(
-            refused <= 2 * recorded,
-            "{count} corners: {refused} refused"
+            refused <= most,
+            "{count} corners from {shortest}: {refused} refused"
         );
     }
 }
