@@ -1,0 +1,134 @@
+#!/usr/bin/env -S python3 -I
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+USAGE = """usage: collect-licences TARGET OUTPUT PACKAGE...
+
+Writes to OUTPUT the licence and notice files of every crate from a registry
+that Cargo links into the given workspace packages for the target triple
+TARGET. Equal texts appear once, under the list of the crates that use them.
+
+packaging/licences/packages.json names the texts to add for a crate version,
+such as the text of the upstream repository when the crate holds none.
+
+Exits 1 when a crate has no licence text, or when packages.json names another
+version of a linked crate than the linked one. Exits 2 on wrong usage."""
+
+ROOT = Path(__file__).resolve().parent.parent
+SUPPLIED = ROOT / "packaging" / "licences"
+LICENCE = re.compile(r"(licen[cs]es?|copying|unlicense)([-_.].*)?$", re.IGNORECASE)
+NOTICE = re.compile(r"(copyright|notices?)([-_.].*)?$", re.IGNORECASE)
+REFUSED = "LicenseRef-"
+RULE = "=" * 78
+
+
+def cargo(*arguments):
+    return subprocess.run(
+        ["cargo", *arguments], cwd=ROOT, check=True, stdout=subprocess.PIPE, encoding="utf-8"
+    ).stdout
+
+
+def linked_crates(target, packages):
+    selection = [word for package in packages for word in ("-p", package)]
+    tree = cargo(
+        "tree", "--locked", *selection, "--target", target, "--edges", "normal,no-proc-macro",
+        "--prefix", "none", "--no-dedupe", "--format", "{p}",
+    )
+    linked = set()
+    for line in tree.splitlines():
+        if line:
+            name, version = line.split()[:2]
+            linked.add((name, version.removeprefix("v")))
+    metadata = json.loads(
+        cargo("metadata", "--locked", "--format-version", "1", "--filter-platform", target)
+    )
+    return sorted(
+        (
+            crate
+            for crate in metadata["packages"]
+            if crate["source"] and (crate["name"], crate["version"]) in linked
+        ),
+        key=lambda crate: (crate["name"], crate["version"]),
+    )
+
+
+def read(path):
+    data = path.read_bytes()
+    try:
+        text = data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        text = data.decode("latin-1")
+    return "\n".join(line.rstrip() for line in text.splitlines()).strip("\n")
+
+
+def files_matching(folder, pattern):
+    found = []
+    for entry in sorted(folder.iterdir()):
+        if pattern.match(entry.name):
+            files = sorted(entry.rglob("*")) if entry.is_dir() else [entry]
+            found += [f for f in files if f.is_file() and not f.name.startswith(REFUSED)]
+    return found
+
+
+def main(arguments):
+    if arguments and arguments[0] in ("-h", "--help"):
+        print(USAGE)
+        return 0
+    if len(arguments) < 3:
+        print(USAGE, file=sys.stderr)
+        return 2
+    target, output, *packages = arguments
+    supplied = json.loads((SUPPLIED / "packages.json").read_text(encoding="utf-8"))
+    crates = linked_crates(target, packages)
+    if not crates:
+        print(f"collect-licences: found no crate linked for {target}", file=sys.stderr)
+        return 1
+
+    problems = []
+    labels = {f"{crate['name']}@{crate['version']}" for crate in crates}
+    names = {crate["name"] for crate in crates}
+    for label in sorted(supplied):
+        name = label.partition("@")[0]
+        if name in names and label not in labels:
+            problems.append(f"packages.json names {label}, but another version is linked")
+
+    users = {}
+    for crate in crates:
+        label = f"{crate['name']}@{crate['version']}"
+        folder = Path(crate["manifest_path"]).parent
+        extra = [SUPPLIED / name for name in supplied.get(label, [])]
+        licences = files_matching(folder, LICENCE)
+        if crate["license_file"]:
+            licences.append(folder / crate["license_file"])
+        if not licences and not extra:
+            problems.append(f"{label} has no licence text ({crate['repository']})")
+        for path in licences + extra + files_matching(folder, NOTICE):
+            crates_of_text = users.setdefault(read(path), [])
+            if label not in crates_of_text:
+                crates_of_text.append(label)
+    if problems:
+        for problem in problems:
+            print(f"collect-licences: {problem}", file=sys.stderr)
+        return 1
+
+    lines = [
+        "Escher contains the crates below. Each line gives the licences that the",
+        "crate offers. The texts of the licences and the notices follow the list.",
+        "",
+    ]
+    lines += [
+        f"{crate['name']} {crate['version']}: {crate['license'] or 'see its licence text'}"
+        for crate in crates
+    ]
+    for text, crates_of_text in sorted(users.items(), key=lambda item: item[1]):
+        lines += ["", RULE, *(label.replace("@", " ") for label in crates_of_text), RULE, "", text]
+    Path(output).write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+    print(f"collect-licences: {len(crates)} crates, {len(users)} texts for {target}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
