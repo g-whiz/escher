@@ -1,4 +1,4 @@
-use escher_domain::{FundamentalDomain, PairingKind, ShapeParameters, parameters};
+use escher_domain::{FundamentalDomain, PairingKind, ParameterSpec, ShapeParameters, parameters};
 use escher_geometry::hyperbolic::{disk_from_band, disk_from_half_plane, disk_from_klein};
 use escher_group::{
     Colouring, ColouringId, ColouringSet, CosetTable, IndexLimit, Letter, SearchBudget, Word,
@@ -745,6 +745,24 @@ pub(crate) fn domain_with_settings(text: &str, settings: &[(&str, f64)]) -> Fund
         .unwrap_or_else(|error| panic!("{text} with {settings:?} has no domain: {error}"))
 }
 
+pub(crate) fn domain_with_values(text: &str, values: &[f64]) -> FundamentalDomain {
+    let signature: Signature = text
+        .parse()
+        .unwrap_or_else(|error| panic!("{text:?} is rejected: {error}"));
+    let specs = parameters(&signature);
+    assert!(
+        values.len() <= specs.len(),
+        "{text} has {} parameters",
+        specs.len()
+    );
+    let settings: Vec<(&str, f64)> = specs
+        .iter()
+        .map(ParameterSpec::name)
+        .zip(values.iter().copied().cycle())
+        .collect();
+    domain_with_settings(text, &settings)
+}
+
 pub(crate) const FOLD_TRIPLES: [[u32; 3]; 7] = [
     [7, 3, 2],
     [5, 4, 2],
@@ -850,10 +868,10 @@ pub(crate) fn mask_domains() -> Vec<(String, FundamentalDomain)> {
     clippy::cast_sign_loss,
     reason = "the assertion keeps the rounded order between 1 and 200"
 )]
-fn corner_order(angle: f64) -> u32 {
+pub(crate) fn corner_order(angle: f64) -> u32 {
     let order = (core::f64::consts::PI / angle).round();
     assert!(
-        (1.0..=200.0).contains(&order),
+        (1.0..=200.0).contains(&order) && (core::f64::consts::PI / order - angle).abs() < 1e-9,
         "the corner angle {angle} has no order"
     );
     order as u32
@@ -867,8 +885,10 @@ pub(crate) fn mask_rule(domain: &FundamentalDomain) -> MaskRule {
     let angles = domain.corner_angles();
     match (domain.geometry(), sides.len(), mirrors) {
         (Geometry::Euclidean, _, _) => MaskRule::Plane,
+        (Geometry::Hyperbolic, 3.., true) | (Geometry::Hyperbolic, 4.., false) => {
+            MaskRule::Conformal
+        }
         (_, 3, true) => MaskRule::Triangle([angles[0], angles[1], angles[2]].map(corner_order)),
-        (Geometry::Hyperbolic, 4.., true) | (Geometry::Hyperbolic, 6.., false) => MaskRule::Klein,
         (_, 4, false) => {
             MaskRule::Double([angles[0] / 2.0, angles[2] / 2.0, angles[3]].map(corner_order))
         }
@@ -998,20 +1018,7 @@ impl PolygonShape {
         match self.shape {
             Shape::Default => domain_with_settings(self.signature, &[]),
             Shape::Named(settings) => domain_with_settings(self.signature, settings),
-            Shape::Every(value) => {
-                let signature: Signature = self
-                    .signature
-                    .parse()
-                    .unwrap_or_else(|error| panic!("{:?} is rejected: {error}", self.signature));
-                let names: Vec<String> = parameters(&signature)
-                    .iter()
-                    .map(|spec| spec.name().to_owned())
-                    .collect();
-                assert!(!names.is_empty(), "{} has no parameter", self.signature);
-                let settings: Vec<(&str, f64)> =
-                    names.iter().map(|name| (name.as_str(), value)).collect();
-                domain_with_settings(self.signature, &settings)
-            }
+            Shape::Every(value) => domain_with_values(self.signature, &[value]),
         }
     }
 }

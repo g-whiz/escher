@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Status | Living document |
-| Date | 2026-12-24 |
+| Date | 2026-12-25 |
 | Applies to | `crates/escher-render` |
 
 ## 1. Scope
@@ -217,6 +217,13 @@ impl Image {
     pub fn texels(&self) -> &[u8];
 }
 
+pub struct PictureMap;
+impl PictureMap {
+    pub fn new(domain: &FundamentalDomain) -> Self;
+    pub fn has_polygon(&self) -> bool;
+    pub fn prepare(&self) -> Result<()>;
+}
+
 pub struct Masks;
 impl Masks {
     pub fn new(domain: &FundamentalDomain, colouring: &Colouring) -> Result<Self>;
@@ -276,6 +283,7 @@ impl RenderOptionsBuilder {
 pub struct Renderer;
 impl Renderer {
     pub fn new(domain: &FundamentalDomain, options: RenderOptions) -> Result<Self>;
+    pub fn with_picture_map(domain: &FundamentalDomain, options: RenderOptions, map: &PictureMap) -> Result<Self>;
     pub fn render_rows(&self, first_row: u32, pixels: &mut [u8]) -> Result<RenderStats>;
     pub fn render(&self) -> (Vec<u8>, RenderStats);
     pub fn dragged(&self, view: View, from: DVec2, to: DVec2) -> Option<View>;
@@ -285,6 +293,7 @@ impl Renderer {
     pub fn shows(&self, view: View, at: DVec2) -> bool;
     pub fn locate(&self, position: DVec2, width: u32, height: u32) -> Option<Location>;
     pub fn picture_outline(&self, colour: u32, width: u32, height: u32) -> Option<Vec<DVec2>>;
+    pub fn is_picture_map_ready(&self) -> bool;
     pub fn tile_rows(&self, tile: Tile, first_row: u32, coverage: &mut [u8]) -> Result<()>;
 }
 
@@ -353,7 +362,7 @@ RND-94. A change made for another caller, such as the GUI, MUST NOT change any b
 
 A `Renderer` keeps no reference to its domain. Every public type is `Send`, `Sync`, and `'static` (CONC-1 of the coding standard). Every constructor checks its input and never panics, so no caller checks an invariant of a built value.
 
-`Renderer::new` checks the centre corner first (RND-80), then the centre of the view (RND-88), and then the fill against the domain (RND-41, RND-68, RND-76). Every other combination of options and domain is valid.
+`Renderer::new` checks the centre corner first (RND-80), then the centre of the view (RND-88), and then the fill against the domain (RND-41, RND-68, RND-76). `Renderer::with_picture_map` also checks that the map was built for an equal domain, before the mask polygon of an image fill. Every other combination of options and domain is valid.
 
 This table states what the signatures do not show:
 
@@ -369,6 +378,11 @@ This table states what the signatures do not show:
 | `fold` | Takes the same decisions as the renderer for the same point and cap, and calls `visit` with the index of each side that it applies, in order |
 | `Fold::point` | The folded point, not normalized. Finite with a positive point size when `converged()` is true. For a spherical domain it is read as its ray |
 | `Image` | From 1 to 16384 texels on each side. `Debug` writes only its size |
+| `PictureMap` | The mask polygon and the mask map of one domain, for a caller that builds many renderers of it. `new` does not compute the map. The first use does, on its own thread, and clones share the result, even an error. No thread waits for another: threads that need the map at the same time each compute it, and the first result stays |
+| `PictureMap::has_polygon` | Whether the domain has a mask polygon, without computing the map |
+| `PictureMap::prepare` | Computes the map now, so that a caller can choose the thread that takes the time and learns whether it fails |
+| `Renderer::with_picture_map` | The renderer of `new`, with the same bytes, from a map that the caller holds |
+| `Renderer::is_picture_map_ready` | Whether `locate` and `picture_outline` answer without computing the map. It is also `true` after a failed computation, and when the domain has no mask polygon or the fill needs no map |
 | `Masks::count` | The colour count of the colouring. `Masks::render` and `Masks::mask` take a colour below it |
 | `Masks::render`, `WholeFace::render_mask` | A buffer in the layout of `Renderer::render_rows`, with a fixed 4 by 4 sample grid |
 | `Mask` | One mask at one size, from `Masks::mask` or `WholeFaceFill::picture_mask`, for a caller that draws on several threads or lets a user cancel. `Mask::render_rows` takes a band under the rules of `Renderer::render_rows`, and the bands of a mask of `Masks::mask` join to the buffer of `Masks::render` |
@@ -385,7 +399,7 @@ The number of pictures of an arrangement is the sum over `face_types()` of the c
 
 The crate has these private modules, each a file under `src/`:
 
-- `lib.rs`: The crate documentation and the re-exports. Under `#[cfg(test)]` it loads `tests/render/reference.rs` and `tests/render/golden_images.rs` through `#[path]`, so that the unit tests share them with the integration tests.
+- `lib.rs`: The crate documentation and the re-exports. Under `#[cfg(test)]` it loads `reference.rs`, `golden_images.rs`, and `triangle_map.rs` of `tests/render/` through `#[path]`, so that the unit tests share them with the integration tests.
 - `error.rs`: `Error`, `ErrorKind`, `Result`, and the private detail enum.
 - `colour.rs`: `Colour`, `Fill`, `Paint`, `CosetFill` with its checks, and the sRGB transfer function with its table.
 - `image.rs`: `Image`, its limits, the decoding of PNG, the mask and arrangement placements, the centre and unit of a picture, and the bilinear sampling.
@@ -393,7 +407,10 @@ The crate has these private modules, each a file under `src/`:
 - `image/segments.rs`: The reader that passes only the needed segments of a JPEG stream to the decoder.
 - `texture.rs`: `PicturePlacement` with its limits, the resolved paint, and the value of an image fill at a flat point.
 - `location.rs`: `Location`, `Tile` with its comparison, and the carrying of a marked point to its place in the tiling.
-- `mask.rs`: `Masks`, `Mask`, the mask polygon, the mask map, the seam classes, and the private function that draws every mask.
+- `mask.rs`: `Masks`, `Mask`, the rules of the mask polygon, the radial map, the choice between the two mask maps, the seam classes, and the private function that draws every mask.
+- `mirror_tile.rs`: The tile with only mirror sides from which a domain or its double is built, and the unfolding of its corners.
+- `conformal.rs`: The conformal map of a hyperbolic domain (Section 5.40), with one module under `conformal/` for each part: the tile, the boundary problem, the flat angles, the derivative, the table, and complex numbers.
+- `picture_map.rs`: `PictureMap`.
 - `wythoff.rs`: `Wythoff`, `WythoffFill`, and the face of a sample.
 - `whole_face.rs`: `WholeFace`, `FaceType`, `EdgeMeeting`, `WholeFaceFill`, the reading of an arrangement, and the picture of a sample.
 - `options.rs`: The options with their defaults and limits.
@@ -408,7 +425,7 @@ The crate has these private modules, each a file under `src/`:
 These items stay private or belong to other crates:
 
 - The screen map and the placement isometry, because the options and `View` carry everything that a caller can change about the view.
-- The mask map and the sampler of an image fill, because `Renderer::new` builds them from the domain (`DEC-88`). `picture_outline` gives the outline of the mask polygon or flat face polygon on a picture (Section 5.39).
+- The values of the mask map and the sampler of an image fill (`DEC-88`). A caller can hold the map as a `PictureMap` but cannot evaluate it. `picture_outline` gives the outline of the mask polygon or flat face polygon on a picture (Section 5.39).
 - The generator point, the perpendiculars, and the picture point. `locate` gives the face type and the image position at a position of the screen (Section 5.39).
 - The search of colourings and arrangements, their ids, and default colours, which belong to `escher-group` and `escher-scene`.
 
@@ -654,7 +671,7 @@ RND-36. `CosetFill::new` MUST return `InvalidOption` for the first of these cond
 
 Condition 3 traces the base of each relator once from each coset and requires the exponent to be a multiple of the length of each cycle of that permutation, so its cost does not grow with the exponent.
 
-RND-41. `Renderer::new` MUST return `InvalidOption` for a coset fill built for another side presentation than that of the domain, and for a coset fill with an image fill on a domain without a mask polygon (RND-63), because the colouring does not colour the tiles of that domain, and an image fill takes its value through the mask polygon. Apart from the centre corner (RND-80), the centre of the view (RND-88), and the fills of another domain (RND-68, RND-76), it MUST give no other error, because every other combination of options is valid (Section 3.2). It compares side presentations and not domains, so `*2222` with another `aspect` shares every colouring.
+RND-41. `Renderer::new` MUST return `InvalidOption` for a coset fill built for another side presentation than that of the domain, and for a coset fill with an image fill on a domain without a mask polygon (RND-63), because the colouring does not colour the tiles of that domain, and an image fill takes its value through the mask polygon. Apart from the centre corner (RND-80), the centre of the view (RND-88), the fills of another domain (RND-68, RND-76), and a mask map that cannot be computed (RND-63), it MUST give no other error, because every other combination of options is valid (Section 3.2). It compares side presentations and not domains, so `*2222` with another `aspect` shares every colouring.
 
 RND-37. For `Fill::Cosets`, the renderer MUST give a converged sample that is not a border sample the paint at the index that `colour_of` returns for the side sequence of its fold, and MUST compute the coset colour through `colour_of` only, because a second trace in this crate could read the sequence in another order. RND-36 and RND-41 ensure that every side sequence has a coset colour, so the renderer has no fallback colour and states the invariant as an `expect` whose message starts with `internal error:`.
 
@@ -759,7 +776,7 @@ RND-56. The intrinsic border test MUST NOT read the hyperbolic model, the image 
 
 Where a tile is smaller than a pixel, such as near the limit circle, an intrinsic border is narrower than the spacing of the samples, so it breaks into separate samples or vanishes. Supersampling does not prevent this.
 
-On a hyperbolic or spherical domain, the intrinsic unit calls an inverse hyperbolic sine or an arcsine of the platform mathematics library for each sample and side, and the band model a complex hyperbolic tangent for each sample. In every other case the library enters an image only through the domain, the viewing matrix, the placement isometry, and the sRGB transfer function.
+On a hyperbolic or spherical domain, the intrinsic unit calls an inverse hyperbolic sine or an arcsine of the platform mathematics library for each sample and side, and the band model a complex hyperbolic tangent for each sample. In every other case the library enters an image only through the domain, the viewing matrix, the placement isometry, the mask map, and the sRGB transfer function.
 
 ### 5.19. Polygon Masks
 
@@ -888,12 +905,12 @@ Two limits remain. The colours of a CMYK image are approximate, because no profi
 
 The mask polygon $P$ of a domain with $m$ sides has $m$ vertices $P_0, \ldots, P_{m-1}$, counterclockwise. The owner decided that a mask is a flat polygon (`DEC-93`) and that masks laid edge to edge show the true seam (`DEC-94`), so the two edges of a pair of sides need equal lengths.
 
-`Masks::new` and `Renderer::new` build $P$ by the first of these rules that applies (`DEC-95`):
+The first of these rules that applies gives $P$ (`DEC-95`):
 
 1. Euclidean domain: $P_j$ is the plane position of vertex $V_j$, so $P$ is the domain itself.
-2. Hyperbolic or spherical domain with three sides, all mirrors: the flat triangle of the angle rule below.
-3. Hyperbolic reflection polygon with four or more sides, or the double of one: $P_j$ is the Klein position $(y_1/y_3, \ y_2/y_3)$ of $y = T V_j$, from equation (6.1.2) of [RAT] (Section 4.2 of the geometry reference), with $T$ = `hyperbolic::inverse(hyperbolic::translation(C))` for the centre $C$ of Section 5.23.
-4. Hyperbolic or spherical double of a reflection triangle $F$, with four sides $m = 2n - 2$ for $n = 3$: the vertices $V_0, V_1, V_2$ of $F$ are the vertices $W_0, W_2, W_3$ of the domain. The flat triangle $P_F$ of $F$ comes from rule 2, with the corner angles of $F$ at $V_0$ and $V_1$ taken as half those of the domain at $W_0$ and $W_{n-1}$, and the angle at $V_2$ as that at $W_n$. $P$ takes $P_F$ at the vertices $W_0$ and $W_{n-1}$ to $W_{2n-3}$, and the reflection of vertex $n - k$ of $P_F$ in the line of its edge 1 at vertex $W_k$ for $k$ from 1 to $n - 2$ (Section 6.8 of the domain design).
+2. Hyperbolic domain: $P$ is the image of the domain under the conformal map, with the flat angles of Section 5.40. An outline fixes only its size, turn, and position. For a triangle or the double of one, the outline is the polygon that rule 3 or 4 gives. For any other domain it is the Klein outline, whose vertex $j$ is the Klein position $(y_1/y_3, \ y_2/y_3)$ of $y = T V_j$, from equation (6.1.2) of [RAT] (Section 4.2 of the geometry reference), with $T$ = `hyperbolic::inverse(hyperbolic::translation(C))` for the centre $C$ of Section 5.23.
+3. Spherical domain with three sides, all mirrors: the flat triangle of the angle rule below.
+4. Spherical double of a reflection triangle $F$, with four sides $m = 2n - 2$ for $n = 3$: the vertices $V_0, V_1, V_2$ of $F$ are the vertices $W_0, W_2, W_3$ of the domain. The flat triangle $P_F$ of $F$ comes from rule 3, with the corner angles of $F$ at $V_0$ and $V_1$ taken as half those of the domain at $W_0$ and $W_{n-1}$, and the angle at $V_2$ as that at $W_n$. $P$ takes $P_F$ at the vertices $W_0$ and $W_{n-1}$ to $W_{2n-3}$, and the reflection of vertex $n - k$ of $P_F$ in the line of its edge 1 at vertex $W_k$ for $k$ from 1 to $n - 2$ (Section 6.8 of the domain design).
 
 The angle rule gives the flat triangle of a triangle with the corner orders $n_0 \ge n_1 \ge n_2$ and the corner angles $\alpha_j = \pi / n_j$. The owner decided to keep the right angle where there is one, then the angle of the next smallest order, and to adjust the last corner (`DEC-94`):
 
@@ -912,32 +929,34 @@ No rule applies to these domains, which have no mask polygon (`DEC-96`):
 
 Rule 4 covers the spherical group domains of `3*2`, every `2*n`, and `n*` with $n \ge 3$, and the kites of `n22` with $n \ge 3$.
 
-RND-63. `Masks::new` and `Renderer::new` MUST build the mask polygon by the rules of this section only, and MUST refuse with `InvalidOption` a domain to which no rule applies, or whose centre $C$ or a chart position of $C$ or of a vertex cannot be computed, because the masks and the image fills of one domain must use one polygon for a painted image to fill the tiles as the mask shows. `Renderer::new` builds the polygon and its mask map for `Fill::One`, `Fill::Parity`, and every coset fill, because `locate` reads them (Section 5.39), but refuses a domain without them only for an image fill.
+RND-63. `Masks::new` and every `Renderer` that needs them MUST take the mask polygon and the mask map from one computation, that of `PictureMap`, by the rules of this section, because the masks and the image fills of one domain must use one polygon for a painted image to fill the tiles as the mask shows. `Masks::new`, and a constructor of `Renderer` for an image fill, MUST refuse with `InvalidOption` a domain to which no rule applies, or whose centre $C$ or Klein outline cannot be computed, and with `Numerical` a domain whose mask map cannot be computed (Section 7.2).
+
+These two compute the map at once. For `Fill::One`, `Fill::Parity`, and a coset fill of solid paints, `locate` and `picture_outline` compute it when they first need it (Section 5.39), so a plain render does not pay for it.
 
 ### 5.23. Mask Map
 
-The mask map $M$ carries each point of the domain to a point of its mask polygon. It is a radial map in a chart in which the walls are straight lines (`DEC-97`). It is a continuous bijection that sends each side onto its edge in proportion to the distance along the side, so two edges that a pairing glues carry the same parametrization. It is not smooth.
+The mask map $M$ carries each point of the domain to a point of its mask polygon, and each side onto its edge, so that two edges that a pairing glues read a point of the seam alike. For a hyperbolic domain it is the conformal map of Section 5.40. This section specifies the map of the other domains, a radial map in a chart in which the walls are straight lines (`DEC-97`). That map is a continuous bijection that sends each side onto its edge in proportion to the distance along the side. On the sphere it is not smooth.
 
-It uses these points:
+It uses these points, of which the renderer also needs $C$ for a hyperbolic domain (Sections 5.22 and 5.39):
 
 - The centre $C$: the vertex sum of the domain, normalized with `normalize_point` of the geometry, or for a Euclidean domain the mean of its vertices. It is not `centre()`, so that the chart of the sphere holds every vertex of a kite.
 - The flat centre $C'$: the mean of the vertices of $P$.
-- The chart position $\hat{y}$ of a vector $y$: $y / y_3$ for a hyperbolic or Euclidean domain, and $y / (C \cdot y)$ for a spherical domain.
+- The chart position $\hat{y}$ of a vector $y$: $y / y_3$ for a Euclidean domain, and $y / (C \cdot y)$ for a spherical domain.
 
 The value at a folded point $x$ comes from these steps:
 
 1. Compute $\hat{x}$ and $\hat{C}$. Give the fallback of Section 5.20 when $x_3 > 0$, or for a spherical domain $C \cdot x > 0$, is false, or when $\hat{x}$ is not finite.
 2. When $\hat{x} = \hat{C}$, $M(x) = C'$.
-3. With $r = \hat{x} - \hat{C}$, take the exit side $j$: the first side, in index order, with $\operatorname{turn}(\hat{V}_{j-1} - \hat{C}, r) \ge 0$ and $\operatorname{turn}(r, \hat{V}_j - \hat{C}) > 0$, where $\operatorname{turn}(a, b)$ is $a_1 b_2 - a_2 b_1$ for a hyperbolic or Euclidean domain and $C \cdot (a \times b)$ for a spherical domain. When no side meets both conditions, give the fallback. Compute $e_j = c_j \cdot r$, give the fallback unless $e_j > 0$, and set $t^* = -(c_j \cdot \hat{C}) / e_j$.
-4. Compute the boundary point $\hat{B} = \hat{C} + t^* r$. Normalize it to $B$ with `normalize_point` for a hyperbolic or spherical domain, and give the fallback when that fails. For a Euclidean domain, $B = \hat{B}$.
+3. With $r = \hat{x} - \hat{C}$, take the exit side $j$: the first side, in index order, with $\operatorname{turn}(\hat{V}_{j-1} - \hat{C}, r) \ge 0$ and $\operatorname{turn}(r, \hat{V}_j - \hat{C}) > 0$, where $\operatorname{turn}(a, b)$ is $a_1 b_2 - a_2 b_1$ for a Euclidean domain and $C \cdot (a \times b)$ for a spherical domain. When no side meets both conditions, give the fallback. Compute $e_j = c_j \cdot r$, give the fallback unless $e_j > 0$, and set $t^* = -(c_j \cdot \hat{C}) / e_j$.
+4. Compute the boundary point $\hat{B} = \hat{C} + t^* r$. Normalize it to $B$ with `normalize_point` for a spherical domain, and give the fallback when that fails. For a Euclidean domain, $B = \hat{B}$.
 5. Compute the fraction $\lambda = d(V_{j-1}, B) / d(V_{j-1}, V_j)$ with the function `distance` of the geometry, clamped to $[0, 1]$, and the flat boundary point $B' = P_{j-1} + \lambda (P_j - P_{j-1})$.
 6. $M(x) = C' + (B' - C') / t^*$.
 
 Step 3 takes the side by its sector of the chart, and not by the least value of $-(c_k \cdot \hat{C}) / (c_k \cdot r)$, because two sides on one wall have equal values.
 
-RND-64. The renderer MUST compute the mask map by the steps of this section from the domain and its mask polygon only, because an image painted over a mask fills the tiles as the masks show only when every render of the domain uses the same map.
+RND-64. The renderer MUST compute the mask map by the steps of this section, or of Section 5.40 for a hyperbolic domain, from the domain only, because an image painted over a mask fills the tiles as the masks show only when every render of the domain uses the same map.
 
-A point at a subnormal distance from $\hat{C}$ can reach the fallback of step 3 or 4. A folded point just outside the domain, within the tolerance of the fold, maps just outside $P$, which the margin of the placement keeps inside the image. `hyperbolic::distance` and `spherical::distance` lose accuracy for close points (Sections 5.2 and 5.5 of the geometry design), so $M$ is less accurate near a vertex. For a Euclidean domain, $M$ is the identity up to rounding.
+A point at a subnormal distance from $\hat{C}$ can reach the fallback of step 3 or 4. A folded point just outside the domain, within the tolerance of the fold, maps just outside $P$, which the margin of the placement keeps inside the image. `spherical::distance` loses accuracy for close points (Section 5.5 of the geometry design), so $M$ is less accurate near a vertex of a spherical domain. For a Euclidean domain, $M$ is the identity up to rounding.
 
 ### 5.24. Wythoff Construction
 
@@ -1319,7 +1338,7 @@ All four methods return `None` for a view that `Renderer::new` refuses. Besides 
 | Part of `Location` | Meaning |
 | --- | --- |
 | `colour` | The index of the paint or colour: the coset of a coset fill, the picture of a whole-face fill, the face type of a Wythoff fill, the parity for `Fill::Parity`, and 0 for `Fill::One` |
-| `picture` | The image position $q$ of Section 5.20 before any picture placement, as $(q - k) / S$. `None` for a Wythoff fill, for a domain without a mask polygon, where the map gives its fallback or does not exist, and when a side of the given size is 0 |
+| `picture` | The image position $q$ of Section 5.20 before any picture placement, as $(q - k) / S$. `None` for a Wythoff fill, for a domain without a mask polygon, where the map gives its fallback or cannot be computed, and when a side of the given size is 0 |
 | `tile` | The `Tile` at the position: a copy of the domain, or a face for a Wythoff or whole-face fill. `None` only for a copy of a domain without a mask polygon |
 
 `Renderer::picture_outline(colour, width, height)` gives the vertices of the mask polygon or flat face polygon of the paint with the index `colour`, in the unit and from the origin of `Location::picture`, before any picture placement. Edge $j$ runs from vertex $j - 1$ to vertex $j$, numbered as in the masks. The result is `None` for an index at or above the number of paints, for a Wythoff fill, for a domain without a mask polygon, and when a side of the given size is 0. A whole face without a face mask map still has an outline, although `locate` gives no `picture` there.
@@ -1342,6 +1361,50 @@ $$2 \operatorname{arsinh}\left(\tfrac{1}{2} \sqrt{\max(d \ast d, 0)}\right)$$
 with $\ast$ the Minkowski form, as `hdist` of [HR] computes it (Section 13.4 of the geometry reference). The maximum is an addition of this design, because rounding can make $d \ast d$ slightly negative for equal tiles. The comparison means something only for two tiles of one domain that are both copies of it or both faces of one construction, inside the range of accuracy (Section 6.4).
 
 RND-93. The renderer MUST NOT compare tiles with `hyperbolic::distance`, because its rounding error far from the origin exceeds the tolerance, and equal tiles would count as different.
+
+### 5.40. Conformal Map of a Hyperbolic Domain
+
+The mask map of a hyperbolic domain is conformal, so a small part of a picture is turned and scaled on the tile but not sheared, except at the corners (`DEC-97`). Section 8.6 of the rendering reference gives the theory and its sources.
+
+The map is computed on one tile with $n$ corners and only mirror sides. For a reflection domain, the tile is the domain. For a double, it is the reflection polygon that the double is built from, with the corners $W_0$ and $W_{n-1}$ to $W_{2n-3}$ and half the angle of the domain at $W_0$ and $W_{n-1}$. A point beyond the doubled wall takes the value of its mirror image, reflected in the line through the flat corners 0 and 1.
+
+The position $z$ is that of the Poincare disk after the translation that moves the normalized vertex sum of the tile to the origin. Corner $k$ lies at $v_k$ and has the order $n_k$, the hyperbolic angle $\alpha_k = \pi / n_k$, and the flat angle $\beta_k$. The map $f$ has the derivative
+
+$$\log f'(z) = \sum_k \left(\frac{\beta_k}{\alpha_k} - 1\right) \log \zeta_k(z) + g(z), \qquad \zeta_k(z) = \frac{1}{v_k} \cdot \frac{v_k - z}{1 - \overline{v_k} z}$$
+
+The sum gives each corner its flat angle, and $g$ makes the sides straight:
+
+- $g$ is a polynomial with 5 complex coefficients plus one term $a_p w_p / (z - p)$ for each pole $p$ outside the tile, with $w_p = 1 - \lvert p \rvert^2$.
+- The poles lie at the hyperbolic distance 1.2 from the tile, at most 0.8 apart around a corner and $0.8 / 0.75$ apart along a side, measured on the curve at that distance.
+- The coefficients are the least-squares solution, by Householder reflections with a damping of $10^{-10}$, of the condition that the image of each side has one direction. That direction turns by $\pi - \beta_k$ at corner $k$. A side of length $L$ has $\lceil 7 L \rceil + 14$ sample points, denser toward its ends.
+
+The solution is linear in the flat angles, so it is computed once for each corner and once for the constant part. No source gives these constants or their accuracy (`UNV-64`).
+
+The flat angles follow these rules (`DEC-95`):
+
+1. Every tile takes the most even angles, which give the least sum of two terms. The first is the variance of $\log\left(\lvert f'(z) \rvert (1 - \lvert z \rvert^2) / 2\right)$, the logarithm of the scale from the tile to the mask, over 7 by 7 sample points for each side. The points of side $j$ are $r \, (\hat{v}_{j-1} + s \, (\hat{v}_j - \hat{v}_{j-1}))$ in the Klein disk, with $\hat{v}$ the Klein positions of the corners and $r$ and $s$ from $1/14$ to $13/14$ in steps of $1/7$, weighted by the hyperbolic area that they stand for. The second is one thousandth of the sum of the squared exterior angles of the whole mask polygon. Without it, the outline can leap while a slider moves. The tests allow the outline to move by at most 1.5 % of its extent for a slider step of 0.01.
+2. The exterior angles $\pi - \beta_k$ of the tile sum to $2\pi$, and each is at least 0.1. On the doubled wall, it is at least $\pi/2 + 0.05$, so that the angle of the whole mask polygon stays below $\pi$, and exactly $\pi/2$ at a corner of order 2, where the outline of the double is straight.
+3. For each set of corners that can be fixed at their bounds, the other angles are solved, and the solution with the least sum that keeps every bound is taken (`UNV-65`).
+
+RND-96. The renderer MUST compute the map with the constants and rules of this section, the sample points of rule 1 included, because another value can move the mask polygon, and pictures painted over earlier masks then no longer fit. For example, a finer grid of sample points gives other angles at sharp corners.
+
+The turn, the scale, and the shift that put the flat corners closest to the outline of Section 5.22, by least squares, complete the map, and $P$ takes the placed flat corners. Before that, the neighbour of a straight corner of a double is moved along the direction of the doubled wall until the two edges at the straight corner form one line, because the error of the map would otherwise leave a slight bend.
+
+Where $\beta_k > \alpha_k$, the picture is enlarged more and more toward the corner. The enlargement has no limit (`DEC-97`), so beside a corner of high order, a tiny part of the picture covers much of the tile. On a rotation domain, such as that of `(40)222`, painted colours therefore do not meet close to that corner. On a reflection domain they do, because both sides of a mirror show the same point of the picture.
+
+The renderer reads $f$ from a table, built with the map, so that a sample costs one search and one polynomial. The table divides a square around the corners, with a margin of 0.01, into quarters until each part has one of these forms:
+
+| Form | Value | Where |
+| --- | --- | --- |
+| Cell | A Taylor polynomial of $f$ with 8 coefficients | The half diagonal is at most 0.3 of the distance from the centre of the cell to the nearest corner or the unit circle, estimated from below. The half side is at most 1/14 of the side of the square |
+| Corner | $f(v_k) + \zeta_k^{\beta_k / \alpha_k}$ times a polynomial in $\zeta_k^{n_k}$ with 8 coefficients | Within the reach $\lvert \zeta_k \rvert < \rho_k \min\left(10^{-6 / (8 n_k)}, \ 0.9\right)$, with $\rho_k$ the least of $\lvert \zeta_k \rvert$ at the other corners and on the unit circle, where it is $1 / \lvert v_k \rvert$. The half side is at most 1/30 of the side of the square |
+| Outside | The fallback of Section 5.20 | Parts that do not touch the tile, and parts with a half side of at most $10^{-6}$ that fit neither form |
+
+Each part gives $f$ up to a constant. The parts are joined one after another, starting from the part at the origin, so that two neighbours agree at one point of their shared edge: the one of 8 probe points that lies deepest inside the tile. The deepest joints are used first. A cell that stays without a joint counts as outside. When a corner does, or when the origin lies in no part, the map fails.
+
+The cells need $f'$ a little outside the tile. There, the point is reflected back into the tile in its sides, at most 400 times, and the derivative is reflected in the matching edges.
+
+A folded point with $x_3 \le 0$ or a coordinate that is not finite also gives the fallback. The map is least accurate at sharp corners and at the ends of the ranges of the shape parameters, where the mask polygon can also have very short edges. The tests allow the two sides of a seam to differ by at most $2 \times 10^{-5}$ of the size of the mask polygon.
 
 ## 6. Numerical Behaviour
 
@@ -1479,7 +1542,9 @@ RND-18. `Display` for `Error` MUST be `cannot `, the operation, `: `, and the te
 | `InvalidOption`, `LimitExceeded` | `build render options` | A value outside the accepted values of Section 4.1 |
 | `InvalidOption` | `build view` | A turn or a zoom outside the table of Section 5.34 (RND-88) |
 | `InvalidOption` | `build coset fill` | A condition of Section 5.12 fails |
-| `InvalidOption` | `build renderer` | A centre corner that the domain does not have (RND-80), a centre of the view outside the table of Section 5.34 (RND-88), a fill of another domain or side presentation (RND-41, RND-68, RND-76), or an image fill on a domain without a mask polygon (RND-41) |
+| `InvalidOption` | `build renderer` | A centre corner that the domain does not have (RND-80), a centre of the view outside the table of Section 5.34 (RND-88), a fill of another domain or side presentation (RND-41, RND-68, RND-76), a `PictureMap` of another domain, or an image fill on a domain without a mask polygon (RND-41) |
+| `Numerical` | `build renderer`, `build masks`, `compute picture map` | The mask map cannot be computed (RND-63). The text names one of three causes: a value that is not finite, a corner in no joined part of the map (Section 5.40), or corners that give no centre or no side |
+| `InvalidOption` | `compute picture map` | `PictureMap::prepare` on a domain without a mask polygon |
 | `InvalidOption` | `build picture placement` | A value outside the table of Section 5.20 |
 | `InvalidBuffer` | `render rows`, `find tile rows` | A buffer that does not hold whole rows, or a band outside the image (Sections 3.2 and 5.39) |
 | `InvalidBuffer` | `encode image` | A width or a height of 0, or a buffer whose length is not $3WH$ |
@@ -1519,7 +1584,8 @@ The tests form these layers:
 | Models and intrinsic borders | The parity and the wall distances of each pixel through the reference model maps | A view that puts a pixel in another tile, and a border that depends on the model or the size |
 | Group invariance | The image moved by an element of the group | A wrong view, pairing, or group |
 | Exact equalities | Images that must have equal bytes, such as every split into bands and the equal pictures of Sections 5.12, 5.14, and 5.15 | A colour that depends on its band, and a fill that changes another |
-| Masks and image fills | The mask polygon, the mask map, and its inverse in the reference, and the masks laid edge to edge | A wrong polygon rule, a map that is not one to one, a wrong mark, a border of the wrong half of a split side, and a seam that does not match the masks |
+| Conformal map | Hypergeometric functions for the triangles, their doubles, and the regular and rhombic tiles. For the other tiles, the properties of the map itself: straight edges, equal reading of paired edges, angles, no gap, and no fold | A wrong corner exponent, a side that is not carried onto its edge, a hole in the table, and flat angles that are not the most even ones |
+| Masks and image fills | The mask polygon and the radial map with its inverse in the reference, and the masks laid edge to edge | A wrong polygon rule, a map that is not one to one, a wrong mark, a border of the wrong half of a split side, and a seam that does not match the masks |
 | Placed images | The image of `Paint::Image` for the default placement, and that of an image whose texels were moved for quarter turns and shifts by whole texels, each up to one stored step. Discs at the positions that the formula of Section 5.20 gives, and the colours on both sides of an edge at the points where the masks join | A wrong direction, unit, or order of the placement, a backing outside the tiles, and a seam that differs from the masks |
 | Locations and tiles | The rendered pixel at the same position, the regions that the drawn borders enclose, the number of basic tiles in each polygon, the same point after a drag, the distance of two tiles in the reference, the outline at border points and, with the fit, against the margin of a mask, and the masks on both sides of an edge | A second path from the screen to the tiling, a tile that is split, merged, or lost when the view moves, an outline that differs from the tile or the mask, and a wrong fit |
 | Decoding | Images and malformed streams that the tests write | A wrong expansion or orientation, a check after the allocation, and a panic |
@@ -1599,6 +1665,7 @@ RND-22. The crate MUST declare only the dependencies of this section, each from 
 | `escher-group` | Normal, public | `Colouring`, `Presentation`, `Word`, and `colour_of` |
 | `escher-signature` | Normal | `Geometry`, by which `Renderer::new` chooses the projection |
 | `glam` | Normal, public | `DVec2` and `DVec3` (`DEC-4`) |
+| `num-complex` | Normal | The complex numbers of the conformal map (`DEC-4`) |
 | `png` | Normal | Encoding and decoding of PNG |
 | `zune-jpeg` | Normal | Decoding of JPEG (`DEC-146`) |
 | `thiserror` | Normal | The `Display` of the private detail of the error |
@@ -1652,12 +1719,16 @@ PLAN-3 of the plan requires this list. Each row names a statement that the code 
 | `UNV-57` | The projection of a hyperbolic or spherical face from its centre is its flat face polygon, and takes the stabilizer to the flat matrices | 5.31, 5.35 |
 | `UNV-58` | Two hyperbolic or spherical faces that share an edge read it alike | 5.31, 5.32, 5.37 |
 | `UNV-59` | A valid JPEG file has at least one byte for each 1024 pixels, rounded down | 5.21 |
+| `UNV-61`, `UNV-62` | Under the conformal map, two paired edges of a double read a point of the seam alike, and a picture crosses the seam without a bend | 5.19, 5.23, 5.40 |
+| `UNV-63` | The nearest singularity of the conformal map around a corner, on which the reach of the cells and the corner series rests | 5.40 |
+| `UNV-64` | The accuracy of the conformal map | 5.40 |
+| `UNV-65` | The most even flat angles exist, are unique, and give a convex polygon, and the search over the sets of fixed corners finds them. No source gives the term that keeps the outline from leaping | 5.40 |
 | This design | The screen tangents of Sections 5.2, 5.9, and 5.16 are the partial derivatives of their maps, times $h$ | 5.2, 5.9, 5.16 |
 | This design | For a Euclidean domain, the side value at a point with last coordinate 1 is the distance to the wall | 5.8, 5.17, 8.1 |
 | This design | The wall of a side in the Klein model is the chord on which $c_i \cdot (s_1, s_2, 1) = 0$, and the mirrors of `*2222` are the lines of the grid of its rectangle, in the tests only | 8.1 |
-| This design | Each mask polygon is convex and counterclockwise, with equal lengths for the two edges of a pair of sides | 5.22 |
-| This design | The centre $C$ lies strictly inside every side and $C'$ strictly inside $P$, each vertex of a spherical domain with a mask polygon has $C \cdot V_j > 0$, each ray from either centre meets the boundary once, and the sector of step 3 gives the exit side | 5.23 |
-| This design | The mask map is a continuous bijection onto the mask polygon, proportional along each side | 5.19, 5.20, 5.23 |
+| This design | Each mask polygon that `UNV-65` does not cover is convex, and each one is counterclockwise, with equal lengths for the two edges of a pair of sides | 5.22 |
+| This design | The centre $C$ lies strictly inside every side and $C'$ strictly inside $P$, each vertex of a spherical domain with a mask polygon has $C \cdot V_j > 0$, each ray from either centre meets the boundary once, and the sector of step 3 gives the exit side, for the radial map | 5.23 |
+| This design | The radial map is a continuous bijection onto the mask polygon, proportional along each side | 5.19, 5.20, 5.23 |
 | This design | The closure gives exactly the pairs of colours that occur across a side, a normal subgroup gives at most two edges in a class, the carrying puts marked ends together, and the code colours differ for $N$ up to 896 | 5.19 |
 | This design | The corner order is the integer nearest to $\pi$ over the corner angle, step 5 of Section 5.24 gives a point at equal distance from the active sides, steps 5 to 7 succeed, and each active side has a corner with a face | 5.24, 5.26 |
 | This design | The conditions of Section 5.29 select exactly the regular constructions, and the table of Section 5.35 lists exactly those with two or three face types | 5.29, 5.35 |

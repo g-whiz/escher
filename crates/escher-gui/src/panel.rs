@@ -163,6 +163,7 @@ fn show_outline(session: &Session, window: &MainWindow) {
 
 fn placeless(session: &Session) -> &'static str {
     match session.tiles() {
+        Tiles::Basic(_) if has_lost_pictures(session) => "No place on this shape",
         Tiles::Basic(_) => "No place in this symmetry",
         Tiles::Polygons { .. } if session.slots().pictures() == Pictures::Awaited => {
             "Finding its place"
@@ -175,8 +176,17 @@ fn placeless(session: &Session) -> &'static str {
     }
 }
 
+fn has_lost_pictures(session: &Session) -> bool {
+    session
+        .symmetry()
+        .is_some_and(|symmetry| symmetry.has_lost_pictures)
+}
+
 pub(crate) fn refusal(session: &Session) -> Option<&'static str> {
     (session.slots().pictures() == Pictures::Refused).then(|| match session.tiles() {
+        Tiles::Basic(_) if has_lost_pictures(session) => {
+            "Escher cannot place pictures on this shape. Change the shape or the symmetry to see them again."
+        }
         Tiles::Basic(_) => "This symmetry takes no pictures.",
         Tiles::Polygons { .. }
             if session.no_pictures().is_none() || session.offers_arrangements() =>

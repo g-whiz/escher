@@ -3,7 +3,8 @@ use std::sync::Arc;
 use super::artwork::Artwork;
 use super::{Action, Session, Shown};
 use crate::shape::TileShape;
-use crate::slots::typed_number;
+use crate::slots::{Pictures, typed_number};
+use crate::symmetry::Symmetry;
 
 const NOT_A_NUMBER: &str = "Type a number, such as 1.5.";
 
@@ -55,6 +56,21 @@ impl Session {
             }
             Err(problem) => self.shape_problem = Some(problem),
         }
+    }
+
+    pub(super) fn refuse_pictures(&mut self) {
+        let Some(symmetry) = &self.artwork.symmetry else {
+            return;
+        };
+        self.artwork.symmetry = Some(Arc::new(Symmetry {
+            pictures: Pictures::Refused,
+            has_lost_pictures: true,
+            ..Symmetry::clone(symmetry)
+        }));
+        self.artwork.settle(&self.arrangements);
+        self.source_hold = None;
+        self.end_editing();
+        self.change_image();
     }
 
     pub(super) fn follow_shape(&mut self, left: &Artwork) {

@@ -8,7 +8,7 @@
 
 ## 1. Scope
 
-This document specifies the first iteration of the graphical user interface (GUI) of Escher, which runs on Linux and renders on the central processing unit (CPU). A part marked with a milestone of Section 12, such as (G17), is planned. Every other part exists.
+This document specifies the first iteration of the graphical user interface (GUI) of Escher, which runs on Linux and renders on the central processing unit (CPU). A part marked with a milestone of Section 12, such as (G15), is planned. Every other part exists.
 
 The core has these parts, and Section 12 lists the later steps:
 
@@ -73,7 +73,6 @@ The terms view, home view, screen map, pan limit, picture placement, mask polygo
 | Moving, turning, or zooming the view does not make a project unsaved | Owner |
 | Which older projects a new version opens (Section 6 of `docs/design/project.md`) | Owner |
 | Automatic saving, so that a crash does not cost all the work since the last save (Section 6.8) | Owner |
-| Smoother pictures on the basic tiles of the hyperbolic plane are the step directly after project files. The owner compares images of the present and the new way before anything changes (G17) | Owner |
 | Everything else in this document, and the default arrangement of SCN-13 of `docs/design/scene.md` | Proposal |
 
 ## 4. Crates
@@ -111,7 +110,7 @@ GUI-9. The GUI MUST give the border width relative to the shorter side of the pi
 | --- | --- |
 | View, model, window size, shape of the page, look, plain colour, picture, placement | The fill and the renderer |
 | Tiles | The colouring or the arrangement, by a search where it needs one, then the fill and the renderer |
-| Shape parameter | The domain and its mask polygon, then the fill and the renderer. The colouring stays (Section 6.5) |
+| Shape parameter | The domain and its `PictureMap` (Section 8.1), then the fill and the renderer. The colouring stays (Section 6.5) |
 | Symmetry | Everything |
 
 ### 6.2. Change of Symmetry
@@ -121,7 +120,7 @@ On a change of symmetry:
 1. The view returns to the home view, because the present centre shows nothing meaningful in another tiling, and the renderer can refuse it in another geometry. Undo and redo restore another view (GUI-19). The look stays, and the hyperbolic model stays for the next hyperbolic symmetry.
 2. The shape parameters and the colouring take their defaults. Polygons stay chosen when the new symmetry has a tiling that stands for their marks (`stands_for`, Section 6.3 of `docs/design/scene.md`), and take their default fill (Section 6.3 of this document). Otherwise, the choice returns to the basic tiles. A thumbnail sets the choice instead.
 3. Each new slot takes the colour, picture, and placement of the slot with the same letter. A slot without a predecessor starts with its default colour and no picture, or takes over the greyed slot with its letter (step 4), with its colour.
-4. A picture without a place stays in the slot list, greyed, with the reason. The greying is display only. It happens to slots beyond the new number, and to every picture on a domain without a mask polygon (Section 5.22 of `docs/design/render.md`) or on polygons in plain colours, whether the artist chose these (Section 6.6) or no arrangement is known (Sections 6.3 and 8.2). It returns when a later choice or the result of the search has a place for it.
+4. A picture without a place stays in the slot list, greyed, with the reason. The greying is display only. It happens to slots beyond the new number, and to every picture on a domain without a mask polygon (Section 5.22 of `docs/design/render.md`), on the basic tiles of a shape whose mask map cannot be computed (Section 8.1), or on polygons in plain colours, whether the artist chose these (Section 6.6) or no arrangement is known (Sections 6.3 and 8.2). It returns when a later choice or the result of the search has a place for it.
 
 A change of tiles within one symmetry follows steps 3 and 4 and keeps the view. A picture that finishes decoding after such a change goes to the slot letter that it was opened for, greyed when that slot is gone.
 
@@ -417,7 +416,7 @@ At the start, the canvas shows the default symmetry in its default colours, and 
 | Shape | Opens the shape panel (Section 6.5), and shows the side panels when they are hidden. Shown only for a symmetry with shape parameters. The panel closes when the symmetry has none |
 | Symmetry thumbnails | One tab each for the plane, the sphere, and the hyperbolic plane. A new symmetry opens its tab. A click applies the symmetry with the polygons or the basic tiles of the thumbnail. Within the present symmetry, it changes only the tiles |
 | Tiles | Opens the tiles panel (Section 6.6), and shows the side panels when they are hidden |
-| Slot list | One row for each slot, with its letter, swatch, and thumbnail, and the file name of its picture, the reason why the picture has no place, or "New picture not opened" after a refused file. The reason can be that a search still runs, or that the polygons have plain colours. For several kinds of polygon, the name of the kind stands beside the letter, with a number when two kinds have the same number of sides. A click selects the slot |
+| Slot list | One row for each slot, with its letter, swatch, and thumbnail, and the file name of its picture, the reason why the picture has no place, or "New picture not opened" after a refused file. The reason can be that a search still runs, that the polygons have plain colours, or "No place on this shape" (Section 8.1). For several kinds of polygon, the name of the kind stands beside the letter, with a number when two kinds have the same number of sides. A click selects the slot |
 | Open picture | Opens a PNG or JPEG file for the selected slot through the file dialog. Disabled while a dialog is open, and when the slot has no place for a picture. During a search, the first slots count as places, one for each kind of polygon, because every arrangement has at least as many pictures |
 | Path field | Opens the PNG or JPEG file at a typed path for the selected slot. It ignores spaces around the path and expands a leading `~/` to the home directory. Disabled when the slot has no place for a picture, as for "Open picture" |
 | Remove | Returns the slot to its plain colour and its placement to the default, clears the message of a refused picture, and discards an opening that still runs. Enabled when the slot has a picture or such a message. A replaced picture instead leaves its placement to the new one |
@@ -499,6 +498,7 @@ The panel applies the inverse of these movements to the picture placement. The n
 | A file dialog returns a file after its action was replaced (Section 6.7) | A note that the file was not used, in the same place |
 | An action on a project is refused because a file dialog is open (Section 6.7) | A note in the project panel or the toolbar that asks the artist to answer the open dialog or to type a path |
 | The symmetry or the polygons take no pictures, or the artist chose plain colours for the polygons | A note below the slot list |
+| The mask map of a shape cannot be computed (Section 8.1) | "Escher cannot place pictures on this shape. Change the shape or the symmetry to see them again." below the slot list |
 | The chosen tiles wait for a search | The canvas of Section 8.2, and "Finding the arrangement" in the status line. The controls stay active, but no export can start (GUI-14), as a note in the export panel explains |
 | Such a search fails, finds nothing, or stops at its limit | The polygons in one plain colour for each kind, with the pictures greyed. The status line gives the reason, and so does the tiles panel for several kinds. After a stopped search, it says that an arrangement may exist. This lasts until the artist chooses an arrangement or other tiles |
 | A search for the tiles panel runs, stops at its limit, or fails | "Searching" at the number, "too many" there after a stopped search, and "failed" after a failed one. After a stopped or failed search, a selected number has no previews, but a note with the reason. The canvas does not change |
@@ -538,7 +538,7 @@ The search for the default colouring is short, so it needs no thread of its own.
 
 A closing first waits for a save that the artist still wants, without a time limit (Section 6.7). Then the window hides, and the program cancels a running export and waits at most one second in all: for a save given up by "Close without saving", then for the recovery thread, and last for the export. In this time, the threads can complete or remove their files, and a stalled disk cannot keep the hidden program running for longer.
 
-GUI-12. The UI thread MUST NOT render, build a domain, search, or read or write a file, because each of these can take longer than a frame and would freeze the window. The one exception is a new shape: building its domain and checking whether it takes pictures need no search and take well under a frame.
+GUI-12. The UI thread MUST NOT render, build a domain, search, or read or write a file, because each of these can take longer than a frame and would freeze the window. The one exception is a new shape: building its domain and checking whether it has a mask polygon need no search and take well under a frame. The mask map is left to the render thread (Section 8.1).
 
 ### 8.1. Preview
 
@@ -558,6 +558,12 @@ The render thread also computes the coverage of the edited tile with `Renderer::
 - Otherwise, it comes after the pause, before the full pass, because it would delay the frames of a moving view.
 
 While the view moves, the outline is hidden. While a picture moves, the outline stays and is not computed again, because the tile does not move. A new request or signature stops this step as it stops the full pass. Nothing stops the fast pass. A stopped step runs again before the next full pass at the latest.
+
+Each symmetry holds one `PictureMap` for its shape, so the mask map is not computed again for each frame (Section 3.2 of `docs/design/render.md`). The render thread computes it before the first pass that fills the basic tiles with a picture, and the time does not count toward that of the pass. For basic tiles in plain colours, it computes the map after the first full pass that is not stopped, so that the first picture does not wait for it.
+
+The UI thread neither computes the map nor waits for it. Until `Renderer::is_picture_map_ready` returns `true`, the source panel shows no outline, and a drag or the mouse wheel does not move, resize, or turn a picture. A click on a tile does not need the map.
+
+When the map cannot be computed, the tiles show the plain colours of their slots. Once such a frame of the present shape arrives, the window greys the pictures and gives the reason (Section 7.4), until the shape or the symmetry changes.
 
 The render thread draws the thumbnails one at a time, after the first full pass and only while the canvas needs nothing. Any new work for the thread, also a new list of previews, stops the thumbnail in progress, which is drawn again later. Only the short building of its symmetry and its search run to their end. It also runs the searches for their colourings and arrangements, which are short for the tilings of the tabs. When the size of a thumbnail in physical pixels changes, it draws all of them again.
 
@@ -660,7 +666,7 @@ The masks follow the steps and rules of an image export, with these differences:
 - Steps 2 and 3 draw and encode all masks, one at a time, before step 4 writes any, so a cancel or a failure until then changes no file. The progress bar counts masks.
 - Step 4 checks all paths again before it writes the first file. GUI-15 holds for each file, but not for all of them together. When another program has taken a name and no mask is written yet, the question returns and names every existing file, also those already agreed to. Once a mask is written, a taken name stops the export, and that file is not replaced. After a failure or a cancel partway, the message names the masks that were written.
 
-On a domain without a mask polygon and for polygons in plain colours, the slots take no pictures. "Export masks" is then disabled, and the panel shows the note that stands below the slot list (Section 7.4).
+On a domain without a mask polygon, for the basic tiles of a shape without a mask map (Section 8.1), and for polygons in plain colours, the slots take no pictures. "Export masks" is then disabled, and the panel shows the note that stands below the slot list (Section 7.4).
 
 ## 10. Dependencies
 
@@ -720,11 +726,10 @@ The owner judges the look and the feel of dragging at the end of each milestone.
 
 ## 12. Milestones
 
-Each milestone merges on its own. The table lists them in their order: G17 comes first, and G15 stays last, in a release after the first.
+One milestone remains, and it comes in a release after the first.
 
 | Milestone | Result | Needs |
 | --- | --- | --- |
-| G17 | Smoother pictures on the basic tiles of the hyperbolic plane, such as those of `*22222`. It is not designed yet, and its design has to settle whether `escher render` changes too | The owner's judgement of the images (Section 3) |
 | G15 | Panning without a limit | A source or proof for its colour rule (Section 13) |
 
 ## 13. Unverified Statements

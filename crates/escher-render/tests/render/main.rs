@@ -36,6 +36,8 @@ mod reference;
 #[cfg(test)]
 mod seams;
 #[cfg(test)]
+mod triangle_map;
+#[cfg(test)]
 mod whole_faces;
 #[cfg(test)]
 mod wythoff;

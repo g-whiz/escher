@@ -101,6 +101,10 @@ To paint a picture that fits its tiles exactly, start from a mask, which shows t
 4. Paint over each mask in another program, also over its coloured borders. Borders of the same colour show which edges meet in the tiling. Do not crop or stretch the image.
 5. Open each painted file as the picture of its letter. If you had moved, resized, or turned an earlier picture of that letter, click `Reset` in the panel for the pictures.
 
+Most masks of the basic tiles of a hyperbolic symmetry, such as `*642` or `22222`, from an earlier version of Escher no longer fit, so export them again.
+
+In a hyperbolic symmetry without a star and with a large number, such as `(40)222`, the colours that you paint do not quite meet close to the sharpest corner of a tile, where a tiny part of the picture covers much of the tile.
+
 For a mixture of polygons, use these masks and not those of `escher render-masks`, in which a smaller polygon fills only the middle.
 
 The panel for the pictures also shows the whole picture with the outline of the tile over it. You can drag the outline there, or type exact values below it. `Remove` takes the picture off the tiles.
@@ -117,7 +121,7 @@ A number without any pattern is greyed out, and `too many` means that Escher can
 
 The small images of the patterns for polygons show a letter F in place of your pictures, so you can see how each pattern turns them. `mirrored` below an image means that some neighbouring polygons show their pictures as mirror images. In a hyperbolic tiling with many colours, some images look alike even when enlarged, so click them to compare the patterns on the large tiling.
 
-The tiles of some symmetries, such as `*2222`, `o`, and `*3333`, can change their shape. For these, the button `Shape` appears above the tiling. Click it and move the sliders, or type a number beside one and press Enter. `Proportions` makes the tiles wider or taller, and `Slant` leans them to one side. `Side` and `Width`, with a number when there are several, stretch the tiles of a hyperbolic tiling. The pictures stay on their tiles, but a tile can then show another part of its picture. For a symmetry under `Plane`, the picture keeps its proportions. In a hyperbolic tiling, it bends with the tile. `Reset` brings back the shape that the symmetry starts with.
+The tiles of some symmetries, such as `*2222`, `o`, and `*3333`, can change their shape. For these, the button `Shape` appears above the tiling. Click it and move the sliders, or type a number beside one and press Enter. `Proportions` makes the tiles wider or taller, and `Slant` leans them to one side. `Side` and `Width`, with a number when there are several, stretch the tiles of a hyperbolic tiling. The pictures stay on their tiles, but a tile can then show another part of its picture. For a symmetry under `Plane`, the picture keeps its proportions. In a hyperbolic tiling, the shapes in a picture on the basic tiles keep their form, except right at the corners, and only their size changes from place to place. `Reset` brings back the shape that the symmetry starts with.
 
 To change the width and the colour of the borders, the background, or the shading of a ball, click `Look` above the tiling. In this panel and in those for the tiles and the shape, `Close` brings the panel for the pictures back.
 
@@ -241,7 +245,7 @@ escher render '*642' --colouring 4a --colours '#dc143c,#ffd700,#000080,#2e8b57' 
 escher render-masks '*642' --colouring 4a -o mask.png
 ```
 
-![A white right triangle on black, with a green, a lime, and a red border, one on each edge, each black near one end.](https://raw.githubusercontent.com/g-whiz/escher/main/docs/images/mask-0.png)
+![A white triangle on black, with a green, a lime, and a red border, one on each edge, each black near one end.](https://raw.githubusercontent.com/g-whiz/escher/main/docs/images/mask-0.png)
 
 An item `image:FILE` of `--colours` fills the tiles of its colour with a PNG image. To fill the tiles with your own design, paint over each mask in an image editor, then pass the painted files in the order of the colours. This command passes the unpainted masks instead, so the coloured borders show how the tiles meet:
 

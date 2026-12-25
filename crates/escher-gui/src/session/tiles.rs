@@ -244,6 +244,7 @@ mod tests {
             view: request.view,
             renderer: Arc::clone(&renderer),
             size: SIZE,
+            lost_pictures: false,
         }));
         renderer
     }

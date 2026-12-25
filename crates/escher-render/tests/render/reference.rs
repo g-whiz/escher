@@ -403,7 +403,7 @@ impl Measure {
 pub(crate) enum MaskRule {
     Plane,
     Triangle([u32; 3]),
-    Klein,
+    Conformal,
     Double([u32; 3]),
 }
 
@@ -555,16 +555,7 @@ impl ExactMask {
                 .map(|vertex| [div(&vertex[0], &vertex[2]), div(&vertex[1], &vertex[2])])
                 .collect(),
             MaskRule::Triangle(orders) => flat_triangle(reference, orders).to_vec(),
-            MaskRule::Klein => {
-                let recentre = recentre(&centre);
-                vertices
-                    .iter()
-                    .map(|vertex| {
-                        let moved = apply(&recentre, vertex);
-                        [div(&moved[0], &moved[2]), div(&moved[1], &moved[2])]
-                    })
-                    .collect()
-            }
+            MaskRule::Conformal => panic!("the polygon has no closed form"),
             MaskRule::Double(orders) => {
                 let [first, second, third] = flat_triangle(reference, orders);
                 let mirrored = reflect_flat(&third, &first, &second);

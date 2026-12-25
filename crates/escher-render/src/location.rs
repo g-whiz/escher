@@ -179,7 +179,7 @@ mod tests {
     use crate::golden_images::{
         MARKINGS, WYTHOFF_DOMAINS, domain_with_settings, marks_text, mask_domains,
     };
-    use crate::mask::MaskMap;
+    use crate::picture_map::PictureMap;
     use crate::wythoff::Wythoff;
     use escher_reference::{Reference, error, normalize, vector};
 
@@ -188,9 +188,9 @@ mod tests {
     const SAME_ELEMENT: f64 = 5.0e-3;
 
     fn marked(domain: &FundamentalDomain) -> DVec3 {
-        MaskMap::new(domain)
-            .unwrap_or_else(|| panic!("the domain has no mask polygon"))
+        PictureMap::new(domain)
             .centre()
+            .unwrap_or_else(|| panic!("the domain has no mask polygon"))
     }
 
     fn elements(domain: &FundamentalDomain) -> Vec<DMat3> {

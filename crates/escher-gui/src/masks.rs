@@ -337,7 +337,7 @@ fn joined(names: &[String]) -> String {
 #[cfg(test)]
 mod tests {
     use core::cell::Cell;
-    use std::collections::BTreeSet;
+    use std::collections::{BTreeMap, BTreeSet};
     use std::path::{Path, PathBuf};
     use std::sync::Arc;
 
@@ -748,14 +748,26 @@ mod tests {
         pixels.as_chunks::<3>().0.to_vec()
     }
 
-    fn at(pixels: &[[u8; 3]], point: DVec2) -> [u8; 3] {
-        let column = (0..SIDE).rfind(|&column| f64::from(column) <= point.x);
-        let row = (0..SIDE).rfind(|&row| f64::from(row) <= point.y);
-        let index = row.unwrap_or(0) * SIDE + column.unwrap_or(0);
-        pixels[usize::try_from(index).expect("the mask is small")]
+    fn row_reader(set: &MaskSet, slot: u32) -> impl FnMut(DVec2) -> [u8; 3] {
+        let mask = set.mask(slot, SIDE).expect("the mask exists");
+        let mut rows = BTreeMap::new();
+        move |point| {
+            let below = |place: f64| {
+                let whole = (0..SIDE).rfind(|&pixel| f64::from(pixel) <= place);
+                whole.unwrap_or(0)
+            };
+            let row = rows.entry(below(point.y)).or_insert_with_key(|&row| {
+                let count = usize::try_from(3 * SIDE).expect("the mask is small");
+                let mut pixels = vec![0; count];
+                mask.render_rows(row, &mut pixels)
+                    .expect("the row is in the mask");
+                pixels.as_chunks::<3>().0.to_vec()
+            });
+            row[usize::try_from(below(point.x)).expect("the mask is small")]
+        }
     }
 
-    fn check_edges(name: &str, pixels: &[[u8; 3]], outline: &[DVec2]) {
+    fn check_edges(name: &str, mut at: impl FnMut(DVec2) -> [u8; 3], outline: &[DVec2]) {
         let depth = f64::from(SIDE) / 64.0;
         let corners: Vec<_> = outline
             .iter()
@@ -769,8 +781,8 @@ mod tests {
             let inward = across * across.dot(middle - start).signum();
             for fraction in [0.3, 0.7] {
                 let place = start.lerp(end, fraction);
-                let seen = [-1.5, depth / 2.0, depth + 2.0]
-                    .map(|distance| at(pixels, place + distance * inward));
+                let seen =
+                    [-1.5, depth / 2.0, depth + 2.0].map(|distance| at(place + distance * inward));
                 assert_eq!(seen[0], [0; 3], "{name}: outside at {place}");
                 assert!(
                     seen[1] != [255; 3] && seen[1] != [0; 3],
@@ -800,13 +812,13 @@ mod tests {
         offered
     }
 
-    #[test]
-    fn mask_shows_the_polygon_where_the_renderer_reads_the_picture() {
+    const PARTS: usize = 3;
+
+    fn check_part(part: usize) {
         let square = escher_render::encode_png(2, 2, &[90; 12]).expect("the picture is encoded");
         let square = Image::decode_png(square.as_slice()).expect("the picture is decoded");
-        let mut enlarged = 0;
-        let mut several = 0;
-        for (symmetry, tiles) in offered() {
+        let (mut enlarged, mut several) = (0, 0);
+        for (symmetry, tiles) in offered().into_iter().skip(part).step_by(PARTS) {
             let tiling = tiles.tiling().map(ToString::to_string);
             let name = format!("{} {tiling:?}", symmetry.signature);
             let Ok(set) = tiles.masks(&symmetry) else {
@@ -842,14 +854,13 @@ mod tests {
                     .is_some_and(|tiling| tiling.has_several_kinds()),
             );
             for (slot, placement) in (0..).zip(&placements) {
-                let pixels = pixels(&set, slot);
                 let outline = renderer.picture_outline(slot, 2, 2).expect(&name);
                 let shown = placement.inverse();
                 let outline: Vec<_> = outline
                     .into_iter()
                     .map(|corner| shown.transform_point2(corner))
                     .collect();
-                check_edges(&name, &pixels, &outline);
+                check_edges(&name, row_reader(&set, slot), &outline);
                 if placement.scale() < 1.0 {
                     enlarged += 1;
                 } else if let Some((tiling, arrangement)) = tiles.tiling().zip(tiles.arrangement())
@@ -858,11 +869,27 @@ mod tests {
                     let mask = face
                         .render_mask(arrangement.colouring(), slot, SIDE, SIDE)
                         .expect(&name);
-                    assert!(pixels == mask.as_chunks::<3>().0, "{name}");
+                    assert!(pixels(&set, slot) == mask.as_chunks::<3>().0, "{name}");
                 }
             }
         }
+        println!("{several} tilings of several kinds, {enlarged} enlarged pictures");
         assert!(several > 10 && enlarged > 30, "{several} {enlarged}");
+    }
+
+    #[test]
+    fn mask_shows_the_polygon_where_the_renderer_reads_the_picture() {
+        check_part(0);
+    }
+
+    #[test]
+    fn mask_shows_the_polygon_where_the_renderer_reads_the_picture_in_the_second_part() {
+        check_part(1);
+    }
+
+    #[test]
+    fn mask_shows_the_polygon_where_the_renderer_reads_the_picture_in_the_last_part() {
+        check_part(2);
     }
 
     #[test]

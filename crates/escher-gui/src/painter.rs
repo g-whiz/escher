@@ -2,7 +2,7 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use escher_render::{Fill, RenderOptions, Renderer, View};
+use escher_render::{Fill, Paint, RenderOptions, Renderer, View};
 use glam::DVec2;
 use rayon::iter::{IndexedParallelIterator as _, IntoParallelIterator as _, ParallelIterator as _};
 use rayon::slice::ParallelSliceMut as _;
@@ -20,6 +20,7 @@ use crate::session::{Failure, Request, Shown};
 use crate::symmetry::{Symmetry, explained};
 use crate::threads::spawn;
 use crate::thumbnail;
+use crate::tiles::Tiles;
 
 const THINNEST_FAST_BORDER: f64 = 1.1;
 const FULL_SAMPLES: u32 = 4;
@@ -228,6 +229,7 @@ impl RenderWorker {
                     view,
                     renderer: Arc::new(renderer),
                     size: DVec2::new(f64::from(width), f64::from(height)),
+                    lost_pictures: false,
                 },
             })),
             Err(None) => Ok(None),
@@ -242,10 +244,17 @@ impl RenderWorker {
         if ready {
             return Outcome::Unneeded;
         }
+        let lost_pictures =
+            request.uses_the_picture_map() && request.symmetry.picture_map.prepare().is_err();
+        let plain = lost_pictures.then(|| without_pictures(request));
         let start = Instant::now();
-        let Some(frame) = self.frame(request, pass).transpose() else {
+        let drawn = self.frame(plain.as_ref().unwrap_or(request), pass);
+        let Some(mut frame) = drawn.transpose() else {
             return Outcome::Interrupted;
         };
+        if let Ok(frame) = &mut frame {
+            frame.shown.lost_pictures = lost_pictures;
+        }
         let number = request.number;
         let frame = frame.map_err(|problem| Failure { number, problem });
         self.sender.tell(|news| news.frame = Some(frame));
@@ -302,11 +311,15 @@ impl Stage for RenderWorker {
 
     fn draw(&mut self, request: &Request, pass: Pass) -> Outcome {
         if pass == Pass::Full {
-            return if self.trace(request) {
-                self.show(request, pass)
-            } else {
-                Outcome::Interrupted
-            };
+            if !self.trace(request) {
+                return Outcome::Interrupted;
+            }
+            let outcome = self.show(request, pass);
+            let is_basic = matches!(request.tiles, Tiles::Basic(_));
+            if is_basic && outcome != Outcome::Interrupted && !self.canvas_is_outdated() {
+                drop(request.symmetry.picture_map.prepare());
+            }
+            return outcome;
         }
         let settled = self.drawn.is_some_and(|drawn| drawn.place == request.place);
         let outcome = self.show(request, pass);
@@ -314,6 +327,21 @@ impl Stage for RenderWorker {
             self.trace(request);
         }
         outcome
+    }
+}
+
+fn without_pictures(request: &Request) -> Request {
+    let plain = |paint: &Paint| match paint {
+        Paint::Placed {
+            backing: Some(colour),
+            ..
+        }
+        | Paint::Solid(colour) => Paint::Solid(*colour),
+        _ => Paint::Solid(request.look.background),
+    };
+    Request {
+        paints: request.paints.iter().map(plain).collect(),
+        ..request.clone()
     }
 }
 
@@ -397,7 +425,8 @@ pub(crate) fn renderer(
             .model(request.model)
             .view(view)
             .build()?;
-        Renderer::new(&request.symmetry.domain, options)
+        let symmetry = &request.symmetry;
+        Renderer::with_picture_map(&symmetry.domain, options, &symmetry.picture_map)
     };
     let renderer = build(request.view)?;
     match renderer.within_pan_limit(request.view) {
@@ -415,7 +444,8 @@ mod tests {
 
     use escher_group::SearchBudget;
     use escher_render::{
-        Colour, HyperbolicModel, Location, Paint, RenderOptions, Renderer, Shading, View,
+        Colour, HyperbolicModel, Image, Location, Paint, PicturePlacement, RenderOptions, Renderer,
+        Shading, View,
     };
     use escher_scene::{ChosenColouring, ColouringChoice, colourings_with, default_colours};
     use glam::{DVec2, DVec3};
@@ -522,6 +552,64 @@ mod tests {
                 .is_some_and(|failure| failure.number == 1 && failure.problem.starts_with(start)),
             "{failure:?}"
         );
+    }
+
+    fn placed(request: &Request, backing: Option<Colour>) -> Vec<Paint> {
+        let image = Image::from_rgba8(1, 1, &[250, 10, 10, 255]).expect("the picture has a pixel");
+        let paint = Paint::Placed {
+            image,
+            placement: PicturePlacement::default(),
+            backing,
+        };
+        vec![paint; request.paints.len()]
+    }
+
+    #[test]
+    fn full_pass_prepares_the_pictures_of_basic_tiles_unless_work_waits() {
+        let is_prepared = |request: &Request, waits: bool| {
+            let mut worker = worker();
+            let options = RenderOptions::builder(request.fill().expect("the fill is valid"))
+                .build()
+                .expect("the options are valid");
+            let Symmetry {
+                domain,
+                picture_map,
+                ..
+            } = &*request.symmetry;
+            let renderer = Renderer::with_picture_map(domain, options, picture_map)
+                .expect("the domain has a renderer");
+            assert!(!renderer.is_picture_map_ready());
+            worker.draw(request, Pass::Fast);
+            assert!(!renderer.is_picture_map_ready());
+            if waits {
+                worker.work.put(|work| work.request = Some(request.clone()));
+            }
+            worker.draw(request, Pass::Full);
+            renderer.is_picture_map_ready()
+        };
+        assert!(is_prepared(&request("*22222", 40, 30), false));
+        assert!(!is_prepared(&request("*22222", 40, 30), true));
+    }
+
+    #[test]
+    fn pictures_whose_map_fails_give_way_to_the_colours_behind_them() {
+        let plain = request("*222", 40, 30);
+        let colour = Colour::from_srgb8(20, 90, 200);
+        let mut lost = plain.clone();
+        lost.paints = placed(&plain, Some(colour));
+        let mut expected = plain.clone();
+        expected.paints = vec![Paint::Solid(colour); plain.paints.len()];
+        for pass in [Pass::Fast, Pass::Full] {
+            assert_eq!(drawn(&lost, pass), drawn(&expected, pass));
+            let mut worker = worker();
+            for (request, is_lost) in [(&lost, true), (&plain, false)] {
+                worker.drawn = None;
+                worker.draw(request, pass);
+                let frame = worker.sender.take().frame.expect("a frame is sent");
+                let shown = frame.expect("the frame is drawn").shown;
+                assert_eq!(shown.lost_pictures, is_lost);
+            }
+        }
     }
 
     #[test]

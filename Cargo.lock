@@ -1139,6 +1139,7 @@ dependencies = [
  "escher-reference",
  "escher-signature",
  "glam",
+ "num-complex",
  "png",
  "proptest",
  "thiserror 2.0.21",
