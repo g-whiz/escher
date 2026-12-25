@@ -421,6 +421,7 @@ mod tests {
         Agreement, CHUNK, Destination, Part, Stop, Target, failed, link_file, publish_new,
         with_extension,
     };
+    use crate::files::readable;
 
     struct Folder(PathBuf);
 
@@ -621,10 +622,11 @@ mod tests {
         let folder = Folder::new("places");
         let file = folder.file("a.png", "old");
         let missing = "there is no such folder";
+        let plain = PathBuf::from(readable(folder.0.as_os_str()));
         for (path, reason) in [
             (folder.0.clone(), "there is a folder with this name"),
             (folder.0.join("none").join("a.png"), missing),
-            (folder.0.join("none/"), missing),
+            (plain.join("none/"), missing),
         ] {
             let expected = Err(Stop::Failed(reason.to_owned()));
             let found = destination(&path, Some(&path)).check();
@@ -856,7 +858,7 @@ mod tests {
         fn save_agrees_to_one_file_however_its_path_is_written() {
             let folder = Folder::new("written");
             let path = folder.file("a.png", "old");
-            let plain = crate::files::readable(path.as_os_str());
+            let plain = readable(path.as_os_str());
             assert!(!plain.starts_with(r"\\?\"));
             for typed in [
                 plain.clone(),
@@ -875,7 +877,7 @@ mod tests {
         #[test]
         fn save_takes_a_path_longer_than_260_characters() {
             let folder = Folder::new("long");
-            let plain = PathBuf::from(crate::files::readable(folder.0.as_os_str()));
+            let plain = PathBuf::from(readable(folder.0.as_os_str()));
             let deep = plain.join("a".repeat(150)).join("b".repeat(150));
             std::fs::create_dir_all(&deep).expect("the folder is made");
             let path = deep.join("a.png");

@@ -592,7 +592,7 @@ mod tests {
             run(&lost, |_| panic!("a mask is drawn")).message(),
             "Escher cannot save mask-A.png: there is no such folder. No mask was written."
         );
-        lost.files.path = folder.path("absent/");
+        lost.files.path = Path::new(&readable(folder.0.as_os_str())).join("absent/");
         let result = run(&lost, |_| panic!("a mask is drawn")).result;
         assert!(matches!(result, Err(MaskStop::Failed(_))));
     }

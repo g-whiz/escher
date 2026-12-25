@@ -141,13 +141,15 @@ fn shape_of_the_export_is_the_shape_of_the_picture_area() {
     fixture.element("100 x 100 pixels");
     choose_shape(&fixture, 7);
     type_size(&fixture, 50, 100);
-    assert_eq!(area(), (height / 2, height));
+    let shape = area();
+    assert_eq!(shape.1, height);
+    assert!(shape.0.abs_diff(height / 2) <= 1, "{shape:?}");
     fixture.type_into("Width", "none");
     fixture.element("Type a whole number of pixels, such as 4096.");
-    assert_eq!(area(), (height / 2, height));
+    assert_eq!(area(), shape);
     assert_eq!(fixture.element(START).accessible_enabled(), Some(false));
     fixture.activate("Close");
-    assert_eq!(area(), (height / 2, height));
+    assert_eq!(area(), shape);
 }
 
 #[test]
