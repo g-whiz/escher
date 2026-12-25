@@ -582,7 +582,7 @@ export component MainWindow inherits Window {
                             }
 
                             Hint {
-                                input: "Ctrl wheel";
+                                input: Platform.os == OperatingSystemType.macos ? "Cmd wheel" : "Ctrl wheel";
                                 effect: "Resize";
                             }
 
@@ -698,7 +698,7 @@ export component MainWindow inherits Window {
                                 }
                             }
                             scroll-event(event) => {
-                                root.scrolled(event.modifiers.control ? Wheel.scale-picture : event.modifiers.shift ? Wheel.turn-picture : Wheel.zoom, self.mouse-x, self.mouse-y, event.delta-y);
+                                root.scrolled(event.modifiers.control ? Wheel.scale-picture : event.modifiers.shift ? Wheel.turn-picture : Wheel.zoom, self.mouse-x, self.mouse-y, event.modifiers.shift && event.delta-y == 0 ? event.delta-x : event.delta-y);
                                 return accept;
                             }
                         }

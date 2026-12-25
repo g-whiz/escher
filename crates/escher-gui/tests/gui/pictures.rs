@@ -110,20 +110,24 @@ fn pointer_and_wheel_change_the_picture_of_the_outlined_tile_and_not_the_view() 
     };
     drag(false);
     assert_ne!(window.get_placement_right().text, "0");
-    let wheel = |key: Key| {
+    let wheel = |key: Key, [delta_x, delta_y]: [f32; 2]| {
         fixture.press(key);
         fixture.send(WindowEvent::PointerScrolled {
             position: at,
-            delta_x: 0.0,
-            delta_y: 60.0,
+            delta_x,
+            delta_y,
         });
         fixture.send(WindowEvent::KeyReleased { text: key.into() });
     };
-    wheel(Key::Control);
+    wheel(Key::Control, [0.0, 60.0]);
     assert_eq!(window.get_placement_scale().text, "105");
-    wheel(Key::Shift);
+    wheel(Key::Shift, [0.0, 60.0]);
     let turn = window.get_placement_angle().text;
     assert!(["5", "-5"].contains(&turn.as_str()), "{turn}");
+    wheel(Key::Shift, [-60.0, 0.0]);
+    assert_eq!(window.get_placement_angle().text, "0");
+    wheel(Key::Shift, [60.0, 0.0]);
+    assert_eq!(window.get_placement_angle().text, turn);
     assert!(!window.get_away_from_home());
     fixture.activate("Reset");
     assert_eq!(window.get_placement_right().text, "0");
