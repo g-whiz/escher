@@ -7,7 +7,7 @@
     <key>CFBundleExecutable</key>
     <string>escher-gui</string>
     <key>CFBundleIdentifier</key>
-    <string>io.github.g-whiz.escher</string>
+    <string>ca.0rchard.escher</string>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>
