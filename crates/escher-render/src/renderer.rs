@@ -8,8 +8,8 @@ use crate::error::{Error, Result, TILE_ROWS};
 use crate::fold::{Fold, PointSize, Wall, fold_carrying};
 use crate::image::Placement;
 use crate::location::{Location, Tile, Tiles};
-use crate::mask::MaskMap;
 use crate::options::{BorderUnit, RenderOptions, Shading, check_rows};
+use crate::picture_map::PictureMap;
 use crate::screen::{Lift, ScreenMap};
 use crate::texture::Shown;
 use crate::view::View;
@@ -89,7 +89,7 @@ pub struct Renderer {
 #[derive(Clone, Debug)]
 enum Tiling {
     Copies {
-        mask: Option<MaskMap>,
+        map: Option<PictureMap>,
     },
     Faces {
         wythoff: Box<Wythoff>,
@@ -98,11 +98,11 @@ enum Tiling {
 }
 
 impl Tiling {
-    fn of(fill: &Fill, domain: &FundamentalDomain) -> Self {
+    fn of(fill: &Fill, domain: &FundamentalDomain, map: &PictureMap) -> Self {
         let wythoff = match fill {
             Fill::One(_) | Fill::Parity(_) | Fill::Cosets(_) => {
                 return Self::Copies {
-                    mask: MaskMap::new(domain),
+                    map: Some(map.clone()),
                 };
             }
             Fill::Wythoff(fill) => fill.wythoff(),
@@ -119,16 +119,16 @@ impl Tiling {
         }
     }
 
-    fn mask(&self) -> Option<&MaskMap> {
+    fn map(&self) -> Option<&PictureMap> {
         match self {
-            Self::Copies { mask } => mask.as_ref(),
+            Self::Copies { map } => map.as_ref(),
             Self::Faces { .. } => None,
         }
     }
 
     fn mark(&self, point: DVec3) -> Option<DVec3> {
         match self {
-            Self::Copies { mask } => mask.as_ref().map(MaskMap::centre),
+            Self::Copies { map } => map.as_ref()?.centre(),
             Self::Faces { wythoff, centres } => Some(centres[wythoff.face_of(point)]),
         }
     }
@@ -185,9 +185,12 @@ impl Renderer {
     /// the hyperbolic model of the options for a hyperbolic domain, the plane
     /// for a Euclidean one, and the ball for a spherical one. It copies what it
     /// needs from the domain, so it keeps no reference to it. For a fill of the
-    /// copies of the domain, it also builds the flat polygon of the domain that
-    /// [`Masks`](crate::Masks) draws, when there is one, and the map that
-    /// carries each point of the domain onto that polygon.
+    /// copies of the domain, it also makes the [`PictureMap`] of the domain,
+    /// which carries each point of the domain onto the flat polygon that
+    /// [`Masks`](crate::Masks) draws. A fill with an image computes that map
+    /// here. With every other fill, the first call that needs it does, which
+    /// is a call of [`locate`](Renderer::locate) or
+    /// [`picture_outline`](Renderer::picture_outline).
     ///
     /// # Errors
     ///
@@ -213,7 +216,30 @@ impl Renderer {
     /// centre of the [`View`] of the options is not a multiple of a point of
     /// the geometry of the domain, or lies farther than 7 from the centre of a
     /// hyperbolic domain or farther than 65 from that of a Euclidean one.
+    ///
+    /// For a coset fill with an image, it returns an error of kind
+    /// [`ErrorKind::Numerical`](crate::ErrorKind::Numerical) when the
+    /// picture map cannot be computed.
     pub fn new(domain: &FundamentalDomain, options: RenderOptions) -> Result<Self> {
+        Self::with_picture_map(domain, options, &PictureMap::new(domain))
+    }
+
+    /// Returns the renderer of [`new`](Renderer::new) with a picture map that
+    /// the caller made for the domain.
+    ///
+    /// Use it for several renderers of one domain, which then share one
+    /// computation of the map. The images are those of [`new`](Renderer::new).
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`new`](Renderer::new), and an error of kind
+    /// [`ErrorKind::InvalidOption`](crate::ErrorKind::InvalidOption) when the
+    /// map was built for another domain.
+    pub fn with_picture_map(
+        domain: &FundamentalDomain,
+        options: RenderOptions,
+        map: &PictureMap,
+    ) -> Result<Self> {
         let corner = options
             .centre
             .map(|position| centre_corner(domain, position))
@@ -237,16 +263,18 @@ impl Renderer {
         {
             return Err(Error::other_whole_face_domain());
         }
-        let tiling = Tiling::of(&options.fill, domain);
+        if !map.fits(domain) {
+            return Err(Error::other_map());
+        }
+        let tiling = Tiling::of(&options.fill, domain, map);
         let shown = match &options.fill {
             Fill::Cosets(fill) => fill
                 .paints()
                 .iter()
                 .map(|paint| {
                     Shown::of(paint.clone(), |image| {
-                        let mask = tiling.mask().ok_or_else(Error::no_mask_polygon)?;
                         Ok(Placement::new(
-                            mask.polygon(),
+                            map.checked()?.polygon(),
                             image.width(),
                             image.height(),
                         ))
@@ -285,7 +313,7 @@ impl Renderer {
             encoding: Encoding::new(),
             linear: Box::new(decode_table()),
             shown: Vec::new(),
-            tiling: Tiling::Copies { mask: None },
+            tiling: Tiling::Copies { map: None },
             tiles: Tiles::none(geometry),
         }
     }
@@ -522,7 +550,8 @@ impl Renderer {
     /// The parameters `width` and `height` are the size of a picture. They
     /// decide only [`Location::picture`], which depends on the shape of the
     /// picture and not on its number of pixels. The picture need not be a paint
-    /// of the fill.
+    /// of the fill. When the width or the height is 0, there is no picture
+    /// point, and the call does not compute the [`PictureMap`].
     ///
     /// The derivative of [`Location::picture`] by the position turns a movement
     /// of the pointer into the change of the offset of a
@@ -570,6 +599,17 @@ impl Renderer {
         ))
     }
 
+    /// Returns whether [`locate`](Renderer::locate) and
+    /// [`picture_outline`](Renderer::picture_outline) can answer without
+    /// computing the [`PictureMap`].
+    ///
+    /// It is always `true` for a fill with an image. Ask it on a thread that
+    /// must not wait, such as that of a window.
+    #[must_use]
+    pub fn is_picture_map_ready(&self) -> bool {
+        self.tiling.map().is_none_or(PictureMap::is_ready)
+    }
+
     /// Returns the outline of the flat polygon through which the tiles of a
     /// paint show a picture of the given size, or `None` where there is none.
     ///
@@ -611,7 +651,12 @@ impl Renderer {
             Fill::Wythoff(_) => return None,
             Fill::WholeFace(fill) => return fill.picture_outline(colour, width, height),
         };
-        let polygon = self.tiling.mask().filter(|_| index < count)?.polygon();
+        let polygon = self
+            .tiling
+            .map()
+            .filter(|_| index < count)?
+            .get()?
+            .polygon();
         Placement::new(polygon, width, height).outline(polygon)
     }
 
@@ -680,7 +725,10 @@ impl Renderer {
     }
 
     fn mask_position(&self, point: DVec3, width: u32, height: u32) -> Option<DVec2> {
-        let mask = self.tiling.mask()?;
+        if width == 0 || height == 0 {
+            return None;
+        }
+        let mask = self.tiling.map()?.get()?;
         Placement::new(mask.polygon(), width, height).relative(mask.map(point)?)
     }
 
@@ -791,7 +839,10 @@ impl Renderer {
         match &self.shown[coset] {
             Shown::Solid(colour) => *colour,
             Shown::Texture(texture) => texture.value(
-                self.tiling.mask().and_then(|mask| mask.map(point)),
+                self.tiling
+                    .map()
+                    .and_then(PictureMap::get)
+                    .and_then(|map| map.map(point)),
                 self.options.background,
                 &self.linear,
             ),
@@ -996,6 +1047,7 @@ mod tests {
     };
     use crate::image::sample;
     use crate::options::{BorderUnit, HyperbolicModel, RenderOptions, Shading};
+    use crate::picture_map::PictureMap;
     use crate::reference::{self, ReferenceExt, count_bound, plane_border_distance};
     use crate::screen::ScreenMap;
     use crate::texture::{PicturePlacement, Shown};
@@ -2297,7 +2349,7 @@ mod tests {
 
     #[test]
     fn image_fill_gives_the_background_where_the_mask_map_or_the_image_has_no_value() {
-        let domain = domain("*732");
+        let domain = domain("*632");
         let colouring = golden_colouring(&domain, "2a");
         let paints = image_paints(&domain, &colouring, 64, &[]);
         let Paint::Image(image) = paints[0].clone() else {
@@ -2325,20 +2377,20 @@ mod tests {
         ] {
             assert_eq!(renderer.coset_colour(0, point), background, "{point}");
         }
-        let (Shown::Texture(texture), Some(mask)) = (&renderer.shown[0], renderer.tiling.mask())
-        else {
+        let (Shown::Texture(texture), Some(mask)) = (
+            &renderer.shown[0],
+            renderer.tiling.map().and_then(PictureMap::get),
+        ) else {
             panic!("the renderer has no texture");
         };
         let placement = texture.placement();
-        let far = hyperbolic::normalize_point(DVec3::new(0.0, -30.0, 31.0))
-            .unwrap_or_else(|error| panic!("{error}"));
+        let far = DVec3::new(0.0, -30.0, 1.0);
         let Some(flat) = mask.map(far) else {
             panic!("{far} has no mask point");
         };
         assert_eq!(placement.inside(placement.position(flat)), None, "{flat}");
         assert_eq!(renderer.coset_colour(0, far), background, "{far}");
-        let centre = hyperbolic::normalize_point(domain.vertices().iter().sum())
-            .unwrap_or_else(|error| panic!("{error}"));
+        let centre = domain.vertices().iter().sum::<DVec3>() / 3.0;
         let value = renderer.coset_colour(0, centre);
         let polygon = mask.polygon();
         let flat_centre = polygon.iter().sum::<DVec2>() / 3.0;

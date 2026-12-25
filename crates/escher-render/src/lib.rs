@@ -105,16 +105,20 @@
 //! square roots, so an image depends on the platform's mathematical library
 //! only through the domain, the viewing rotation, the placement of the view or
 //! of a centre corner, the complex hyperbolic tangent of each sample of the
-//! band model, and the sRGB transfer function.
+//! band model, the conformal map of the pictures of a hyperbolic domain, and
+//! the sRGB transfer function.
 
 mod colour;
+mod conformal;
 mod encode;
 mod error;
 mod fold;
 mod image;
 mod location;
 mod mask;
+mod mirror_tile;
 mod options;
+mod picture_map;
 mod renderer;
 mod screen;
 mod texture;
@@ -130,6 +134,10 @@ mod reference;
 #[path = "../tests/render/golden_images.rs"]
 mod golden_images;
 
+#[cfg(test)]
+#[path = "../tests/render/triangle_map.rs"]
+mod triangle_map;
+
 pub use colour::{Colour, CosetFill, Fill, Paint};
 pub use encode::encode_png;
 pub use error::{Error, ErrorKind, Result};
@@ -138,6 +146,7 @@ pub use image::Image;
 pub use location::{Location, Tile};
 pub use mask::{Mask, Masks};
 pub use options::{BorderUnit, HyperbolicModel, RenderOptions, RenderOptionsBuilder, Shading};
+pub use picture_map::PictureMap;
 pub use renderer::{RenderStats, Renderer};
 pub use texture::PicturePlacement;
 pub use view::View;
@@ -148,9 +157,9 @@ pub use wythoff::{Wythoff, WythoffFill};
 mod tests {
     use super::{
         BorderUnit, Colour, CosetFill, EdgeMeeting, Error, ErrorKind, FaceType, Fill, Fold,
-        HyperbolicModel, Image, Location, Mask, Masks, Paint, PicturePlacement, RenderOptions,
-        RenderOptionsBuilder, RenderStats, Renderer, Shading, Tile, View, WholeFace, WholeFaceFill,
-        Wythoff, WythoffFill,
+        HyperbolicModel, Image, Location, Mask, Masks, Paint, PictureMap, PicturePlacement,
+        RenderOptions, RenderOptionsBuilder, RenderStats, Renderer, Shading, Tile, View, WholeFace,
+        WholeFaceFill, Wythoff, WythoffFill,
     };
 
     fn assert_auto_traits<T: Send + Sync + 'static>() {}
@@ -172,6 +181,7 @@ mod tests {
         assert_auto_traits::<Renderer>();
         assert_auto_traits::<RenderStats>();
         assert_auto_traits::<View>();
+        assert_auto_traits::<PictureMap>();
         assert_auto_traits::<PicturePlacement>();
         assert_auto_traits::<Location>();
         assert_auto_traits::<Tile>();

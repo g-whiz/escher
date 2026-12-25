@@ -8,9 +8,12 @@ use escher_signature::Geometry;
 use glam::{DMat3, DVec2, DVec3};
 
 use crate::colour::{Colour, checked_presentation, encode};
-use crate::error::{Error, MASKS, RENDER_MASK, Result};
+use crate::conformal::Conformal;
+use crate::error::{Error, MASKS, MapFault, RENDER_MASK, Result};
 use crate::image::Placement;
+use crate::mirror_tile::MirrorTile;
 use crate::options::{check_rows, check_size};
+use crate::picture_map::PictureMap;
 
 pub(crate) const MASK_GRID: u32 = 4;
 
@@ -96,14 +99,27 @@ impl Masks {
     /// their marked ends. It keeps no reference to the domain.
     ///
     /// The flat polygon of a Euclidean domain is the domain itself. A
-    /// hyperbolic or spherical triangle of mirrors becomes a flat triangle
-    /// that keeps a right angle where it has one, and the angle of the next
-    /// smallest corner order. A hyperbolic polygon of mirrors with four or
-    /// more sides, and its rotation domain, becomes its picture in the Klein
-    /// model, centred on the domain. A rotation domain built from a triangle
-    /// becomes the flat triangle of that triangle together with its mirror
-    /// image. A domain with fewer than three sides, and a domain whose flat
-    /// triangle would have a corner of zero, such as `*222`, has no polygon.
+    /// spherical triangle of mirrors becomes a flat triangle that keeps a
+    /// right angle where it has one, and the angle of the next smallest corner
+    /// order. A hyperbolic polygon of mirrors becomes the image of the domain
+    /// under a conformal map, which keeps every angle inside the domain. Among
+    /// the polygons that such a map can give, with every exterior angle at
+    /// least 0.1 radians, it is the one with the least sum of two parts. The
+    /// first is the variance of the logarithm of the scale of the map over
+    /// sample points spread over the domain, 49 for each side. The second is
+    /// one thousandth of the sum of the squares of the exterior angles.
+    ///
+    /// The size and the position of the polygon of a hyperbolic domain are
+    /// those that lay its vertices closest to given places. For a triangle,
+    /// these are the vertices of the flat triangle that a spherical triangle
+    /// with the same corner orders would become by the rule above. For a
+    /// polygon with more sides, they are the vertices of the domain in the
+    /// [Klein model](crate::HyperbolicModel::Klein).
+    ///
+    /// A rotation domain becomes the flat polygon of the domain that it
+    /// doubles together with its mirror image. A domain with fewer than three
+    /// sides, and a domain whose flat triangle would have a corner of zero,
+    /// such as `*222`, has no polygon.
     ///
     /// # Errors
     ///
@@ -112,12 +128,16 @@ impl Masks {
     /// first of these causes: the domain has no side presentation, the number
     /// of generators of the colouring differs from the number of sides of the
     /// domain, a relator of the side presentation does not return some coset
-    /// of the colouring to itself, or the domain has no flat polygon.
+    /// of the colouring to itself, or the domain has no flat polygon. Returns
+    /// an error of kind [`ErrorKind::Numerical`](crate::ErrorKind::Numerical)
+    /// when the polygon cannot be computed.
     pub fn new(domain: &FundamentalDomain, colouring: &Colouring) -> Result<Self> {
         checked_presentation(domain, colouring).map_err(|error| error.during(MASKS))?;
-        let polygon = MaskMap::new(domain)
-            .ok_or_else(|| Error::no_mask_polygon().during(MASKS))?
-            .polygon;
+        let polygon = PictureMap::new(domain)
+            .checked()
+            .map_err(|error| error.during(MASKS))?
+            .polygon()
+            .to_vec();
         Ok(Self {
             polygon,
             colours: colouring.table().index(),
@@ -583,13 +603,49 @@ fn code_colour(class: usize, total: usize) -> [u8; 3] {
     channels.map(|channel: f64| (255.0 * channel).round() as u8)
 }
 
-fn to_f64(value: usize) -> f64 {
+pub(crate) fn to_f64(value: usize) -> f64 {
     f64::from(u32::try_from(value).unwrap_or(u32::MAX))
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct MaskMap {
-    geometry: Geometry,
+pub(crate) enum MaskMap {
+    Conformal(Box<Conformal>),
+    Radial(Radial),
+}
+
+impl MaskMap {
+    pub(crate) fn new(
+        domain: &FundamentalDomain,
+        plan: &MaskPlan,
+    ) -> core::result::Result<Self, MapFault> {
+        match &plan.hyperbolic {
+            Some(tile) => {
+                Conformal::new(tile, &plan.outline).map(|map| Self::Conformal(Box::new(map)))
+            }
+            None => Radial::new(domain, plan.centre, plan.outline.clone())
+                .map(Self::Radial)
+                .ok_or(MapFault::NotFinite),
+        }
+    }
+
+    pub(crate) fn polygon(&self) -> &[DVec2] {
+        match self {
+            Self::Conformal(map) => map.polygon(),
+            Self::Radial(map) => &map.polygon,
+        }
+    }
+
+    pub(crate) fn map(&self, point: DVec3) -> Option<DVec2> {
+        match self {
+            Self::Conformal(map) => map.map(point),
+            Self::Radial(map) => map.map(point),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Radial {
+    is_spherical: bool,
     centre: DVec3,
     chart_centre: DVec3,
     covectors: Vec<DVec3>,
@@ -600,12 +656,10 @@ pub(crate) struct MaskMap {
     flat_centre: DVec2,
 }
 
-impl MaskMap {
-    pub(crate) fn new(domain: &FundamentalDomain) -> Option<Self> {
+impl Radial {
+    fn new(domain: &FundamentalDomain, centre: DVec3, polygon: Vec<DVec2>) -> Option<Self> {
         let geometry = domain.geometry();
         let vertices = domain.vertices().to_vec();
-        let centre = vertex_centre(geometry, &vertices)?;
-        let polygon = mask_polygon(domain, centre)?;
         let covectors = domain.sides().iter().map(|side| side.covector()).collect();
         let count = vertices.len();
         let flat_centre = polygon.iter().sum::<DVec2>() / to_f64(count);
@@ -619,7 +673,7 @@ impl MaskMap {
             })
             .collect();
         let mut map = Self {
-            geometry,
+            is_spherical: geometry == Geometry::Spherical,
             centre,
             chart_centre: DVec3::ZERO,
             covectors,
@@ -638,27 +692,19 @@ impl MaskMap {
         Some(map)
     }
 
-    pub(crate) fn centre(&self) -> DVec3 {
-        self.centre
-    }
-
-    pub(crate) fn polygon(&self) -> &[DVec2] {
-        &self.polygon
-    }
-
     fn turn(&self, first: DVec3, second: DVec3) -> f64 {
-        match self.geometry {
-            Geometry::Hyperbolic | Geometry::Euclidean => {
-                first.truncate().perp_dot(second.truncate())
-            }
-            Geometry::Spherical => self.centre.dot(first.cross(second)),
+        if self.is_spherical {
+            self.centre.dot(first.cross(second))
+        } else {
+            first.truncate().perp_dot(second.truncate())
         }
     }
 
     fn chart(&self, point: DVec3) -> Option<DVec3> {
-        let divisor = match self.geometry {
-            Geometry::Hyperbolic | Geometry::Euclidean => point.z,
-            Geometry::Spherical => self.centre.dot(point),
+        let divisor = if self.is_spherical {
+            self.centre.dot(point)
+        } else {
+            point.z
         };
         if divisor.is_nan() || divisor <= 0.0 {
             return None;
@@ -667,7 +713,7 @@ impl MaskMap {
         chart.is_finite().then_some(chart)
     }
 
-    pub(crate) fn map(&self, point: DVec3) -> Option<DVec2> {
+    fn map(&self, point: DVec3) -> Option<DVec2> {
         let chart = self.chart(point)?;
         if chart == self.chart_centre {
             return Some(self.flat_centre);
@@ -686,22 +732,21 @@ impl MaskMap {
         }
         let parameter = -covector.dot(self.chart_centre) / rate;
         let boundary = self.chart_centre + parameter * ray;
-        let boundary = match self.geometry {
-            Geometry::Hyperbolic => hyperbolic::normalize_point(boundary).ok()?,
-            Geometry::Spherical => spherical::normalize_point(boundary).ok()?,
-            Geometry::Euclidean => boundary,
-        };
         let previous = (side + count - 1) % count;
-        let fraction = (distance(self.geometry, self.vertices[previous], boundary)
-            / self.lengths[side])
-            .clamp(0.0, 1.0);
+        let start = self.vertices[previous];
+        let along = if self.is_spherical {
+            spherical::distance(start, spherical::normalize_point(boundary).ok()?)
+        } else {
+            euclidean::distance(start, boundary)
+        };
+        let fraction = (along / self.lengths[side]).clamp(0.0, 1.0);
         let flat =
             self.polygon[previous] + fraction * (self.polygon[side] - self.polygon[previous]);
         Some(self.flat_centre + (flat - self.flat_centre) / parameter)
     }
 }
 
-fn vertex_centre(geometry: Geometry, vertices: &[DVec3]) -> Option<DVec3> {
+pub(crate) fn vertex_centre(geometry: Geometry, vertices: &[DVec3]) -> Option<DVec3> {
     let sum: DVec3 = vertices.iter().sum();
     match geometry {
         Geometry::Hyperbolic => hyperbolic::normalize_point(sum).ok(),
@@ -723,50 +768,49 @@ pub(crate) fn projected(matrix: DMat3, point: DVec3) -> Option<DVec2> {
     (image.z > 0.0).then(|| image.truncate() / image.z)
 }
 
-fn mask_polygon(domain: &FundamentalDomain, centre: DVec3) -> Option<Vec<DVec2>> {
-    let sides = domain.sides();
-    let mirrors = sides
-        .iter()
-        .all(|side| matches!(side.kind(), PairingKind::Mirror));
-    let vertices = domain.vertices();
-    let angles = domain.corner_angles();
-    match (domain.geometry(), sides.len(), mirrors) {
-        (Geometry::Euclidean, 3.., _) => Some(
-            vertices
-                .iter()
-                .map(|vertex| DVec2::new(vertex.x, vertex.y))
-                .collect(),
-        ),
-        (Geometry::Hyperbolic | Geometry::Spherical, 3, true) => {
-            flat_triangle([angles[0], angles[1], angles[2]]).map(Vec::from)
+#[derive(Clone, Debug)]
+pub(crate) struct MaskPlan {
+    pub(crate) centre: DVec3,
+    pub(crate) outline: Vec<DVec2>,
+    hyperbolic: Option<MirrorTile>,
+}
+
+impl MaskPlan {
+    pub(crate) fn of(domain: &FundamentalDomain) -> Option<Self> {
+        let vertices = domain.vertices();
+        let centre = vertex_centre(domain.geometry(), vertices)?;
+        if domain.geometry() == Geometry::Euclidean {
+            let position = |vertex: &DVec3| DVec2::new(vertex.x, vertex.y);
+            return (vertices.len() >= 3).then(|| Self {
+                centre,
+                outline: vertices.iter().map(position).collect(),
+                hyperbolic: None,
+            });
         }
-        (Geometry::Hyperbolic, 4.., true) | (Geometry::Hyperbolic, 6.., false) => {
-            let recentre = hyperbolic::inverse(hyperbolic::translation(centre));
-            vertices
-                .iter()
-                .map(|&vertex| projected(recentre, vertex))
-                .collect()
-        }
-        (Geometry::Hyperbolic | Geometry::Spherical, 4, false) => {
-            let [first, second, third] =
-                flat_triangle([angles[0] / 2.0, angles[2] / 2.0, angles[3]])?;
-            Some(vec![first, reflect(third, first, second), second, third])
-        }
-        _ => None,
+        let tile = MirrorTile::of(domain)?;
+        let is_hyperbolic = domain.geometry() == Geometry::Hyperbolic;
+        let outline = match tile.corners() {
+            [first, second, third] => {
+                tile.unfolded(&flat_triangle([first.order, second.order, third.order])?)
+            }
+            _ if is_hyperbolic => {
+                let recentre = hyperbolic::inverse(hyperbolic::translation(centre));
+                vertices
+                    .iter()
+                    .map(|&vertex| projected(recentre, vertex))
+                    .collect::<Option<_>>()?
+            }
+            _ => return None,
+        };
+        Some(Self {
+            centre,
+            outline,
+            hyperbolic: is_hyperbolic.then_some(tile),
+        })
     }
 }
 
-#[expect(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "the rounded quotient of pi and a corner angle is a corner order from 1 to a few hundred, and a cast saturates any other value"
-)]
-pub(crate) fn corner_order(angle: f64) -> u32 {
-    (PI / angle).round() as u32
-}
-
-fn flat_triangle(angles: [f64; 3]) -> Option<[DVec2; 3]> {
-    let orders = angles.map(corner_order);
+fn flat_triangle(orders: [u32; 3]) -> Option<[DVec2; 3]> {
     let [first, second, third] = orders.map(|order| PI / f64::from(order));
     let [vertex_0, vertex_1, vertex_2] = match orders {
         [_, 3..=u32::MAX, 2] => [PI - second - third, second, third],
@@ -782,18 +826,12 @@ fn flat_triangle(angles: [f64; 3]) -> Option<[DVec2; 3]> {
     Some([DVec2::X, DVec2::new(reach * cos, reach * sin), DVec2::ZERO])
 }
 
-fn reflect(point: DVec2, start: DVec2, end: DVec2) -> DVec2 {
-    let direction = end - start;
-    let foot = start + direction * ((point - start).dot(direction) / direction.length_squared());
-    2.0 * foot - point
-}
-
 #[cfg(test)]
 mod tests {
     use std::collections::{BTreeSet, HashSet};
     use std::sync::LazyLock;
 
-    use escher_domain::{FundamentalDomain, PairingKind};
+    use escher_domain::{FundamentalDomain, PairingKind, Side};
     use escher_geometry::{hyperbolic, spherical};
     use escher_group::{Colouring, ColouringSet, IndexLimit, SearchBudget, colourings_of_index};
     use escher_signature::Geometry;
@@ -801,21 +839,24 @@ mod tests {
     use proptest::prelude::{ProptestConfig, any, prop, prop_assert, proptest};
 
     use super::{
-        Edge, EdgeStyle, MASK_GRID, Mask, MaskMap, Masks, Split, Tick, code_colour,
-        neighbour_pairs, sample_colour, seam_classes,
+        Edge, EdgeStyle, MASK_GRID, Mask, MaskMap, Masks, Split, Tick, code_colour, edge_styles,
+        neighbour_pairs, sample_colour, seam_classes, to_f64, vertex_centre,
     };
     use crate::colour::{Colour, CosetFill, Fill, Paint, decode_table};
     use crate::fold::fold;
     use crate::golden_images::SEVERAL_SET;
     use crate::golden_images::{
-        GOLDEN_SIZE, MASK_GOLDEN_IMAGES, arrangements, arrangements_with, colouring,
+        GOLDEN_SIZE, MASK_GOLDEN_IMAGES, arrangements, arrangements_with, colouring, corner_order,
         domain_with_settings, exact_face, exact_mask, exact_pictures, golden_colouring, gradient,
         least_arrangements, marks_text, mask_domains, mask_rule, picture_arrangements,
         picture_tilings, renderer, several_face, several_firsts, texel_index, whole_face,
     };
     use crate::image::{Image, Placement, sample};
+    use crate::mirror_tile::reflect;
     use crate::options::RenderOptions;
+    use crate::picture_map::PictureMap;
     use crate::reference::{ExactMask, ExactPlacement, Flat, MaskRule};
+    use crate::triangle_map::extent;
     use crate::whole_face::{
         EdgeMeeting, PICTURE_COUNTS, WHOLE_FACE_SET, face_mask_styles, uniform_firsts,
     };
@@ -824,15 +865,64 @@ mod tests {
     static DOMAINS: LazyLock<Vec<(String, FundamentalDomain)>> = LazyLock::new(mask_domains);
 
     fn mask_map(name: &str, domain: &FundamentalDomain) -> MaskMap {
-        MaskMap::new(domain).unwrap_or_else(|| panic!("{name} has no mask polygon"))
+        PictureMap::new(domain)
+            .checked()
+            .unwrap_or_else(|error| panic!("{name}: {error}"))
+            .clone()
     }
 
-    fn extent(polygon: &[DVec2]) -> f64 {
-        let (low, high) = polygon.iter().fold(
-            (DVec2::INFINITY, DVec2::NEG_INFINITY),
-            |(low, high), &vertex| (low.min(vertex), high.max(vertex)),
-        );
-        (high - low).max_element()
+    static RADIAL_DOMAINS: LazyLock<Vec<&(String, FundamentalDomain)>> = LazyLock::new(|| {
+        DOMAINS
+            .iter()
+            .filter(|(_, domain)| domain.geometry() != Geometry::Hyperbolic)
+            .collect()
+    });
+
+    struct Chart<'a> {
+        geometry: Geometry,
+        vertices: &'a [DVec3],
+        centre: DVec3,
+    }
+
+    impl<'a> Chart<'a> {
+        fn of(domain: &'a FundamentalDomain) -> Self {
+            let geometry = domain.geometry();
+            let vertices = domain.vertices();
+            Self {
+                geometry,
+                vertices,
+                centre: vertex_centre(geometry, vertices).expect("the domain has a centre"),
+            }
+        }
+
+        fn flat(&self, point: DVec3) -> DVec3 {
+            match self.geometry {
+                Geometry::Hyperbolic | Geometry::Euclidean => point / point.z,
+                Geometry::Spherical => point / self.centre.dot(point),
+            }
+        }
+
+        fn on_side(&self, side: usize, fraction: f64) -> DVec3 {
+            let count = self.vertices.len();
+            let start = self.flat(self.vertices[(side + count - 1) % count]);
+            start.lerp(self.flat(self.vertices[side]), fraction)
+        }
+
+        fn near_side(&self, side: usize, offset: f64) -> DVec3 {
+            let count = self.vertices.len();
+            let [start, end, centre] = [
+                self.vertices[(side + count - 1) % count],
+                self.vertices[side],
+                self.centre,
+            ]
+            .map(|point| self.flat(point));
+            let middle = (start + end) / 2.0;
+            uncharted(self.geometry, middle + offset * (middle - centre))
+        }
+    }
+
+    fn mean(polygon: &[DVec2]) -> DVec2 {
+        polygon.iter().sum::<DVec2>() / to_f64(polygon.len())
     }
 
     fn approximate(reference: &mut Reference, flat: &[astro_float_num::BigFloat; 2]) -> DVec2 {
@@ -911,6 +1001,38 @@ mod tests {
         }
     }
 
+    fn outline_of(domain: &FundamentalDomain) -> Vec<DVec2> {
+        let angles = domain.corner_angles();
+        let is_mirror = |side: &Side| matches!(side.kind(), PairingKind::Mirror);
+        let is_whole = domain.sides().iter().all(is_mirror);
+        let own = match (angles.len(), is_whole) {
+            (3, true) => [angles[0], angles[1], angles[2]],
+            (4, false) => [angles[0] / 2.0, angles[2] / 2.0, angles[3]],
+            _ => {
+                let recentre = hyperbolic::translation(Chart::of(domain).centre);
+                let place = hyperbolic::inverse(recentre);
+                return domain
+                    .vertices()
+                    .iter()
+                    .map(|&vertex| place * vertex)
+                    .map(|vertex| vertex.truncate() / vertex.z)
+                    .collect();
+            }
+        };
+        let [first, second, third] = table_angles(own.map(corner_order));
+        let triangle = [
+            DVec2::X,
+            first.sin() / second.sin() * DVec2::from_angle(third),
+            DVec2::ZERO,
+        ];
+        let [start, end, last] = triangle;
+        if is_whole {
+            triangle.to_vec()
+        } else {
+            vec![start, reflect(last, start, end), end, last]
+        }
+    }
+
     fn check_rule(
         reference: &mut Reference,
         name: &str,
@@ -925,6 +1047,20 @@ mod tests {
                 assert_eq!(*flat, DVec2::new(vertex.x, vertex.y), "{name}");
             }
             return 0;
+        }
+        if rule == MaskRule::Conformal {
+            let outline = outline_of(domain);
+            let middle = mean(polygon);
+            let mut gaps = [(mean(&outline) - middle).length(), 0.0, 0.0];
+            for (&flat, &wanted) in polygon.iter().zip(&outline) {
+                gaps[1] += (flat - middle).dot(wanted - flat);
+                gaps[2] += (flat - middle).perp_dot(wanted - flat);
+            }
+            assert!(
+                gaps.iter().all(|gap| gap.abs() <= POLYGON_TOLERANCE),
+                "{name}: the polygon is not laid on its outline, {gaps:?}"
+            );
+            return 2;
         }
         let exact = exact_mask(reference, domain);
         for (vertex, (flat, expected)) in polygon.iter().zip(&exact.polygon).enumerate() {
@@ -941,7 +1077,7 @@ mod tests {
         let (index, orders, triangle) = match rule {
             MaskRule::Triangle(orders) => (1, orders, [polygon[0], polygon[1], polygon[2]]),
             MaskRule::Double(orders) => {
-                let mirrored = super::reflect(polygon[3], polygon[0], polygon[2]);
+                let mirrored = reflect(polygon[3], polygon[0], polygon[2]);
                 let gap = (mirrored - polygon[1]).abs().max_element() / size;
                 worst[2] = worst[2].max(gap);
                 assert!(
@@ -950,7 +1086,7 @@ mod tests {
                 );
                 (3, orders, [polygon[0], polygon[2], polygon[3]])
             }
-            MaskRule::Klein | MaskRule::Plane => return 2,
+            MaskRule::Conformal | MaskRule::Plane => return 2,
         };
         for (vertex, expected) in table_angles(orders).into_iter().enumerate() {
             let angle = corner_angle(
@@ -970,21 +1106,22 @@ mod tests {
     fn check_centres(name: &str, domain: &FundamentalDomain, map: &MaskMap) {
         let polygon = map.polygon();
         let count = polygon.len();
+        let centre = Chart::of(domain).centre;
         for (side, data) in domain.sides().iter().enumerate() {
             assert!(
-                data.covector().dot(map.centre) < 0.0,
+                data.covector().dot(centre) < 0.0,
                 "{name}: the centre is not strictly inside side {side}"
             );
             let start = polygon[(side + count - 1) % count];
             assert!(
-                (polygon[side] - start).perp_dot(map.flat_centre - start) > 0.0,
+                (polygon[side] - start).perp_dot(mean(polygon) - start) > 0.0,
                 "{name}: the flat centre is not strictly inside edge {side}"
             );
         }
         if domain.geometry() == Geometry::Spherical {
             for (index, vertex) in domain.vertices().iter().enumerate() {
                 assert!(
-                    map.centre.dot(*vertex) > 0.0,
+                    centre.dot(*vertex) > 0.0,
                     "{name}: vertex {index} lies outside the chart"
                 );
             }
@@ -1019,22 +1156,18 @@ mod tests {
 
     const VERTEX_ROUND_TRIP_TOLERANCE: f64 = 2.1e-4;
 
-    fn chart_point(map: &MaskMap, weights: &[f64]) -> DVec3 {
-        let charts: Vec<DVec3> = map
+    fn chart_point(domain: &FundamentalDomain, weights: &[f64]) -> DVec3 {
+        let chart = Chart::of(domain);
+        let count = chart.vertices.len();
+        let total: f64 = weights.iter().take(count).sum();
+        let sum = chart
             .vertices
             .iter()
-            .map(|&vertex| match map.geometry {
-                Geometry::Hyperbolic | Geometry::Euclidean => vertex / vertex.z,
-                Geometry::Spherical => vertex / map.centre.dot(vertex),
-            })
-            .collect();
-        let total: f64 = weights.iter().take(charts.len()).sum();
-        let chart = charts
-            .iter()
             .zip(weights)
-            .fold(DVec3::ZERO, |sum, (&chart, &weight)| sum + weight * chart)
-            / total;
-        uncharted(map.geometry, chart)
+            .fold(DVec3::ZERO, |sum, (&vertex, &weight)| {
+                sum + weight * chart.flat(vertex)
+            });
+        uncharted(chart.geometry, sum / total)
     }
 
     fn inside_polygon(polygon: &[DVec2], point: DVec2) -> f64 {
@@ -1071,9 +1204,9 @@ mod tests {
             index in any::<prop::sample::Index>(),
             weights in prop::collection::vec(1e-3..1.0_f64, 14),
         ) {
-            let (name, domain) = index.get(&DOMAINS);
+            let (name, domain) = index.get(&RADIAL_DOMAINS);
             let map = mask_map(name, domain);
-            let point = chart_point(&map, &weights);
+            let point = chart_point(domain, &weights);
             let mut reference = Reference::new();
             let exact = exact_mask(&mut reference, domain);
             let (outside, error) = round_trip_error(&mut reference, &exact, &map, point)
@@ -1093,20 +1226,21 @@ mod tests {
 
     fn vertex_round_trips(
         reference: &mut Reference,
-        name: &str,
+        (name, domain): &(String, FundamentalDomain),
         map: &MaskMap,
         exact: &ExactMask,
         worst: &mut Worst,
     ) {
-        assert_eq!(map.map(map.centre), Some(map.flat_centre), "{name}");
-        let (_, centre_error) = round_trip_error(reference, exact, map, map.centre)
+        let centre = Chart::of(domain).centre;
+        assert_eq!(map.map(centre), Some(mean(map.polygon())), "{name}");
+        let (_, centre_error) = round_trip_error(reference, exact, map, centre)
             .unwrap_or_else(|failure| panic!("{name}: {failure}"));
         worst.centre = worst.centre.max(centre_error);
         assert!(
             centre_error <= ROUND_TRIP_TOLERANCE,
             "{name}: the centre returns {centre_error:e} away"
         );
-        for (index, &vertex) in map.vertices.iter().enumerate() {
+        for (index, &vertex) in domain.vertices().iter().enumerate() {
             let (outside, error) = round_trip_error(reference, exact, map, vertex)
                 .unwrap_or_else(|failure| panic!("{name}: {failure}"));
             worst.outside = worst.outside.max(outside);
@@ -1130,13 +1264,14 @@ mod tests {
     fn mask_map_carries_the_vertices_and_the_centre_to_their_flat_points_and_back() {
         let mut reference = Reference::new();
         let mut worst = Worst::default();
-        for (name, domain) in DOMAINS.iter() {
+        for &scene in RADIAL_DOMAINS.iter() {
+            let (name, domain) = scene;
             let map = mask_map(name, domain);
             let exact = exact_mask(&mut reference, domain);
-            vertex_round_trips(&mut reference, name, &map, &exact, &mut worst);
+            vertex_round_trips(&mut reference, scene, &map, &exact, &mut worst);
         }
         report_vertex_round_trips(&worst);
-        assert!(worst.compared >= 300, "{}", worst.compared);
+        assert!(worst.compared >= 200, "{}", worst.compared);
     }
 
     const EDGE_FRACTION_TOLERANCE: f64 = 1.25e-5;
@@ -1177,7 +1312,7 @@ mod tests {
         const TOLERANCE: f64 = EDGE_FRACTION_TOLERANCE;
         let mut reference = Reference::new();
         let (mut worst, mut compared) = (0.0_f64, 0);
-        for (name, domain) in DOMAINS.iter() {
+        for (name, domain) in RADIAL_DOMAINS.iter() {
             let map = mask_map(name, domain);
             let exact = exact_mask(&mut reference, domain);
             compared += edge_fraction_gaps(&mut reference, name, &map, &exact, &mut worst);
@@ -1185,7 +1320,7 @@ mod tests {
         println!(
             "{compared} points of the sides: {worst:e} from their edges, allowed {TOLERANCE:e}"
         );
-        assert!(compared >= 1500, "{compared}");
+        assert!(compared >= 1000, "{compared}");
     }
 
     #[test]
@@ -1198,18 +1333,18 @@ mod tests {
         {
             let map = mask_map(name, domain);
             let size = extent(map.polygon());
-            let count = map.vertices.len();
-            let mut points = vec![map.centre];
+            let count = domain.vertices().len();
+            let mut points = vec![Chart::of(domain).centre];
             for first in 0..count {
                 for second in 0..count {
                     for weight in [0.1, 0.5, 0.9] {
                         let mut weights = vec![0.05; count];
                         weights[first] += weight;
                         weights[second] += 1.0 - weight;
-                        points.push(chart_point(&map, &weights));
+                        points.push(chart_point(domain, &weights));
                     }
                 }
-                points.push(map.vertices[first]);
+                points.push(domain.vertices()[first]);
             }
             for point in points {
                 let flat = map
@@ -1237,10 +1372,6 @@ mod tests {
                 [DVec3::new(0.0, 5e-324, 0.0), DVec3::new(0.0, -5e-324, 0.0)],
             ),
             (
-                "*22222 cornerpair1.length 3.5 cornerpair2.length 3.5",
-                [DVec3::new(1e-310, 0.0, 0.0), DVec3::new(0.0, -1e-310, 0.0)],
-            ),
-            (
                 "*522",
                 [DVec3::new(1e-310, 0.0, 0.0), DVec3::new(-1e-310, 0.0, 0.0)],
             ),
@@ -1250,9 +1381,11 @@ mod tests {
                 panic!("{name} is not a mask domain");
             };
             let map = mask_map(name, domain);
+            let chart = Chart::of(domain);
+            let centre = chart.flat(chart.centre);
             for step in steps {
-                let point = map.chart_centre + step;
-                assert_ne!(point, map.chart_centre, "{name}: {step}");
+                let point = centre + step;
+                assert_ne!(point, centre, "{name}: {step}");
                 assert_eq!(uncharted(domain.geometry(), point), point, "{name}: {step}");
                 assert_eq!(map.map(point), None, "{name}: {point}");
             }
@@ -1287,6 +1420,27 @@ mod tests {
     fn pixel(pixels: &[u8], width: u32, column: u32, row: u32) -> [u8; 3] {
         let start = usize::try_from(3 * (row * width + column)).unwrap_or(usize::MAX);
         [pixels[start], pixels[start + 1], pixels[start + 2]]
+    }
+
+    #[test]
+    fn no_flat_polygon_has_three_edges_in_one_line() {
+        let mut straight = 0;
+        for (name, domain) in DOMAINS.iter() {
+            let map = mask_map(name, domain);
+            let halves: Vec<[usize; 2]> = Split::all(map.polygon())
+                .into_iter()
+                .map(|split| split.halves)
+                .collect();
+            for [first, second] in &halves {
+                assert!(
+                    halves.iter().all(|[other, _]| other != second),
+                    "{name}: three edges in one line, at the edges {first} and {second}"
+                );
+            }
+            straight += halves.len();
+        }
+        println!("{straight} vertices lie between two edges in one line");
+        assert!(straight >= 10, "{straight}");
     }
 
     #[test]
@@ -1491,7 +1645,7 @@ mod tests {
             .collect::<Vec<_>>();
         let mut scenes = 0;
         for (name, domain) in named.iter().chain(DOMAINS.iter()) {
-            let polygon = mask_map(name, domain).polygon;
+            let polygon = mask_map(name, domain).polygon().to_vec();
             let flat = flat_vertices(&polygon);
             let splits = Split::all(&polygon);
             let halves: Vec<_> = splits.iter().flat_map(|split| split.halves).collect();
@@ -2137,8 +2291,7 @@ mod tests {
             list.push(colouring(domain, "1a"));
             for colouring in &list {
                 let id = colouring.id();
-                let masks = masks_of(name, domain, colouring);
-                let styles = &masks.edges;
+                let styles = &edge_styles(domain, colouring);
                 let total = styles.iter().map(|style| style.class).max().unwrap_or(0) + 1;
                 let firsts: Vec<usize> = (0..total)
                     .map(|class| {
@@ -2340,15 +2493,11 @@ mod tests {
         name: &str,
         domain: &FundamentalDomain,
         colouring: &Colouring,
-        map: &MaskMap,
     ) -> (Vec<BTreeSet<(usize, usize)>>, usize) {
         const OFFSET: f64 = 1e-3;
         let sides = domain.sides();
         let count = sides.len();
-        let near = |side: usize, offset: f64| {
-            let middle = (map.charts[(side + count - 1) % count] + map.charts[side]) / 2.0;
-            uncharted(map.geometry, middle + offset * (middle - map.chart_centre))
-        };
+        let chart = Chart::of(domain);
         let mut observed: Vec<BTreeSet<(usize, usize)>> = vec![BTreeSet::new(); count];
         let mut tiles = HashSet::new();
         for point in seam_samples(domain) {
@@ -2364,8 +2513,10 @@ mod tests {
                 })
             };
             for (side, pairs) in observed.iter_mut().enumerate() {
-                let inside = folded_colour(domain, colouring, place(near(side, -OFFSET)));
-                let outside = folded_colour(domain, colouring, place(near(side, OFFSET)));
+                let inside =
+                    folded_colour(domain, colouring, place(chart.near_side(side, -OFFSET)));
+                let outside =
+                    folded_colour(domain, colouring, place(chart.near_side(side, OFFSET)));
                 if let (Some((same, ..)), Some((across, ..))) = (inside, outside) {
                     assert_eq!(
                         same, colour,
@@ -2391,7 +2542,6 @@ mod tests {
     }
 
     fn seam_values(
-        reference: &mut Reference,
         name: &str,
         domain: &FundamentalDomain,
         colouring: &Colouring,
@@ -2416,8 +2566,16 @@ mod tests {
         let placement = Placement::new(map.polygon(), SEAM_IMAGE, SEAM_IMAGE);
         let table = decode_table();
         let masks = masks_of(name, domain, colouring);
-        let exact = exact_mask(reference, domain);
         let polygon = map.polygon();
+        let chart = Chart::of(domain);
+        let fraction_of_edge = |side: usize, point: DVec3| {
+            let start = polygon[(side + count - 1) % count];
+            let edge = polygon[side] - start;
+            let flat = map
+                .map(point)
+                .unwrap_or_else(|| panic!("{name}: side {side} has no mask point"));
+            (flat - start).dot(edge) / edge.length_squared()
+        };
         let value_on_edge = |colour: usize, side: usize, fraction: f64| {
             let start = polygon[(side + count - 1) % count];
             let flat = start + fraction * (polygon[side] - start);
@@ -2433,14 +2591,12 @@ mod tests {
             let partner = data.partner();
             for quarters in 1..=3 {
                 let fraction = f64::from(quarters) / 4.0;
-                let on_side = exact.along_side(reference, side, &num(fraction));
-                let chart = map
-                    .chart(exact_point(reference, &on_side))
-                    .unwrap_or_else(|| panic!("{name}: side {side} leaves the chart"));
-                let step = 1e-7 * (chart - map.chart_centre);
-                let inside = uncharted(map.geometry, chart - step);
+                let place = chart.on_side(side, fraction);
+                let fraction = fraction_of_edge(side, uncharted(chart.geometry, place));
+                let step = 1e-7 * (place - chart.flat(chart.centre));
+                let inside = uncharted(chart.geometry, place - step);
                 let Some((_, path, folded)) =
-                    folded_colour(domain, colouring, uncharted(map.geometry, chart + step))
+                    folded_colour(domain, colouring, uncharted(chart.geometry, place + step))
                 else {
                     panic!("{name}: the point across side {side} does not fold");
                 };
@@ -2483,12 +2639,11 @@ mod tests {
 
     #[test]
     fn seams_pair_the_colours_of_the_closure_and_match_the_masks_laid_edge_to_edge() {
-        let mut reference = Reference::new();
         let (mut tiles, mut pairs, mut values, mut worst) = (0, 0, 0, 0.0_f64);
         for (name, domain, colouring) in seam_scenes() {
             let map = mask_map(&name, &domain);
             let count = domain.sides().len();
-            let (observed, seen) = observed_pairs(&name, &domain, &colouring, &map);
+            let (observed, seen) = observed_pairs(&name, &domain, &colouring);
             for (side, found) in observed.iter().enumerate() {
                 let closure: BTreeSet<(usize, usize)> = neighbour_pairs(&colouring, side, count)
                     .into_iter()
@@ -2497,7 +2652,7 @@ mod tests {
                 pairs += closure.len();
             }
             tiles += seen;
-            let (compared, gap) = seam_values(&mut reference, &name, &domain, &colouring, &map);
+            let (compared, gap) = seam_values(&name, &domain, &colouring, &map);
             values += compared;
             worst = worst.max(gap);
         }

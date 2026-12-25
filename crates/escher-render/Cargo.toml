@@ -16,6 +16,7 @@ escher-geometry.workspace = true
 escher-group.workspace = true
 escher-signature.workspace = true
 glam.workspace = true
+num-complex.workspace = true
 png.workspace = true
 thiserror.workspace = true
 zune-jpeg.workspace = true

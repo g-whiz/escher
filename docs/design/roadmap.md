@@ -69,7 +69,6 @@ This release has the window application of `docs/design/gui.md` and, as the plan
 
 | Missing | What the documents say |
 | --- | --- |
-| The open milestones of the window | Section 12 of `docs/design/gui.md`, except `G15` (Section 3.8) |
 | Building and testing on macOS and Windows | The checks run on Linux only (Section 14.3 of `docs/design/tooling.md`), and Section 10 of `docs/design/gui.md` describes the file dialogs of Linux only. The planning proposes a continuous integration (CI) matrix over the three platforms |
 | The archive for each platform, and the lowest version of the platform that it supports | Nothing. TQ-4 of `docs/design/tooling.md` asks only about publishing the crates. The planning proposes a SHA-256 checksum for each archive. On Apple silicon, macOS runs only signed code, for which an ad hoc signature without a certificate is enough [APPLE-ADHOC] |
 | How a user checks a signature, and where the public key is published | Nothing |

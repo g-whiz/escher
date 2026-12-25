@@ -5,7 +5,7 @@ use glam::DVec3;
 
 use crate::colour::Colour;
 use crate::error::{Error, Result};
-use crate::mask::corner_order;
+use crate::mirror_tile::corner_order;
 
 /// The Wythoff construction of a reflection triangle for one set of marks,
 /// which turns the tiling by triangles into a tiling by faces.

@@ -779,7 +779,8 @@ fn located_point_of_the_picture_depends_on_the_shape_of_the_picture_and_not_on_i
             panic!("{} has no picture point", tiling.name);
         };
         assert!(small.distance(large) < 1e-12, "{small} {large}");
-        assert_ne!(point(1, 1), point(3, 4));
+        let tall = point(3, 4).unwrap_or(small);
+        assert!(small.distance(tall) > 1e-3, "{small} {tall}");
         for (width, height) in [(0, 5), (5, 0), (0, 0)] {
             assert_eq!(point(width, height), None, "{width}x{height}");
         }

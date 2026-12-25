@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Status | Draft |
-| Date | 2026-12-24 |
+| Date | 2026-12-25 |
 | Applies to | The CPU renderer of the Escher command-line tool, and the later Slang shader renderer |
 
 ## Abstract
@@ -651,6 +651,23 @@ Kopczynski and Celinska-Kopczynska map the hyperbolic plane conformally to an ar
 
 What is available per pixel is therefore this. The regular $N$-gon has a forward closed form, a general polygon has a forward quadrature and an inverse by an ordinary differential equation followed by Newton steps, and an arbitrary shape has a precomputed table. No source gives a cheap per-pixel inverse for a general polygon.
 
+### 8.6. Conformal Maps of a Hyperbolic Tile
+
+A hyperbolic tile in the Poincare disk is a polygon with circular sides, and its picture is a polygon with straight sides. The theory of a conformal map from the first onto the second rests on these results. The research read them on encyclopedia pages, through a summarizing tool, and read none of the books:
+
+| Result | Statement | Source |
+| --- | --- | --- |
+| Riemann mapping theorem | A conformal map from the disk or the half-plane onto the inside of a polygon exists | [WP-SC] (secondary source only) |
+| Caratheodory's theorem | A conformal map from the open disk onto a bounded domain extends one-to-one and continuously to the closed disk exactly when the boundary of the domain is a Jordan curve | [WP-CARATHEODORY] (secondary source only), which cites [GM05], pp. 14-15, and [POMMERENKE92] |
+| Schwarz-Christoffel formula | The derivative of the map from the half-plane onto a polygon with the interior angles $\alpha_k$ has the factor $(w - w_k)^{\alpha_k/\pi - 1}$ at the point $w_k$ that goes to corner $k$ | [WP-SC] (secondary source only), which cites [DS02] and [NEHARI52] |
+| Schwarz reflection principle | A function that is holomorphic on the upper half-plane, continuous up to the real axis, and real on it extends to the lower half-plane by $F(\bar z) = \overline{F(z)}$ | [WP-REFLECTION] (secondary source only), which cites [CARTAN], p. 75 |
+
+The page on the reflection principle states it for the real axis only, and not for circular arcs or for conformal maps (Section 13.1, items 31 to 33).
+
+The method of fundamental solutions approximates the solution of a boundary value problem by a sum of terms whose poles lie outside the region, with coefficients fitted on the boundary ([WP-MFS], secondary source only, which cites [FAIRWEATHER98]). The page gives no proof of convergence. Gopal and Trefethen fit rational functions to boundary values by least squares, for regions with corners, and state root-exponential convergence when the poles cluster near each corner ([GT19], abstract only). That result does not cover poles that keep their distance from the corners.
+
+No source read gives a map from a hyperbolic polygon with four or more corners onto a flat polygon, or a rule for its flat angles (Section 13.1, items 31 to 35).
+
 ## 9. The Sphere Per Pixel
 
 ### 9.1. Ray and Sphere Intersection
@@ -782,6 +799,11 @@ The items marked "candidate" were derived by a researcher and found in no source
     - The ring fills $\exp(-4\pi/(kP)) < \lvert \zeta \rvert < 1$, and $\lvert dw/d\zeta \rvert = kP/(2\pi \lvert \zeta \rvert)$.
 29. Bulatov's printed bent-band map (Section 8.4). Candidate: the print has an error. For $a = e^{i\theta}$ with $0 < \lvert \theta \rvert < 120$ degrees, its derivative has a zero inside the disk, and the map is not one-to-one. Candidate for the intended map: $w = -\frac12\left(\bar a \log(1 - az) + \log(1 - z)\right)$, which agrees with the print at $a = -1$. Candidate: at $a = -1$ both equal $\operatorname{artanh} z$, so the factor $\frac{4}{\pi}$ gives the band of Section 8.3. The source of Bulatov's page or his code would show which form he used.
 30. Parameters for which the star map of Section 8.4 is one-to-one. Bulatov prints no values of $a_i$ and $b_i$ for his examples. Candidate: the map is one-to-one for $b_i = -c_i \bar a_i$ with $c_i > 0$ and $\lvert a_i \rvert = 1$, arm $i$ then runs in the direction $\bar a_i$ with the limiting width $\pi c_i$, and the principal logarithm never meets its cut for $\lvert z \rvert < 1$. The straight band and the candidate map of item 29 belong to this family. The research applied the Noshiro-Warschawski theorem ([PASCU09], Theorem 1.1), and no source states the result. A source or a Lean proof would close items 28 to 30.
+31. Paired edges of a double under the conformal map. The double of a hyperbolic polygon is the polygon joined to its mirror image across one wall, with a map made from the map of the polygon by reflection. Candidate: two edges that a pairing of the double glues carry the same parametrization, so each point of the seam divides the two flat edges in the same ratio.
+32. Direction across a seam. Candidate: under the map of item 31, a picture that continues across two flat edges laid together also continues without a bend across the glued sides of two neighbouring tiles.
+33. Singularities of the map of a hyperbolic polygon with the corner angles $\pi/n_k$. Candidate: after its corner factor is removed, the derivative continues beyond the sides by reflection. The nearest singularity around a corner is then another corner, or the mirror image of the corner in the unit circle. The reach of a power series around a corner or an inner point rests on it. No source read gives the exponent of the corner factor either, which is $\beta_k/\alpha_k - 1$ for the hyperbolic angle $\alpha_k = \pi/n_k$ and the flat angle $\beta_k$.
+34. Accuracy of a fit with poles at a fixed distance outside a hyperbolic polygon. No source bounds the error of the method of Section 8.6 for this use. It is only measured.
+35. The most even flat angles, which give the least variance of the logarithm of the scale plus a small multiple of the sum of the squared exterior angles. Candidate: they exist, are unique, and give a convex polygon. Candidate for angles with a least value: solving for each set of corners fixed at their bounds, and taking the best solution that keeps every bound, finds the least sum. No source read gives such a rule or the second term.
 
 ### 13.2. Sources Not Read in Full
 
@@ -798,7 +820,9 @@ These sources could not be read in full, and the claims that depend on them are 
 | Low | [BEARDON], read in part for the statements cited here, and searched in full for a fold | Nothing further for this document |
 | Medium | [FARRIS15] | Appendices A and B, the polyhedral and stereographic chapter, and the half-plane chapter, pp. 189-199. Item 21 |
 | Medium | [FARRIS01] | The hyperbolic wave-function construction and its truncation |
-| Medium | [DS02] | The chapters on the disk map and its inverse. Item 15 |
+| Medium | [DS02] | The chapters on the disk map and its inverse, and the proof of the formula of Section 8.6. Item 15 |
+| Medium | [GM05], [POMMERENKE92], [NEHARI52], and [CARTAN] | The theorems of Section 8.6 with their proofs, and the reflection principle for circular arcs. Items 31 to 33 |
+| Medium | [FAIRWEATHER98] and [GT19] | Any bound on the error of poles outside the region. Item 34 |
 | Medium | [TREFETHEN80], whose equations did not extract | Equations 3.1 to 3.3. Item 15 |
 | Medium | [HOWELL90] | The precision in long arms. Item 15 |
 | Medium | [BULATOV10], read only through a tool that extracts text | The raw formulas, and the image `band_transform_mod.png`. Item 29 |
@@ -824,6 +848,7 @@ These sources could not be read in full, and the claims that depend on them are 
 - [BULATOV18] Bulatov, V., "Hyperbolic Tiling and Horosphere Cross Section", 2018. <https://www.bulatov.org/math/180110/index_web.html>
 - [BULATOV-RING] Bulatov, V., band and ring model page, `math/1003`. <https://www.bulatov.org/math/1003/index_ring.html>
 - [BEARDON] Beardon, A. F., "The Geometry of Discrete Groups", Graduate Texts in Mathematics 91, Springer, softcover reprint of the 1983 first edition, ISBN 978-0-387-90788-8. Sections 7.20 and 9.2 to 9.4 and p. 128 were read, and the whole text was searched for a fold procedure. Page numbers are the printed pages.
+- [CARTAN] Cartan, H., Elementary Theory of Analytic Functions of One or Several Variables. Not read. The research does not record its publisher or year.
 - [CASSELMAN-1] Casselman, W., "Coxeter groups", CRM short course notes, Part I, January 2002. <https://personal.math.ubc.ca/~cass/coxeter/crm1.html>
 - [CASSELMAN-2] Casselman, W., CRM short course notes, Part II, "Word processing", 2002. <https://personal.math.ubc.ca/~cass/coxeter/crm2.html>
 - [CASSELMAN-A] Casselman, W., "Automata to perform basic calculations in Coxeter groups", 1994. <https://personal.math.ubc.ca/~cass/research/pdf/Automata.pdf>
@@ -843,11 +868,14 @@ These sources could not be read in full, and the claims that depend on them are 
 - [EPSTEIN] Epstein, D. B. A. and others, Word Processing in Groups, Jones and Bartlett, 1992, ISBN 0-86720-244-0.
 - [EPSTEIN-PETRONIO1994] Epstein, D. B. A. and C. Petronio, "An exposition of Poincare's polyhedron theorem", L'Enseignement Mathematique 40, pp. 113-170, 1994, zbMATH 0808.52011. Read in full. Page numbers are the printed pages.
 - [ESCHERSKETCH] looeee, EscherSketch, hyperbolic-tiling repository, README. <https://github.com/looeee/hyperbolic-tiling>
+- [FAIRWEATHER98] Fairweather, G. and Karageorghis, A., "The method of fundamental solutions for elliptic boundary value problems", Advances in Computational Mathematics 9, 1998. Not read. All details but the first author and the year rest on memory.
 - [FARRIS01] Farris, F. A., "The Edge of the Universe: Noneuclidean Wallpaper", Math Horizons 8, pp. 16-23, September 2001, JSTOR 25678327.
 - [FARRIS15] Farris, F. A., Creating Symmetry, Princeton University Press, 2015, ISBN 978-0-691-16173-0, DOI 10.1515/9781400865673.
 - [GEODESY] Veness, C., geodesy library, version 2.4.0, `crossTrackDistanceTo`.
+- [GM05] Garnett, J. B. and Marshall, D. E., Harmonic Measure, Cambridge University Press, 2005. Not read. The title and the publisher rest on memory.
 - [GOLUS] Golus, B., "The Best Darn Grid Shader (Yet)", Medium.
 - [GOLUS-GIST] Golus, B., gist on derivative seams. <https://gist.github.com/bgolus/a86365240e4b679a8717dcc3996d827a>
+- [GT19] Gopal, A. and Trefethen, L. N., "Solving Laplace problems with corner singularities via rational functions", arXiv:1905.02960v2, 2019. Only the abstract was read. <https://arxiv.org/abs/1905.02960>
 - [HAINES] Haines, E., Gunther, J., and Akenine-Moller, T., "Precision Improvements for Ray/Sphere Intersection", Ray Tracing Gems, Chapter 7, 2019.
 - [HALFPLANE-VIS] Half-plane visualizer. <https://edmund.mathematicians.org.uk/visualisers/2dHalfplane/>
 - [HOWELL90] Howell, L. H. and Trefethen, L. N., "A modified Schwarz-Christoffel transformation for elongated regions", SIAM Journal on Scientific and Statistical Computing 11, 1990, DOI 10.1137/0911054. Not read. Some of these details rest on memory.
@@ -872,6 +900,7 @@ These sources could not be read in full, and the claims that depend on them are 
 - [LEYS] Leys, J., "A fast algorithm for limit sets of Kleinian groups with the Maskit parametrisation", 2017.
 - [MATTZ-GIST] mattz, Wythoff explorer, gist copy. <https://gist.github.com/andybak/e0ac5557362c4611fc4d9a4b1591189e>
 - [MOVABLE] Movable Type Scripts, page on vector-based geodesy.
+- [NEHARI52] Nehari, Z., Conformal Mapping, 1952, reprinted by Dover Publications, 1982, ISBN 978-0-486-61137-2. Not read.
 - [NELSON-CODE] Nelson, R., Honeycombs source code, `code/HyperbolicModels/CoxeterImages.cs` and `code/R3/R3.Core/Geometry/Circle.cs`. <https://raw.githubusercontent.com/roice3/Honeycombs/master/code/HyperbolicModels/CoxeterImages.cs>
 - [NELSON-MODELS] Nelson, R., Honeycombs source code, `code/R3/R3.Core/Geometry/HyperbolicModels.cs`, commit e874beb, 2025-02-08, MIT licence. <https://raw.githubusercontent.com/roice3/Honeycombs/e874beb386db31a09b910b6ef6c971b42b101f55/code/R3/R3.Core/Geometry/HyperbolicModels.cs>
 - [NEWCONFORMIST] Kopczynski, E., newconformist, README. <https://github.com/zenorogue/newconformist>
@@ -881,6 +910,7 @@ These sources could not be read in full, and the claims that depend on them are 
 - [PNG2] W3C, "Portable Network Graphics (PNG) Specification (Second Edition)", W3C Recommendation, 2003, Sections 11.3.3.5, 13.12, 13.13, and 13.16. Read through a summarizing fetch tool. The header gives 2003-11-10, and the status text gives 2003-10-14. <https://www.w3.org/TR/2003/REC-PNG-20031110/>
 - [PNG3] W3C, "Portable Network Graphics (PNG) Specification (Third Edition)", W3C Recommendation, 2025-06-24, Sections 4.3 and 11.3.2.5, and the section "Decoder gamma handling". Read through a summarizing fetch tool. The latest version is at <https://www.w3.org/TR/png-3/>. <https://www.w3.org/TR/2025/REC-png-3-20250624/>
 - [POINCARE-SF] Poincare project. <https://poincare.sourceforge.net/>
+- [POMMERENKE92] Pommerenke, C., Boundary Behaviour of Conformal Maps, Springer, 1992. Not read. The link between the title and the year rests on memory.
 - [PYSPEED] pythonspeed.com, "Optimizing with SIMD". <https://pythonspeed.com/articles/optimizing-with-simd>
 - [PYSPEED-WIDE] pythonspeed.com, article on SIMD in stable Rust. <https://pythonspeed.com/articles/simd-stable-rust>
 - [QUILEZ-BAND] Quilez, I., "Band-limiting". <https://iquilezles.org/articles/bandlimiting/>
@@ -912,12 +942,16 @@ These sources could not be read in full, and the claims that depend on them are 
 - [WCAG22] W3C, "Web Content Accessibility Guidelines (WCAG) 2.2", W3C Recommendation, definition of relative luminance. The research does not record the year of the Recommendation. <https://www.w3.org/TR/WCAG22/relative-luminance.html>
 - [WEGERT] Wegert, E., Visual Complex Functions, Birkhauser, 2012, ISBN 978-3-0348-0179-9.
 - [WP-BAND] Wikipedia, article on the band model. The research does not record its URL.
+- [WP-CARATHEODORY] Wikipedia, "Caratheodory's theorem (conformal mapping)". <https://en.wikipedia.org/wiki/Carath%C3%A9odory%27s_theorem_(conformal_mapping)>
 - [WP-CAYLEY] Wikipedia, "Cayley transform". <https://en.wikipedia.org/wiki/Cayley_transform>
 - [WP-DOMAIN] Wikipedia, "Domain coloring". <https://en.wikipedia.org/wiki/Domain_coloring>
 - [WP-GROWTH] Wikipedia, "Growth rate (group theory)". <https://en.wikipedia.org/wiki/Growth_rate_(group_theory)>
 - [WP-HYPERBOLIC] Wikipedia, "Hyperbolic geometry". <https://en.wikipedia.org/wiki/Hyperbolic_geometry>
 - [WP-KLEIN] Wikipedia, "Beltrami-Klein model". <https://en.wikipedia.org/wiki/Beltrami%E2%80%93Klein_model>
+- [WP-MFS] Wikipedia, "Method of fundamental solutions". <https://en.wikipedia.org/wiki/Method_of_fundamental_solutions>
 - [WP-POINCARE] Wikipedia, "Poincare disk model". <https://en.wikipedia.org/wiki/Poincar%C3%A9_disk_model>
+- [WP-REFLECTION] Wikipedia, "Schwarz reflection principle". <https://en.wikipedia.org/wiki/Schwarz_reflection_principle>
+- [WP-SC] Wikipedia, "Schwarz-Christoffel mapping". <https://en.wikipedia.org/wiki/Schwarz%E2%80%93Christoffel_mapping>
 - [WP-SRGB] Wikipedia, "sRGB", the live page of 2026-11-16. <https://en.wikipedia.org/wiki/SRGB>
 - [WP-STEREO] Wikipedia, "Stereographic projection". <https://en.wikipedia.org/wiki/Stereographic_projection>
 - [WP-SVARC] Wikipedia, "Svarc-Milnor lemma". <https://en.wikipedia.org/wiki/%C5%A0varc%E2%80%93Milnor_lemma>

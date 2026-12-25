@@ -1,4 +1,4 @@
-use escher_domain::FundamentalDomain;
+use escher_domain::{FundamentalDomain, PairingKind, Side};
 use escher_geometry::hyperbolic;
 use escher_group::Colouring;
 use escher_render::{Colour, CosetFill, Fill, Image, Paint, RenderOptions, Shading, fold};
@@ -7,11 +7,12 @@ use glam::{DVec2, DVec3};
 
 use crate::common::{DEFAULT_CAP, plane_pixel};
 use crate::golden_images::{
-    GOLDEN_COSET_FILL, GOLDEN_GRID, bilinear, colouring, compare, coset_fill, disk_pixel,
-    domain_with_settings, exact_mask, golden_colouring, image_of, linear_table, masks,
-    painted_image, pixel_centre, reference_walls, renderer, texel_index,
+    GOLDEN_COSET_FILL, GOLDEN_GRID, bilinear, colouring, compare, corner_order, coset_fill,
+    disk_pixel, domain_with_settings, domain_with_values, exact_mask, golden_colouring, image_of,
+    linear_table, masks, painted_image, pixel_centre, reference_walls, renderer, texel_index,
 };
-use crate::reference::{self, ExactMask, Measure, ReferenceExt};
+use crate::reference::{self, ExactMask, Flat, Measure, ReferenceExt, placement_position};
+use crate::triangle_map::TileMap;
 use escher_reference::{Reference, Vector, apply, matrix, num, vector};
 
 const SIZE: u32 = 96;
@@ -126,16 +127,60 @@ pub(crate) fn exact_point(
     }
 }
 
+enum SceneMap {
+    Conformal(Box<TileMap>),
+    Radial(Box<ExactMask>),
+}
+
+impl SceneMap {
+    fn new(reference: &mut Reference, domain: &FundamentalDomain) -> Self {
+        if domain.geometry() == Geometry::Hyperbolic {
+            let angles = domain.corner_angles();
+            let is_mirror = |side: &Side| matches!(side.kind(), PairingKind::Mirror);
+            let map = if angles.len() == 4 && domain.sides().iter().all(is_mirror) {
+                let orders = [angles[0], angles[1]].map(corner_order);
+                TileMap::evenest_rhombus(orders, domain.vertices())
+            } else {
+                TileMap::of_triangle(domain)
+            };
+            Self::Conformal(Box::new(map))
+        } else {
+            Self::Radial(Box::new(exact_mask(reference, domain)))
+        }
+    }
+
+    fn is_resolved(&self, point: DVec3) -> bool {
+        match self {
+            Self::Radial(_) => true,
+            Self::Conformal(map) => map.is_resolved(point),
+        }
+    }
+
+    fn image_position(&self, reference: &mut Reference, point: &Vector, size: u32) -> [f64; 2] {
+        match self {
+            Self::Radial(exact) => {
+                let flat = exact.map(reference, point);
+                exact.image_position(reference, &flat, size, size)
+            }
+            Self::Conformal(map) => {
+                let flat = |point: DVec2| [num(point.x), num(point.y)];
+                let polygon: Vec<Flat> = map.polygon.iter().copied().map(flat).collect();
+                let point = DVec3::from(point.each_ref().map(|value| reference.approximate(value)));
+                placement_position(reference, &polygon, &flat(map.map(point)), size, size)
+            }
+        }
+    }
+}
+
 fn expected_value(
     reference: &mut Reference,
-    exact: &ExactMask,
+    exact: &SceneMap,
     point: &Vector,
     pixels: &[u8],
     background: Colour,
     table: &[f64],
 ) -> [f64; 3] {
-    let flat = exact.map(reference, point);
-    let [across, down] = exact.image_position(reference, &flat, SIZE, SIZE);
+    let [across, down] = exact.image_position(reference, point, SIZE);
     let inside =
         (0.0..=f64::from(SIZE)).contains(&across) && (0.0..=f64::from(SIZE)).contains(&down);
     if inside {
@@ -175,7 +220,7 @@ fn tile_across_side_0_shows_the_image_mirrored_in_the_wall_of_side_0() {
         let drawn = &painted.pixels[0];
         let fill_colour = GOLDEN_COSET_FILL[0];
         let rendered = render(&scene, painted.fill, Colour::WHITE, [MIRROR_SIZE; 2]);
-        let exact = exact_mask(&mut reference, &scene.domain);
+        let exact = SceneMap::new(&mut reference, &scene.domain);
         let mirror = matrix(scene.domain.sides()[0].pairing().to_cols_array());
         let (mut compared, mut mark) = (0, 0);
         for row in 0..MIRROR_SIZE {
@@ -190,9 +235,7 @@ fn tile_across_side_0_shows_the_image_mirrored_in_the_wall_of_side_0() {
                     continue;
                 }
                 let mirrored = apply(&mirror, &exact_point(&mut reference, geometry, position));
-                let flat = exact.map(&mut reference, &mirrored);
-                let [across, down] =
-                    exact.image_position(&mut reference, &flat, MIRROR_SIZE, MIRROR_SIZE);
+                let [across, down] = exact.image_position(&mut reference, &mirrored, MIRROR_SIZE);
                 let texel = DVec2::new(across, down);
                 let expected = bilinear(drawn, MIRROR_SIZE, MIRROR_SIZE, texel, &table);
                 let pixel = pixel_at(&rendered, MIRROR_SIZE, column, row);
@@ -227,10 +270,11 @@ fn assert_texture_contract(scene: &Scene) {
     let geometry = domain.geometry();
     let measure = Measure::of(geometry);
     let walls = reference_walls(domain);
-    let exact = exact_mask(&mut reference, domain);
+    let exact = SceneMap::new(&mut reference, domain);
     let painted = painted(scene, SIZE);
     let background = Colour::from_srgb8(10, 200, 30);
     let rendered = render(scene, painted.fill, background, SQUARE);
+    let mut unresolved = 0;
     let (mut compared, mut near, mut colours) = (0, 0, vec![0_usize; painted.pixels.len()]);
     for row in 0..SIZE {
         for column in (row % 2..SIZE).step_by(2) {
@@ -251,6 +295,10 @@ fn assert_texture_contract(scene: &Scene) {
                 continue;
             }
             assert_eq!(folded.sides, sides, "{} at {position}", scene.name);
+            if !exact.is_resolved(result.point()) {
+                unresolved += 1;
+                continue;
+            }
             let bytes: Vec<u8> = sides
                 .iter()
                 .map(|&side| u8::try_from(side).unwrap_or(u8::MAX))
@@ -284,6 +332,11 @@ fn assert_texture_contract(scene: &Scene) {
     );
     assert!(compared >= 3000, "{}: {compared} pixels", scene.name);
     assert!(
+        20 * unresolved <= compared,
+        "{}: {unresolved} pixels are too close to a corner for the reference",
+        scene.name
+    );
+    assert!(
         colours.iter().all(|&count| count >= 100),
         "{}: {colours:?}",
         scene.name
@@ -295,9 +348,43 @@ fn texture_contract_holds_on_a_hyperbolic_reflection_domain() {
     assert_texture_contract(&scene("*642", "4a", true));
 }
 
+fn rhombic_scene(signature: &str) -> Scene {
+    let domain = |length: f64| domain_with_values(signature, &[length]);
+    let difference = |domain: &FundamentalDomain| {
+        let side = |index: usize| {
+            let vertices = domain.vertices();
+            hyperbolic::distance(vertices[index], vertices[(index + 1) % 4])
+        };
+        side(0) - side(1)
+    };
+    let (mut low, mut high) = (0.5, 3.5);
+    let sign = difference(&domain(low)).signum();
+    assert!(sign * difference(&domain(high)) < 0.0, "{signature}");
+    for _ in 0..60 {
+        let middle = f64::midpoint(low, high);
+        if sign * difference(&domain(middle)) > 0.0 {
+            low = middle;
+        } else {
+            high = middle;
+        }
+    }
+    let domain = domain(low);
+    assert!(difference(&domain).abs() < 1e-12, "{signature}");
+    Scene {
+        name: format!("rhombic {signature}"),
+        colouring: colouring(&domain, "1a"),
+        domain,
+    }
+}
+
+#[test]
+fn texture_contract_holds_on_a_tile_with_calculated_flat_angles() {
+    assert_texture_contract(&rhombic_scene("*3232"));
+}
+
 #[test]
 fn texture_contract_holds_on_a_hyperbolic_rotation_domain() {
-    assert_texture_contract(&scene("3333", "4a", true));
+    assert_texture_contract(&scene("642", "2a", true));
 }
 
 #[test]

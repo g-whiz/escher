@@ -99,6 +99,7 @@ pub(crate) struct Shown {
     pub(crate) view: View,
     pub(crate) renderer: Arc<Renderer>,
     pub(crate) size: DVec2,
+    pub(crate) lost_pictures: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -127,6 +128,11 @@ pub(crate) struct Request {
 impl Request {
     pub(crate) fn fill(&self) -> Result<Fill, String> {
         self.tiles.fill(&self.symmetry, self.paints.clone())
+    }
+
+    pub(crate) fn uses_the_picture_map(&self) -> bool {
+        let is_picture = |paint: &Paint| !matches!(paint, Paint::Solid(_));
+        matches!(self.tiles, Tiles::Basic(_)) && self.paints.iter().any(is_picture)
     }
 }
 
@@ -320,8 +326,12 @@ impl Session {
                 self.at_pan_limit = false;
                 self.restart_gesture();
             }
+            let loses_pictures = shown.lost_pictures && self.is_of_present_shape(&shown);
             self.shown = Some(shown);
             self.renew_hold();
+            if loses_pictures {
+                self.refuse_pictures();
+            }
         }
         current
     }
@@ -656,21 +666,26 @@ mod tests {
     }
 
     pub(super) fn shown(session: &Session, number: u64, scale: f64) -> Shown {
-        let domain = &session.symmetry().expect("a symmetry is applied").domain;
+        let symmetry = session.symmetry().expect("a symmetry is applied");
+        let map = &symmetry.picture_map;
+        let has_map = map.prepare().is_ok();
+        assert_eq!(has_map, map.has_polygon());
         let options = RenderOptions::builder(Fill::One(Colour::WHITE))
             .size(count(SIZE.x * scale), count(SIZE.y * scale))
             .model(session.model)
             .view(session.view())
             .build()
             .expect("the options are valid");
+        let renderer = Renderer::with_picture_map(&symmetry.domain, options, map);
         Shown {
             number,
             formed: session.formed,
             place: session.place,
             asked: session.view(),
             view: session.view(),
-            renderer: Arc::new(Renderer::new(domain, options).expect("the domain has a renderer")),
+            renderer: Arc::new(renderer.expect("the domain has a renderer")),
             size: SIZE * scale,
+            lost_pictures: false,
         }
     }
 

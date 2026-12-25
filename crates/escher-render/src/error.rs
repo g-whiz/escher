@@ -46,6 +46,7 @@ const PICTURE_PLACEMENT: &str = "build picture placement";
 const COSET_FILL: &str = "build coset fill";
 const RENDERER: &str = "build renderer";
 const RENDER: &str = "render rows";
+pub(crate) const PICTURE_MAP: &str = "compute picture map";
 pub(crate) const TILE_ROWS: &str = "find tile rows";
 const ENCODE: &str = "encode image";
 pub(crate) const MASKS: &str = "build masks";
@@ -199,6 +200,20 @@ impl Error {
         Self {
             operation: RENDERER,
             detail: Detail::NoMaskPolygon,
+        }
+    }
+
+    pub(crate) fn no_picture_map(fault: MapFault) -> Self {
+        Self {
+            operation: RENDERER,
+            detail: Detail::NoPictureMap(fault),
+        }
+    }
+
+    pub(crate) fn other_map() -> Self {
+        Self {
+            operation: RENDERER,
+            detail: Detail::OtherMap,
         }
     }
 
@@ -411,6 +426,7 @@ impl Error {
             | Detail::CornerOutside { .. }
             | Detail::NoCorner
             | Detail::NoMaskPolygon
+            | Detail::OtherMap
             | Detail::MaskColour { .. }
             | Detail::NotTriangle
             | Detail::NoFace
@@ -440,7 +456,7 @@ impl Error {
             | Detail::UnsupportedJpeg
             | Detail::MissingHeight
             | Detail::ManyScans(_) => ErrorKind::Decoding,
-            Detail::Degenerate(_) => ErrorKind::Numerical,
+            Detail::Degenerate(_) | Detail::NoPictureMap(_) => ErrorKind::Numerical,
         }
     }
 }
@@ -456,7 +472,9 @@ impl core::error::Error for Error {
         match &self.detail {
             Detail::Encoding(source) => Some(source),
             Detail::NoPresentation(source) => Some(source),
-            Detail::Degenerate(Some(source)) => Some(source),
+            Detail::Degenerate(Some(source)) | Detail::NoPictureMap(MapFault::Geometry(source)) => {
+                Some(source)
+            }
             Detail::Unreadable(source) => Some(source),
             Detail::DecoderLimit(source) | Detail::NotPng(source) => Some(source),
             Detail::NotJpeg(source) => Some(source),
@@ -485,6 +503,8 @@ impl core::error::Error for Error {
             | Detail::CornerOutside { .. }
             | Detail::NoCorner
             | Detail::NoMaskPolygon
+            | Detail::NoPictureMap(MapFault::NotFinite | MapFault::Unjoined)
+            | Detail::OtherMap
             | Detail::PartialRows { .. }
             | Detail::RowsOutside { .. }
             | Detail::WrongImage { .. }
@@ -562,13 +582,26 @@ pub enum ErrorKind {
     /// cause, which is a [`std::io::Error`] when the reader failed. It returns
     /// nothing for an image that is only not supported.
     Decoding,
-    /// A point or a wall of a Wythoff construction cannot be computed, because
-    /// two walls do not meet or two points span no wall in floating-point
-    /// arithmetic, or a corner lies on a wall that bounds its face. No
-    /// construction that the crate accepts is known to give it, so it shows a
-    /// defect of the crate. When the cause is a failed computation of a point
-    /// or a wall, [`source`](core::error::Error::source) returns its error.
+    /// A computation has no usable result in floating-point arithmetic. For a
+    /// Wythoff construction, two walls do not meet, two points span no wall,
+    /// or a corner lies on a wall that bounds its face. For a
+    /// [`PictureMap`](crate::PictureMap), a value is not finite, the parts of
+    /// the map do not join, or the corners of the tile give no centre or no
+    /// side. No construction or domain that the crate accepts is known to give
+    /// it, so it shows a defect of the crate. When the cause is a failed
+    /// computation of a point or a wall,
+    /// [`source`](core::error::Error::source) returns its error.
     Numerical,
+}
+
+#[derive(Clone, Debug, PartialEq, thiserror::Error)]
+pub(crate) enum MapFault {
+    #[error("a value is not finite")]
+    NotFinite,
+    #[error("a corner lies in no part of the map that joins the others")]
+    Unjoined,
+    #[error("its corners give no centre or no side")]
+    Geometry(escher_geometry::Error),
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -636,6 +669,10 @@ enum Detail {
     NoCorner,
     #[error("the domain has no mask polygon")]
     NoMaskPolygon,
+    #[error("the map of the pictures onto the tiles cannot be computed, because {0}")]
+    NoPictureMap(MapFault),
+    #[error("the picture map was built for another domain")]
+    OtherMap,
     #[error("the buffer of {length} bytes does not hold whole rows of {row} bytes")]
     PartialRows { length: usize, row: usize },
     #[error("the rows {first} to {last} are outside the image of {height} rows")]
@@ -721,8 +758,8 @@ mod tests {
     use zune_jpeg::errors::DecodeErrors;
 
     use super::{
-        DECODE, EDGE_PAIRING, Error, ErrorKind, FACE_MASK, IMAGE, MASKS, RENDER_MASK, TILE_ROWS,
-        WHOLE_FACE_FILL,
+        DECODE, EDGE_PAIRING, Error, ErrorKind, FACE_MASK, IMAGE, MASKS, MapFault, RENDER_MASK,
+        TILE_ROWS, WHOLE_FACE_FILL,
     };
 
     fn png_error() -> png::EncodingError {
@@ -876,6 +913,26 @@ mod tests {
                 Error::no_mask_polygon().during(MASKS),
                 ErrorKind::InvalidOption,
                 "cannot build masks: the domain has no mask polygon",
+            ),
+            (
+                Error::no_picture_map(MapFault::NotFinite),
+                ErrorKind::Numerical,
+                "cannot build renderer: the map of the pictures onto the tiles cannot be computed, because a value is not finite",
+            ),
+            (
+                Error::no_picture_map(MapFault::Unjoined),
+                ErrorKind::Numerical,
+                "cannot build renderer: the map of the pictures onto the tiles cannot be computed, because a corner lies in no part of the map that joins the others",
+            ),
+            (
+                Error::no_picture_map(MapFault::Geometry(geometry_error())),
+                ErrorKind::Numerical,
+                "cannot build renderer: the map of the pictures onto the tiles cannot be computed, because its corners give no centre or no side",
+            ),
+            (
+                Error::other_map(),
+                ErrorKind::InvalidOption,
+                "cannot build renderer: the picture map was built for another domain",
             ),
             (
                 Error::mask_colour(4, 4),

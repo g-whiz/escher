@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use escher_domain::{ErrorKind, FundamentalDomain};
 use escher_group::SearchBudget;
-use escher_render::Masks;
+use escher_render::PictureMap;
 use escher_scene::{ChosenColouring, ColouringChoice, PolygonTiling, default_colours};
 use escher_signature::Signature;
 
@@ -17,8 +17,10 @@ pub(crate) struct Symmetry {
     pub(crate) signature: Signature,
     pub(crate) shape: TileShape,
     pub(crate) domain: Arc<FundamentalDomain>,
+    pub(crate) picture_map: PictureMap,
     pub(crate) colouring: Arc<ColouredTiles>,
     pub(crate) pictures: Pictures,
+    pub(crate) has_lost_pictures: bool,
     pub(crate) tilings: Vec<PolygonTiling>,
     pub(crate) uncoloured: Option<String>,
     pub(crate) problem: Option<String>,
@@ -30,8 +32,10 @@ impl PartialEq for Symmetry {
             signature,
             shape,
             domain: _,
+            picture_map: _,
             colouring: _,
             pictures: _,
+            has_lost_pictures: _,
             tilings: _,
             uncoloured: _,
             problem: _,
@@ -62,7 +66,8 @@ impl Symmetry {
         let colours = default_colours(chosen.choice().colours())
             .map_err(|error| format!("Escher cannot colour {signature}: {}.", explained(&error)))?;
         let chosen = chosen.clone().resolved(&domain, budget).unwrap_or(chosen);
-        let pictures = shown_pictures(&domain, &chosen, budget);
+        let picture_map = PictureMap::new(&domain);
+        let pictures = shown_pictures(&domain, &picture_map, &chosen, budget);
         let (tilings, problem) = match PolygonTiling::all(&domain) {
             Ok(tilings) => (tilings, None),
             Err(error) => (Vec::new(), Some(explained(&error))),
@@ -71,8 +76,10 @@ impl Symmetry {
             signature,
             shape,
             domain: Arc::new(domain),
+            picture_map,
             colouring: Arc::new(ColouredTiles::new(chosen, colours)),
             pictures,
+            has_lost_pictures: false,
             tilings,
             uncoloured,
             problem,
@@ -89,10 +96,18 @@ impl Symmetry {
     pub(crate) fn reshaped(&self, shape: TileShape) -> Result<Self, String> {
         let domain = FundamentalDomain::build_with(&self.signature, &shape.settings())
             .map_err(|error| sentence(&reason(&error, "cannot build fundamental domain: ")))?;
+        let picture_map = PictureMap::new(&domain);
         Ok(Self {
             shape,
-            pictures: shown_pictures(&domain, self.colouring.chosen(), SearchBudget::DEFAULT),
+            pictures: shown_pictures(
+                &domain,
+                &picture_map,
+                self.colouring.chosen(),
+                SearchBudget::DEFAULT,
+            ),
+            has_lost_pictures: false,
             domain: Arc::new(domain),
+            picture_map,
             ..self.clone()
         })
     }
@@ -100,11 +115,11 @@ impl Symmetry {
 
 fn shown_pictures(
     domain: &FundamentalDomain,
+    picture_map: &PictureMap,
     chosen: &ChosenColouring,
     budget: SearchBudget,
 ) -> Pictures {
-    let colouring = chosen.clone().resolve(domain, budget);
-    if colouring.is_ok_and(|colouring| Masks::new(domain, &colouring).is_ok()) {
+    if picture_map.has_polygon() && chosen.clone().resolve(domain, budget).is_ok() {
         Pictures::Shown
     } else {
         Pictures::Refused

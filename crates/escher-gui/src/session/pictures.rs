@@ -191,7 +191,7 @@ impl Session {
         let at = self.pixels(shown, at);
         let renderer = &shown.renderer;
         let Some((location, tile)) = renderer
-            .locate(at, 1, 1)
+            .locate(at, 0, 0)
             .map(|location| (location, location.tile()))
         else {
             self.end_editing();
@@ -390,6 +390,9 @@ impl Session {
     fn polygon(&self, slot: usize) -> Option<Vec<DVec2>> {
         let picture = &self.artwork.slots.shown_picture(slot)?.image;
         let renderer = &self.shown_tiles()?.renderer;
+        if !renderer.is_picture_map_ready() {
+            return None;
+        }
         let colour = u32::try_from(slot).ok()?;
         let outline = renderer.picture_outline(colour, picture.width(), picture.height())?;
         let fit = self.fit(slot);
@@ -479,6 +482,9 @@ fn derivative(
     tile: Tile,
     [width, height]: [u32; 2],
 ) -> Option<DMat2> {
+    if !renderer.is_picture_map_ready() {
+        return None;
+    }
     let value = |at: DVec2| {
         renderer
             .locate(at, width, height)
@@ -504,15 +510,17 @@ mod tests {
     use std::sync::Arc;
 
     use escher_render::{
-        Colour, HyperbolicModel, Location, Paint, PicturePlacement, RenderOptions, Renderer,
+        Colour, Fill, HyperbolicModel, Location, Paint, PictureMap, PicturePlacement,
+        RenderOptions, Renderer,
     };
     use glam::{DMat2, DVec2};
 
     use super::{derivative, mean};
     use crate::outline::{Outline, Seen, Spot, Trace};
+    use crate::panel::refusal;
     use crate::session::tests::{MIDDLE, SIZE, apply, search, session, shown};
     use crate::session::{Action, Area, DragPath, Session, Shown};
-    use crate::slots::{Picture, placement_text};
+    use crate::slots::{Picture, Pictures, placement_text};
     use crate::ui::{Command, Grip, PlacementField};
 
     const PICTURE: [u32; 2] = [30, 20];
@@ -546,6 +554,60 @@ mod tests {
             .get(slot)
             .expect("the slot exists")
             .placement
+    }
+
+    #[test]
+    fn window_thread_waits_for_no_picture_map() {
+        let mut session = session("*732");
+        let symmetry = session.symmetry().expect("a symmetry is applied").clone();
+        put_picture(&mut session, 0);
+        let options = RenderOptions::builder(Fill::One(Colour::WHITE)).size(400, 300);
+        let options = options.build().expect("the options are valid");
+        let map = PictureMap::new(&symmetry.domain);
+        let renderer = Renderer::with_picture_map(&symmetry.domain, options, &map);
+        let frame = Shown {
+            renderer: Arc::new(renderer.expect("the domain has a renderer")),
+            ..shown(&session, session.laid, 1.0)
+        };
+        let renderer = Arc::clone(&frame.renderer);
+        assert!(session.show(frame));
+        click(&mut session, MIDDLE + STEP);
+        assert!(session.is_editing());
+        session.scale_picture(60.0);
+        session.turn_picture(60.0);
+        assert!(session.nudge(DVec2::X));
+        assert!(!session.is_over_picture(MIDDLE + STEP));
+        assert!(session.source(SIZE).is_none());
+        assert!(!renderer.is_picture_map_ready());
+        map.prepare().expect("the map is finite");
+        assert!(renderer.is_picture_map_ready());
+        assert!(session.is_over_picture(MIDDLE + STEP));
+        assert!(session.source(SIZE).is_some());
+    }
+
+    #[test]
+    fn frame_that_lost_its_pictures_refuses_them_until_the_shape_changes() {
+        let mut session = with_pictures("*22222");
+        let request = session.take_request().expect("a symmetry is shown");
+        assert!(request.uses_the_picture_map());
+        let frame = Shown {
+            lost_pictures: true,
+            ..shown(&session, session.laid, 1.0)
+        };
+        assert!(session.show(frame));
+        assert_eq!(session.slots().pictures(), Pictures::Refused);
+        assert!(session.slots().has_pictures());
+        assert_eq!(
+            refusal(&session),
+            Some(
+                "Escher cannot place pictures on this shape. Change the shape or the symmetry to see them again."
+            )
+        );
+        let request = session.take_request().expect("the paints changed");
+        assert!(!request.uses_the_picture_map());
+        session.act(Action::Slide, |session| session.set_shape_value(0, 1.5));
+        assert_eq!(session.slots().pictures(), Pictures::Shown);
+        assert_eq!(refusal(&session), None);
     }
 
     fn on_picture(session: &Session, at: DVec2) -> Option<DVec2> {
