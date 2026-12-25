@@ -1,11 +1,11 @@
 use core::error::Error as _;
 use std::cell::{Cell, RefCell};
-use std::io::{self, BufWriter};
+use std::io::{self, BufWriter, Write};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::Instant;
 
 use escher_group::{Colouring, ColouringsOfIndex, SearchBudget};
 use escher_project::{ErrorKind, FoundResult, Project, StoredArrangement, TileColouring};
@@ -21,11 +21,12 @@ use crate::look::Look;
 use crate::mailbox::{Delivery, Mailbox};
 use crate::news::NewsSender;
 use crate::page::Page;
+use crate::recovery::Offer;
 use crate::save::{Destination, PathKind, Stamp, Stop};
 use crate::setup::Setup;
 use crate::shape::TileShape;
 use crate::symmetry::{Symmetry, counted, reason};
-use crate::threads::{CLOSING_LIMIT, Cancel, spawn};
+use crate::threads::{Cancel, spawn};
 use crate::tiles::{Arrangement, Tiles};
 
 #[derive(Debug)]
@@ -64,6 +65,7 @@ pub(crate) struct ProjectFile {
 pub(crate) enum Source {
     Start(&'static str),
     File(PathBuf),
+    Copy(Offer),
 }
 
 impl Source {
@@ -71,6 +73,14 @@ impl Source {
         match self {
             Self::Start(_) => "a new project".to_owned(),
             Self::File(path) => shown_name(path),
+            Self::Copy(offer) => format!("the recovery copy of {}", offer.name()),
+        }
+    }
+
+    pub(crate) fn copy(&self) -> Option<u32> {
+        match self {
+            Self::Start(_) | Self::File(_) => None,
+            Self::Copy(offer) => Some(offer.number),
         }
     }
 }
@@ -78,7 +88,23 @@ impl Source {
 #[derive(Debug)]
 pub(crate) struct Ready<C = Contents> {
     pub(crate) contents: C,
-    pub(crate) file: Option<ProjectFile>,
+    pub(crate) origin: Origin,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Origin {
+    Start,
+    File(ProjectFile),
+    Copy(Offer),
+}
+
+impl Origin {
+    pub(crate) fn copy(&self) -> Option<u32> {
+        match self {
+            Self::Start | Self::File(_) => None,
+            Self::Copy(offer) => Some(offer.number),
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -219,21 +245,21 @@ impl Projects {
         self.ending.set(Ending::Abandoned);
     }
 
-    pub(crate) fn close(&self) {
-        self.close_within(CLOSING_LIMIT);
-    }
-
-    fn close_within(&self, limit: Duration) {
+    pub(crate) fn end(&self) {
         self.cancel_opening();
         self.jobs.put(|jobs| jobs.is_last = true);
-        if self.ending.get() == Ending::Abandoned {
-            self.ended.wait(Some(limit));
-        } else if self.is_saving() {
+        if self.ending.get() == Ending::Whole && self.is_saving() {
             #[expect(
                 let_underscore_drop,
                 reason = "a thread that panicked has ended as well, and the window is closed"
             )]
             let _ = self.thread.take().map(JoinHandle::join);
+        }
+    }
+
+    pub(crate) fn wait_until(&self, deadline: Instant) {
+        if self.ending.get() == Ending::Abandoned {
+            self.ended.wait_until(deadline);
         }
     }
 }
@@ -263,9 +289,7 @@ impl Save {
         let target = destination.check()?;
         let stamp = destination.save(
             &target,
-            |file| {
-                escher_project::write(project, BufWriter::new(file)).map_err(|error| cause(&error))
-            },
+            |file| write_project(project, BufWriter::new(file)),
             || cancel.is_cancelled(),
         )?;
         Ok(ProjectFile {
@@ -276,7 +300,11 @@ impl Save {
     }
 }
 
-fn caught<T>(job: impl FnOnce() -> T) -> core::result::Result<T, String> {
+pub(crate) fn write_project(project: &Project, writer: impl Write) -> io::Result<()> {
+    escher_project::write(project, writer).map_err(|error| cause(&error))
+}
+
+pub(crate) fn caught<T>(job: impl FnOnce() -> T) -> core::result::Result<T, String> {
     catch_unwind(AssertUnwindSafe(job))
         .ok()
         .ok_or_else(|| "an internal error of Escher occurred".to_owned())
@@ -297,18 +325,19 @@ impl Source {
                 .flatten()
                 .map(|contents| Ready {
                     contents,
-                    file: None,
+                    origin: Origin::Start,
                 })
                 .map_err(Halt::Refused),
-            Self::File(path) => caught(|| open(path, cancel))
-                .unwrap_or_else(|reason| Err(Halt::Refused(reason)))
-                .map_err(|halt| match halt {
-                    Halt::Cancelled => halt,
-                    Halt::Refused(reason) => {
-                        let name = shown_name(path);
-                        Halt::Refused(format!("Escher cannot open {name}: {reason}."))
-                    }
-                }),
+            Self::File(path) => opened(caught(|| open(path, cancel)), &shown_name(path)),
+            Self::Copy(offer) => {
+                let copy = caught(|| open(&offer.copy, cancel)).map(|copy| {
+                    copy.map(|Ready { contents, .. }| Ready {
+                        contents,
+                        origin: Origin::Copy(offer.clone()),
+                    })
+                });
+                opened(copy, &self.name())
+            }
         };
         match opened {
             Ok(ready) => Some(Ok(Box::new(ready))),
@@ -322,6 +351,14 @@ impl Source {
 enum Halt {
     Cancelled,
     Refused(String),
+}
+
+fn opened(result: core::result::Result<Halting<Ready>, String>, name: &str) -> Halting<Ready> {
+    let result = result.unwrap_or_else(|reason| Err(Halt::Refused(reason)));
+    result.map_err(|halt| match halt {
+        Halt::Cancelled => halt,
+        Halt::Refused(reason) => Halt::Refused(format!("Escher cannot open {name}: {reason}.")),
+    })
 }
 
 impl From<String> for Halt {
@@ -351,7 +388,7 @@ fn open(path: &Path, cancel: &Cancel) -> Halting<Ready> {
         stamp: Stamp::from(&metadata),
     };
     Ok(Ready {
-        file: Some(file),
+        origin: Origin::File(file),
         contents,
     })
 }
@@ -636,7 +673,7 @@ pub(crate) mod tests {
     use std::io::Write as _;
     use std::path::PathBuf;
     use std::sync::Arc;
-    use std::time::Instant;
+    use std::time::{Duration, Instant};
 
     use escher_domain::FundamentalDomain;
     use escher_group::SearchBudget;
@@ -649,7 +686,7 @@ pub(crate) mod tests {
     use glam::DVec3;
     use rawzip::{CompressionMethod, ZipArchiveWriter};
 
-    use super::{Cancel, Contents, Duration, Halt, Projects, Save, Source, caught};
+    use super::{Cancel, Contents, Halt, Projects, Save, Source, caught};
     use crate::mailbox::Delivery;
     use crate::news::NewsSender;
     use crate::save::{Destination, Stop};
@@ -698,6 +735,11 @@ pub(crate) mod tests {
             )
             .expect("the parts fit together")
         }
+    }
+
+    pub(crate) fn project_of(signature: &'static str) -> Project {
+        let parts = Parts::new();
+        Parts { signature, ..parts }.project()
     }
 
     fn slot(name: &str, bytes: &Arc<[u8]>) -> Slot {
@@ -883,7 +925,7 @@ pub(crate) mod tests {
         let sender = NewsSender::new(|| ());
         let projects = Projects::start(sender).expect("the thread starts");
         projects.save(Parts::new().project(), Destination::unagreed(path.clone()));
-        projects.close();
+        projects.end();
         let file = std::fs::File::open(&path).expect("the file is complete");
         let read = escher_project::read(file).expect("the file is a project");
         assert_eq!(read, Parts::new().project());
@@ -908,7 +950,8 @@ pub(crate) mod tests {
         let destination = Destination::unagreed(folder.join("a.escher"));
         projects.save(Parts::new().project(), destination);
         projects.abandon_save();
-        projects.close_within(PATIENCE);
+        projects.end();
+        projects.wait_until(Instant::now() + PATIENCE);
         assert_eq!(projects.ended.wait(Some(Duration::ZERO)), Delivery::Closed);
         let entries = std::fs::read_dir(&folder).expect("the folder is read");
         let names = entries.map(|entry| entry.expect("the entry is read").file_name());
@@ -929,7 +972,8 @@ pub(crate) mod tests {
         let path = std::env::temp_dir().join("absent/never.escher");
         projects.save(Parts::new().project(), Destination::unagreed(path));
         projects.abandon_save();
-        projects.close_within(Duration::from_millis(1));
+        projects.end();
+        projects.wait_until(Instant::now());
         assert_eq!(projects.ended.wait(Some(Duration::ZERO)), Delivery::Quiet);
         release.send(()).expect("the thread still waits");
         assert_eq!(projects.ended.wait(Some(PATIENCE)), Delivery::Closed);

@@ -31,7 +31,8 @@ use crate::ui::{Command, Grip};
 use artwork::Artwork;
 use choices::ChoicePanel;
 pub(crate) use choices::Known;
-pub(crate) use document::Document;
+use document::Saved;
+pub(crate) use document::{Document, Standing};
 pub(crate) use history::Action;
 use history::History;
 pub(crate) use pictures::Marked;
@@ -78,7 +79,7 @@ pub(crate) struct Session {
     formed: u64,
     shape_problem: Option<String>,
     missing: Option<Missing>,
-    saved: Option<Document>,
+    saved: Saved,
     document_number: u64,
 }
 
@@ -203,7 +204,7 @@ impl Session {
             formed: 0,
             shape_problem: None,
             missing: None,
-            saved: None,
+            saved: Saved::default(),
             document_number: 0,
         }
     }

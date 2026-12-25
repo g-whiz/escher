@@ -21,6 +21,8 @@ mod polygons;
 #[cfg(test)]
 mod project;
 #[cfg(test)]
+mod recovery;
+#[cfg(test)]
 mod shape;
 #[cfg(test)]
 mod steps;

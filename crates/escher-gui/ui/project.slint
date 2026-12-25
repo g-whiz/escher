@@ -3,7 +3,7 @@ import { PanelState } from "panels.slint";
 import { Heading, Link, Note, Problem } from "parts.slint";
 import { FieldText, FocusState, PassingButton, Section, TextField } from "steps.slint";
 
-export enum ProjectQuestion { none, unsaved, replace, leave }
+export enum ProjectQuestion { none, unsaved, replace, leave, recover }
 
 export enum ProjectWork { none, opening, saving, cancelling }
 
@@ -12,12 +12,13 @@ export global ProjectState {
     in-out property <FieldText> path;
     in-out property <ProjectQuestion> question;
     in property <string> question-text;
-    in property <bool> answers-ready;
+    in property <bool> buttons-ready: true;
     in-out property <bool> path-refused;
     in property <ProjectWork> work;
     in property <string> work-name;
     in property <string> message;
     in property <bool> failed;
+    in property <string> copy-problem;
     in property <bool> has-file;
     out property <string> progress: self.work == ProjectWork.opening ? "Opening " + self.work-name : self.work == ProjectWork.saving ? "Saving " + self.work-name : self.work == ProjectWork.cancelling ? "Cancelling the save" : "";
     out property <string> status: self.question != ProjectQuestion.none ? self.question-text : self.work != ProjectWork.none && self.message == "" ? self.progress : self.message;
@@ -31,6 +32,10 @@ export global ProjectState {
     callback replace();
     callback keep();
     callback withdraw-question();
+    callback recover();
+    callback delete-copy();
+    callback leave-copy();
+    callback copy-due();
     callback cancel-work();
     callback path-edited();
     callback path-entered();
@@ -38,11 +43,20 @@ export global ProjectState {
 
 export component ProjectBrief inherits HorizontalLayout {
     spacing: 8px;
-    Text {
-        max-width: 420px;
-        text: ProjectState.status;
-        overflow: elide;
-        vertical-alignment: center;
+    VerticalLayout {
+        alignment: center;
+        if ProjectState.status != "": Text {
+            max-width: 420px;
+            text: ProjectState.status;
+            overflow: elide;
+        }
+
+        if ProjectState.copy-problem != "": Problem {
+            max-width: 420px;
+            text: ProjectState.copy-problem;
+            wrap: no-wrap;
+            overflow: elide;
+        }
     }
 
     if ProjectState.can-cancel: Link {
@@ -57,7 +71,7 @@ export component ProjectPanel inherits ScrollView {
     in property <bool> dialog-open;
     private property <ProjectQuestion> question: ProjectState.question;
     private property <ProjectWork> work: ProjectState.work;
-    private property <bool> answers-without-path: ProjectState.question == ProjectQuestion.replace || ProjectState.question == ProjectQuestion.leave || (ProjectState.question == ProjectQuestion.unsaved && ProjectState.has-file);
+    private property <bool> answers-without-path: ProjectState.question == ProjectQuestion.replace || ProjectState.question == ProjectQuestion.leave || ProjectState.question == ProjectQuestion.recover || (ProjectState.question == ProjectQuestion.unsaved && ProjectState.has-file);
     function lose-buttons() {
         FocusState.end-control("Path of the project", Section.project);
         FocusState.end-control("New", Section.project);
@@ -69,6 +83,9 @@ export component ProjectPanel inherits ScrollView {
         FocusState.end-control("Keep", Section.project);
         FocusState.end-control("Close without saving", Section.project);
         FocusState.end-control("Wait", Section.project);
+        FocusState.end-control("Recover", Section.project);
+        FocusState.end-control("Delete", Section.project);
+        FocusState.end-control("Not now", Section.project);
         FocusState.end-control("Cancel", Section.project);
     }
     changed question => {
@@ -110,6 +127,7 @@ export component ProjectPanel inherits ScrollView {
                 horizontal-stretch: 1;
                 text: "New";
                 section: Section.project;
+                enabled: ProjectState.buttons-ready;
                 clicked => {
                     ProjectState.start-new();
                 }
@@ -119,7 +137,7 @@ export component ProjectPanel inherits ScrollView {
                 horizontal-stretch: 1;
                 text: "Open";
                 section: Section.project;
-                enabled: !root.dialog-open;
+                enabled: ProjectState.buttons-ready && !root.dialog-open;
                 clicked => {
                     ProjectState.open();
                 }
@@ -132,6 +150,7 @@ export component ProjectPanel inherits ScrollView {
                 horizontal-stretch: 1;
                 text: "Save";
                 section: Section.project;
+                enabled: ProjectState.buttons-ready;
                 clicked => {
                     ProjectState.save();
                 }
@@ -141,7 +160,7 @@ export component ProjectPanel inherits ScrollView {
                 horizontal-stretch: 1;
                 text: "Save as";
                 section: Section.project;
-                enabled: !root.dialog-open;
+                enabled: ProjectState.buttons-ready && !root.dialog-open;
                 clicked => {
                     ProjectState.save-as();
                 }
@@ -159,7 +178,7 @@ export component ProjectPanel inherits ScrollView {
                 horizontal-stretch: 1;
                 text: "Save";
                 section: Section.project;
-                enabled: ProjectState.answers-ready;
+                enabled: ProjectState.buttons-ready;
                 primary: true;
                 clicked => {
                     ProjectState.save();
@@ -170,7 +189,7 @@ export component ProjectPanel inherits ScrollView {
                 horizontal-stretch: 1;
                 text: "Discard";
                 section: Section.project;
-                enabled: ProjectState.answers-ready;
+                enabled: ProjectState.buttons-ready;
                 clicked => {
                     ProjectState.discard();
                 }
@@ -180,7 +199,7 @@ export component ProjectPanel inherits ScrollView {
                 horizontal-stretch: 1;
                 text: "Cancel";
                 section: Section.project;
-                enabled: ProjectState.answers-ready;
+                enabled: ProjectState.buttons-ready;
                 clicked => {
                     ProjectState.withdraw-question();
                 }
@@ -193,7 +212,7 @@ export component ProjectPanel inherits ScrollView {
                 horizontal-stretch: 1;
                 text: "Replace";
                 section: Section.project;
-                enabled: ProjectState.answers-ready;
+                enabled: ProjectState.buttons-ready;
                 clicked => {
                     ProjectState.replace();
                 }
@@ -203,7 +222,7 @@ export component ProjectPanel inherits ScrollView {
                 horizontal-stretch: 1;
                 text: "Keep";
                 section: Section.project;
-                enabled: ProjectState.answers-ready;
+                enabled: ProjectState.buttons-ready;
                 clicked => {
                     ProjectState.keep();
                 }
@@ -216,7 +235,7 @@ export component ProjectPanel inherits ScrollView {
                 horizontal-stretch: 1;
                 text: "Close without saving";
                 section: Section.project;
-                enabled: ProjectState.answers-ready;
+                enabled: ProjectState.buttons-ready;
                 clicked => {
                     ProjectState.discard();
                 }
@@ -226,9 +245,43 @@ export component ProjectPanel inherits ScrollView {
                 horizontal-stretch: 1;
                 text: "Wait";
                 section: Section.project;
-                enabled: ProjectState.answers-ready;
+                enabled: ProjectState.buttons-ready;
                 clicked => {
                     ProjectState.withdraw-question();
+                }
+            }
+        }
+
+        if ProjectState.question == ProjectQuestion.recover: HorizontalLayout {
+            spacing: 8px;
+            PassingButton {
+                horizontal-stretch: 1;
+                text: "Recover";
+                section: Section.project;
+                enabled: ProjectState.buttons-ready;
+                primary: true;
+                clicked => {
+                    ProjectState.recover();
+                }
+            }
+
+            PassingButton {
+                horizontal-stretch: 1;
+                text: "Delete";
+                section: Section.project;
+                enabled: ProjectState.buttons-ready;
+                clicked => {
+                    ProjectState.delete-copy();
+                }
+            }
+
+            PassingButton {
+                horizontal-stretch: 1;
+                text: "Not now";
+                section: Section.project;
+                enabled: ProjectState.buttons-ready;
+                clicked => {
+                    ProjectState.leave-copy();
                 }
             }
         }
@@ -270,6 +323,10 @@ export component ProjectPanel inherits ScrollView {
         if ProjectState.message != "" && !ProjectState.failed: Note {
             quiet: false;
             text: ProjectState.message;
+        }
+
+        if ProjectState.copy-problem != "": Problem {
+            text: ProjectState.copy-problem;
         }
     }
 }

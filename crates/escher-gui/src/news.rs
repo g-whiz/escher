@@ -8,6 +8,7 @@ use crate::mailbox::Mailbox;
 use crate::outline::Trace;
 use crate::painter::Frame;
 use crate::project::{Opened, Saved};
+use crate::recovery::Told;
 use crate::search::Finding;
 use crate::session::Failure;
 use crate::symmetry::Symmetry;
@@ -27,6 +28,7 @@ pub(crate) struct News {
     pub(crate) exported: Option<Outcome>,
     pub(crate) saved: Option<Saved>,
     pub(crate) opened: Option<Opened>,
+    pub(crate) recovery: Vec<Told>,
 }
 
 #[derive(Clone)]

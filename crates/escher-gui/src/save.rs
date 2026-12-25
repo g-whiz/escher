@@ -88,7 +88,11 @@ pub(crate) struct Part<'a> {
     is_cancelled: &'a dyn Fn() -> bool,
 }
 
-impl Part<'_> {
+impl<'a> Part<'a> {
+    fn new(file: &'a mut File, is_cancelled: &'a dyn Fn() -> bool) -> Self {
+        Self { file, is_cancelled }
+    }
+
     fn check(&self) -> io::Result<()> {
         if (self.is_cancelled)() {
             Err(io::Error::other("the save is cancelled"))
@@ -147,26 +151,12 @@ impl Destination {
         if is_cancelled() {
             return Err(Stop::Cancelled);
         }
-        let (mut file, temporary) = create_beside(target)?;
-        let mut part = Part {
-            file: &mut file,
-            is_cancelled: &is_cancelled,
-        };
-        let written = write(&mut part)
-            .and_then(|()| part.check())
-            .and_then(|()| file.sync_all())
-            .and_then(|()| file.metadata());
-        let saved = match written {
-            _ if is_cancelled() => Err(Stop::Cancelled),
-            Ok(written) => self
-                .publish(target, file, &temporary)
-                .map(|()| Stamp::from(&written)),
-            Err(error) => Err(failed(&error)),
-        };
-        if saved.is_err() {
-            remove(&temporary);
-        }
-        saved
+        let (file, temporary) = create_beside(target)?;
+        write_and_publish(file, &temporary, write, &is_cancelled, |file| {
+            let written = file.metadata()?;
+            self.publish(target, file, &temporary)?;
+            Ok(Stamp::from(&written))
+        })
     }
 
     pub(crate) fn confirm(&self, target: &Target) -> Result<Target, Stop> {
@@ -236,6 +226,40 @@ impl Destination {
             }
             Err(error) => Err(failed(&error)),
         }
+    }
+}
+
+pub(crate) fn write_and_publish<T>(
+    mut file: File,
+    temporary: &Path,
+    write: impl FnOnce(&mut Part<'_>) -> io::Result<()>,
+    is_cancelled: &dyn Fn() -> bool,
+    publish: impl FnOnce(File) -> Result<T, Stop>,
+) -> Result<T, Stop> {
+    let written = {
+        let mut part = Part::new(&mut file, is_cancelled);
+        write(&mut part).and_then(|()| part.check())
+    };
+    let published = match written.and_then(|()| file.sync_all()) {
+        _ if is_cancelled() => {
+            drop(file);
+            Err(Stop::Cancelled)
+        }
+        Ok(()) => publish(file),
+        Err(error) => {
+            drop(file);
+            Err(error.into())
+        }
+    };
+    if published.is_err() {
+        remove(temporary);
+    }
+    published
+}
+
+impl From<io::Error> for Stop {
+    fn from(error: io::Error) -> Self {
+        failed(&error)
     }
 }
 
@@ -310,7 +334,7 @@ fn publish_new(
     }
 }
 
-fn remove(temporary: &Path) {
+pub(crate) fn remove(temporary: &Path) {
     #[expect(
         clippy::let_underscore_must_use,
         let_underscore_drop,
@@ -357,15 +381,19 @@ fn copy_permissions(_: &Metadata, _: &File) -> io::Result<()> {
 }
 
 fn failed(error: &io::Error) -> Stop {
+    Stop::Failed(unwritable(error))
+}
+
+pub(crate) fn unwritable(error: &io::Error) -> String {
     let reason = match error.kind() {
         ErrorKind::NotFound | ErrorKind::NotADirectory => "there is no such folder",
         ErrorKind::PermissionDenied => "files may not be written there",
         ErrorKind::ReadOnlyFilesystem => "the disk is read-only",
         ErrorKind::StorageFull | ErrorKind::QuotaExceeded => "the disk is full",
         ErrorKind::InvalidFilename => "the name is not allowed for a file",
-        _ => return Stop::Failed(format!("the file cannot be written: {error}")),
+        _ => return format!("the file cannot be written: {error}"),
     };
-    Stop::Failed(reason.to_owned())
+    reason.to_owned()
 }
 
 #[cfg(test)]

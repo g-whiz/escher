@@ -1,11 +1,15 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::error::{Error, Result};
 
-pub(crate) const CLOSING_LIMIT: Duration = Duration::from_secs(1);
+const CLOSING_LIMIT: Duration = Duration::from_secs(1);
+
+pub(crate) fn closing_deadline() -> Instant {
+    Instant::now() + CLOSING_LIMIT
+}
 
 #[cfg(test)]
 pub(crate) const PATIENCE: Duration = Duration::from_secs(300);

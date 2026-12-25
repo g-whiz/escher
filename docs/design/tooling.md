@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Status | Living document |
-| Date | 2026-12-23 |
+| Date | 2026-12-24 |
 | Applies to | The repository's configuration, recipes, hooks, and continuous integration |
 
 ## 1. Scope
@@ -450,6 +450,8 @@ This table lists every environment variable that the recipes, the hooks, or the 
 | `INSTA_WORKSPACE_ROOT` | `insta` | `insta` finds the workspace root with `cargo metadata`, through the `cargo` that `CARGO` names. |
 | `ESCHER_UPDATE_GOLDEN` | The golden image tests of `escher-render` | Unset. A golden image test compares its rendering with the committed file. Only the recipe `update-golden` sets it, to `1`, and the test then writes its rendering over the committed file (Section 14.9). |
 | `SLINT_BACKEND` | `escher-gui`, which the recipe `gui` starts | Unset. The application then takes the renderer that Section 10 of `docs/design/gui.md` names. |
+| `XDG_STATE_HOME` and `HOME`, or `LOCALAPPDATA` on Windows | `escher-gui`, which the recipe `gui` starts | They give the recovery folder, as Section 6.8.1 of `docs/design/gui.md` describes. |
+| `ESCHER_TEST_RECOVERY_FOLDER` | The window tests of `escher-gui` | Unset. Only one test sets it, for the second program that it starts and kills. |
 
 ### 14.3. Platforms and Minimum Supported Rust Version
 

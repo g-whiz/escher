@@ -1,6 +1,7 @@
 use core::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::time::Instant;
 
 use slint::{ComponentHandle as _, ModelRc, SharedString, VecModel};
 
@@ -293,8 +294,12 @@ impl ExportPanel {
         })
     }
 
-    pub(super) fn close(&self) {
-        self.exporter.close();
+    pub(super) fn end(&self) {
+        self.exporter.end();
+    }
+
+    pub(super) fn wait_until(&self, deadline: Instant) {
+        self.exporter.wait_until(deadline);
     }
 
     pub(super) fn show(&self, session: &Session, window: &MainWindow) {

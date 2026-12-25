@@ -311,7 +311,7 @@ mod tests {
 
     fn open(text: &str) -> (MainWindow, Rc<Controller>) {
         init_no_event_loop();
-        let (window, controller) = assemble().expect("the window opens");
+        let (window, controller) = assemble(None).expect("the window opens");
         wait(&window, || controller.session.borrow().symmetry().is_some());
         let built = Symmetry::build(text.parse().expect("the signature is valid"));
         let number = controller

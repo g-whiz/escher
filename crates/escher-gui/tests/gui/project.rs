@@ -15,11 +15,11 @@ use slint::{ComponentHandle as _, SharedString};
 
 use crate::common::{Fixture, PATH, fits, has, saved, shows, texts};
 
-const FIELD: &str = "Path of the project";
-const UNSAVED: &str = "The project has changes that are not saved. Save them first?";
+pub(crate) const FIELD: &str = "Path of the project";
+pub(crate) const UNSAVED: &str = "The project has changes that are not saved. Save them first?";
 const RED: [u8; 3] = [200, 30, 40];
 
-fn empty_folder(name: &str) -> PathBuf {
+pub(crate) fn empty_folder(name: &str) -> PathBuf {
     let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
     if folder.exists() {
         std::fs::remove_dir_all(&folder).expect("the old folder is removed");
@@ -36,7 +36,7 @@ fn open_another() -> Fixture {
     show_project(Fixture::open_another())
 }
 
-fn show_project(fixture: Fixture) -> Fixture {
+pub(crate) fn show_project(fixture: Fixture) -> Fixture {
     fixture.resize(1000.0, 820.0);
     fixture.wait("the resized tiling", fits);
     fixture.activate("Project");
@@ -50,15 +50,15 @@ fn open_picture(fixture: &Fixture, path: &Path) {
     fixture.activate("Project");
 }
 
-fn title(fixture: &Fixture) -> SharedString {
+pub(crate) fn title(fixture: &Fixture) -> SharedString {
     fixture.window().get_project_title()
 }
 
-fn wait_for_title(fixture: &Fixture, expected: &str) {
+pub(crate) fn wait_for_title(fixture: &Fixture, expected: &str) {
     fixture.wait(expected, |window| window.get_project_title() == expected);
 }
 
-fn save_as(fixture: &Fixture, path: &Path) {
+pub(crate) fn save_as(fixture: &Fixture, path: &Path) {
     fixture.type_into(FIELD, &path.to_string_lossy());
     fixture.activate("Save as");
 }
@@ -68,18 +68,25 @@ fn open_file(fixture: &Fixture, path: &Path) {
     fixture.activate("Open");
 }
 
-fn let_answers_pass(fixture: &Fixture) {
-    mock_elapsed_time(Duration::from_millis(500));
+pub(crate) fn pass_half_a_second() {
+    for _ in 0..11 {
+        mock_elapsed_time(Duration::from_millis(50));
+    }
+}
+
+pub(crate) fn let_answers_pass(fixture: &Fixture) {
+    pass_half_a_second();
     fixture.window().invoke_news_arrived();
 }
 
-fn answer(fixture: &Fixture, label: &str) {
+pub(crate) fn answer(fixture: &Fixture, label: &str) {
     let_answers_pass(fixture);
     assert!(fixture.is_enabled(label));
     fixture.activate(label);
+    let_answers_pass(fixture);
 }
 
-fn wait_for_text(fixture: &Fixture, part: &str) {
+pub(crate) fn wait_for_text(fixture: &Fixture, part: &str) {
     fixture.wait(part, |window| {
         let mut elements = ElementHandle::find_by_element_type_name(window, "Text");
         elements.any(|element| {
@@ -89,7 +96,7 @@ fn wait_for_text(fixture: &Fixture, part: &str) {
     });
 }
 
-fn change(fixture: &Fixture, signature: &str) {
+pub(crate) fn change(fixture: &Fixture, signature: &str) {
     let canvas = fixture.window().get_canvas();
     fixture.enter(signature);
     fixture.wait(signature, |window| {
@@ -102,15 +109,15 @@ fn change(fixture: &Fixture, signature: &str) {
     fixture.wait_for_another(&canvas);
 }
 
-fn close(fixture: &Fixture) {
+pub(crate) fn close(fixture: &Fixture) {
     fixture.send(WindowEvent::CloseRequested);
 }
 
-fn is_visible(fixture: &Fixture) -> bool {
+pub(crate) fn is_visible(fixture: &Fixture) -> bool {
     fixture.window().window().is_visible()
 }
 
-fn signature_in(path: &Path) -> String {
+pub(crate) fn signature_in(path: &Path) -> String {
     let file = File::open(path).expect("the file exists");
     let project = escher_project::read(file).expect("the file is a project");
     project.symmetry().signature().to_string()
@@ -285,6 +292,7 @@ fn opened_project_waits_for_the_answer_about_unsaved_work() {
     fixture.activate("Close");
     fixture.wait("no question", |window| !has(window, UNSAVED));
     assert_eq!(title(&fixture), "*Untitled");
+    let_answers_pass(&fixture);
     fixture.activate("Project");
     open_file(&fixture, &path);
     fixture.wait("the question", |window| has(window, UNSAVED));
@@ -322,6 +330,22 @@ fn cancelled_or_refused_opening_changes_nothing() {
 }
 
 #[test]
+fn answers_stay_disabled_after_a_stall_of_the_window() {
+    let fixture = open();
+    change(&fixture, "*442");
+    fixture.activate("New");
+    fixture.wait("the question", |window| has(window, UNSAVED));
+    mock_elapsed_time(Duration::from_secs(5));
+    assert!(!fixture.is_enabled("Discard"));
+    for _ in 0..9 {
+        mock_elapsed_time(Duration::from_millis(50));
+    }
+    assert!(!fixture.is_enabled("Discard"));
+    mock_elapsed_time(Duration::from_millis(50));
+    assert!(fixture.is_enabled("Discard"));
+}
+
+#[test]
 fn canvas_takes_the_keys_when_an_answer_removes_its_button() {
     let fixture = open();
     change(&fixture, "*442");
@@ -339,6 +363,7 @@ fn canvas_takes_the_keys_when_an_answer_removes_its_button() {
         fixture.press("+");
         assert_ne!(fixture.window().get_zoom(), zoom, "{answer}");
         fixture.wait_for_another(&before);
+        let_answers_pass(&fixture);
     }
 }
 
@@ -391,7 +416,7 @@ fn project_with_twelve_pictures_is_saved_again_without_a_loss() {
     assert_eq!(read, project);
 }
 
-fn write(path: &Path, signature: &str, tiles: Tiles, slots: Vec<Slot>) -> Project {
+pub(crate) fn write(path: &Path, signature: &str, tiles: Tiles, slots: Vec<Slot>) -> Project {
     let signature = signature.parse().expect("the signature is valid");
     let project = Project::new(
         Symmetry::new(signature, Vec::new()).expect("the signature has no shape"),
@@ -736,10 +761,7 @@ fn closing_asks_while_a_symmetry_is_still_built() {
     fixture.element(UNSAVED);
 }
 
-#[test]
-fn project_with_an_unknown_colouring_opens_without_its_file() {
-    let folder = empty_folder("project-unknown");
-    let path = folder.join("a.escher");
+pub(crate) fn write_with_an_unknown_colouring(path: &Path) {
     let domain = FundamentalDomain::build(&"*333".parse().expect("the signature is valid"));
     let domain = domain.expect("the signature has a domain");
     let found = colourings_with(&domain, 3, SearchBudget::DEFAULT).expect("the search runs");
@@ -747,7 +769,14 @@ fn project_with_an_unknown_colouring_opens_without_its_file() {
     let slots =
         [Colour::BLACK; 3].map(|colour| Slot::new(colour, None, PicturePlacement::default()));
     let tiles = Tiles::Colouring(TileColouring::Found(FoundResult::new(found)));
-    write(&path, "*542", tiles, slots.to_vec());
+    write(path, "*542", tiles, slots.to_vec());
+}
+
+#[test]
+fn project_with_an_unknown_colouring_opens_without_its_file() {
+    let folder = empty_folder("project-unknown");
+    let path = folder.join("a.escher");
+    write_with_an_unknown_colouring(&path);
     let before = std::fs::read(&path).expect("the file exists");
     let fixture = open();
     open_file(&fixture, &path);

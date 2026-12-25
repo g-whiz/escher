@@ -1,5 +1,5 @@
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 #[derive(Debug, Default)]
 pub(crate) struct Mailbox<T> {
@@ -58,6 +58,10 @@ impl<T: Default> Mailbox<T> {
         } else {
             Delivery::Quiet
         }
+    }
+
+    pub(crate) fn wait_until(&self, deadline: Instant) -> Delivery<T> {
+        self.wait(Some(deadline.saturating_duration_since(Instant::now())))
     }
 
     pub(crate) fn has_news(&self) -> bool {

@@ -10,7 +10,7 @@
 
 This document specifies the project file, in which an artist saves the work and opens it again later, and the crate `escher-project`, which reads and writes it. "The program" is the window application `escher-gui`.
 
-Section 3 of `docs/design/gui.md` records the owner's decisions, and its Section 6.7 specifies the controls, the question about unsaved work, and undo. Exchange with other programs is out of scope.
+Section 3 of `docs/design/gui.md` records the owner's decisions, its Section 6.7 specifies the controls, the question about unsaved work, and undo, and its Section 6.8 the recovery copies, which have the same format. Exchange with other programs is out of scope.
 
 ## 2. Requirements Language
 

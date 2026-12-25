@@ -24,6 +24,29 @@ pub(crate) struct Document {
     page: Page,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Standing {
+    Saved,
+    Recovered,
+}
+
+#[derive(Debug, Default)]
+pub(super) enum Saved {
+    #[default]
+    Nothing,
+    As(Box<Document>),
+    Never,
+}
+
+impl Saved {
+    fn document(&self) -> Option<&Document> {
+        match self {
+            Self::As(document) => Some(document),
+            Self::Nothing | Self::Never => None,
+        }
+    }
+}
+
 impl Document {
     fn has_same_work_as(&self, other: &Self, arrangements: &Arrangements) -> bool {
         let [one, other_artwork] =
@@ -143,20 +166,25 @@ impl Session {
             look,
             ..Artwork::new()
         };
-        self.saved = Some(Document {
+        self.saved = Saved::As(Box::new(Document {
             artwork: untouched,
             view,
             model,
             page,
-        });
+        }));
     }
 
     pub(crate) fn has_unsaved_work(&self) -> bool {
-        self.saved.as_ref().is_some_and(|saved| {
-            !self
-                .present_document()
-                .has_same_work_as(saved, &self.arrangements)
-        })
+        match &self.saved {
+            Saved::Nothing => false,
+            Saved::As(saved) => !self.has_same_work(saved),
+            Saved::Never => true,
+        }
+    }
+
+    pub(crate) fn has_same_work(&self, document: &Document) -> bool {
+        let present = self.present_document();
+        present.has_same_work_as(document, &self.arrangements)
     }
 
     pub(crate) fn document_number(&self) -> u64 {
@@ -164,13 +192,14 @@ impl Session {
     }
 
     pub(crate) fn mark_saved(&mut self, document: Document) {
-        self.saved = Some(document);
+        self.saved = Saved::As(Box::new(document));
     }
 
     pub(super) fn shared(&self, picture: Picture) -> Rc<Picture> {
         let saved = self
             .saved
-            .iter()
+            .document()
+            .into_iter()
             .flat_map(|saved| saved.artwork.slots.all());
         let mut known = self.artwork.slots.all().chain(saved);
         let same = known.find_map(|slot| slot.picture.as_ref().filter(|known| ***known == picture));
@@ -180,7 +209,7 @@ impl Session {
         }
     }
 
-    pub(crate) fn replace(&mut self, contents: Contents) {
+    pub(crate) fn replace(&mut self, contents: Contents, standing: Standing) {
         let Contents {
             symmetry,
             tiles,
@@ -215,7 +244,10 @@ impl Session {
             self.receive_choices(&search, found);
         }
         self.missing = missing;
-        self.saved = Some(self.present_document());
+        self.saved = match standing {
+            Standing::Saved => Saved::As(Box::new(self.present_document())),
+            Standing::Recovered => Saved::Never,
+        };
     }
 }
 
@@ -245,7 +277,7 @@ mod tests {
     use crate::project::Missing;
     use crate::project::tests::contents;
     use crate::session::tests::{put_picture, search, session, symmetry};
-    use crate::session::{Action, Known, Message, NextTiles, Session};
+    use crate::session::{Action, Known, Message, NextTiles, Session, Standing};
 
     type Edit = fn(&mut Session);
 
@@ -285,7 +317,10 @@ mod tests {
     fn reopened(project: &Project) -> Session {
         let mut session = session("*442");
         put_picture(&mut session, 1);
-        session.replace(contents(project).expect("the project opens"));
+        session.replace(
+            contents(project).expect("the project opens"),
+            Standing::Saved,
+        );
         session
     }
 
@@ -538,7 +573,10 @@ mod tests {
         let mut session = session("*442");
         let picture = session.open_picture(0).expect("the slot exists");
         let asked = session.ask_symmetry(NextTiles::Same);
-        session.replace(contents(&project).expect("the project opens"));
+        session.replace(
+            contents(&project).expect("the project opens"),
+            Standing::Saved,
+        );
         assert!(!session.accept_answer(asked));
         assert!(!session.awaits_symmetry());
         let late = crate::slots::Picture::grey("late.png");

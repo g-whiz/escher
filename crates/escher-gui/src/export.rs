@@ -3,7 +3,7 @@ use std::io::Write as _;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::time::Duration;
+use std::time::Instant;
 
 use escher_render::encode_png;
 use rayon::{ThreadPool, ThreadPoolBuilder};
@@ -16,7 +16,7 @@ use crate::painter::{Quality, draw_rows, renderer, rows_of};
 use crate::save::{Destination, Part, PathKind, Stop};
 use crate::session::Request;
 use crate::symmetry::explained;
-use crate::threads::{CLOSING_LIMIT, Cancel, spawn};
+use crate::threads::{Cancel, spawn};
 
 #[derive(Debug)]
 pub(crate) struct Export {
@@ -105,21 +105,19 @@ impl Exporter {
         self.cancel.borrow().cancel();
     }
 
-    pub(crate) fn close(&self) {
-        self.close_within(CLOSING_LIMIT);
-    }
-
-    fn close_within(&self, limit: Duration) {
+    pub(crate) fn end(&self) {
         self.cancel();
         self.jobs.close();
-        self.ended.wait(Some(limit));
+    }
+
+    pub(crate) fn wait_until(&self, deadline: Instant) {
+        self.ended.wait_until(deadline);
     }
 }
 
 impl Drop for Exporter {
     fn drop(&mut self) {
-        self.cancel();
-        self.jobs.close();
+        self.end();
     }
 }
 
@@ -360,7 +358,8 @@ mod tests {
             std::os::unix::fs::symlink(folder.join("a.png"), link).expect("the link is made");
             assert_eq!(kind("b.png"), PathKind::Link);
         }
-        exporter.close_within(PATIENCE);
+        exporter.end();
+        exporter.wait_until(Instant::now() + PATIENCE);
         assert_eq!(exporter.ended.wait(Some(Duration::ZERO)), Delivery::Closed);
         std::fs::remove_dir_all(&folder).expect("the folder is removed");
     }
@@ -370,7 +369,8 @@ mod tests {
         let folder = folder("close");
         let exporter = Exporter::start(NewsSender::new(|| {})).expect("the thread starts");
         exporter.give(Work::Image(Box::new(export(&folder, 6000, 6000))));
-        exporter.close_within(PATIENCE);
+        exporter.end();
+        exporter.wait_until(Instant::now() + PATIENCE);
         assert_eq!(exporter.ended.wait(Some(Duration::ZERO)), Delivery::Closed);
         let files = std::fs::read_dir(&folder).expect("the folder is read");
         assert_eq!(files.count(), 0);
@@ -393,7 +393,8 @@ mod tests {
             assert!(start.elapsed() < PATIENCE, "no answer");
             std::thread::sleep(Duration::from_millis(1));
         }
-        exporter.close_within(Duration::from_millis(1));
+        exporter.end();
+        exporter.wait_until(Instant::now());
         assert_eq!(exporter.ended.wait(Some(Duration::ZERO)), Delivery::Quiet);
         release.send(()).expect("the thread still waits");
         assert_eq!(exporter.ended.wait(Some(PATIENCE)), Delivery::Closed);

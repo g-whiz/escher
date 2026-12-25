@@ -1,10 +1,15 @@
-use core::cell::RefCell;
+use core::cell::{Cell, RefCell};
 use core::fmt::Debug;
+use std::collections::{BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
+use super::keeper::{Keeper, Kept};
 use crate::files::{readable, shown_name};
-use crate::project::{ProjectFile, Ready, Saved, Source};
+use crate::project::{Origin, ProjectFile, Ready, Saved, Source};
+use crate::recovery::{Offer, Order, Place, Told, Unusable};
 use crate::save::{Agreement, Destination, PathKind, Stop, not_saved, question, saved_in};
+use crate::session::Standing;
 use crate::ui::{ProjectQuestion, ProjectWork};
 
 const UNSAVED: &str = "The project has changes that are not saved. Save them first?";
@@ -13,11 +18,14 @@ const NOTHING_CHOSEN: &str = "No file was chosen. If no dialog appeared, type th
 const DIALOG_OPEN: &str =
     "A file dialog is still open. Answer it first, or type a path in the panel Project.";
 const OPENED_WITHOUT_FILE: &str = "Escher did not find a part of the project. The file stays as it was, and Save asks for a new file.";
+const RECOVERED_WITHOUT_FILE: &str = "Escher did not find a part of the project. The recovery copy stays as it was, and Save asks for a new file.";
+const COPY_STAYS: &str = "The copy stays until you delete it.";
 const DROPPED: &str = "The project was not saved, because something else was started.";
 const SKIPPED: &str = "A save that waited was skipped for a newer one.";
 const WAITING_CANCELLED: &str = "The save that waited was cancelled.";
 const NOT_SAVED: &str = "The project was not saved.";
 const LEAVE: &str = "The save has not ended yet. Close without waiting for it? The changes since the last complete save would be lost.";
+const LEAVE_WITH_COPY: &str = "The save has not ended yet. Close without waiting for it? The changes since the last recovery copy would be lost.";
 const NOTHING_UNSAVED: &str =
     "Nothing is unsaved any more, so the question was withdrawn. Click again to go on.";
 const LATE_ANSWER: &str = "The file chosen in the dialog was not used, because something else was started after the dialog opened.";
@@ -28,9 +36,11 @@ pub(super) trait Desk {
 
     fn document(&self) -> Option<Self::Document>;
     fn has_unsaved_work(&self) -> bool;
+    fn has_unsaved_changes(&self) -> bool;
+    fn has_same_work(&self, document: &Self::Document) -> bool;
     fn mark_saved(&self, document: Self::Document);
     fn is_complete(&self, contents: &Self::Contents) -> bool;
-    fn show_project(&self, contents: Self::Contents);
+    fn show_project(&self, contents: Self::Contents, standing: Standing);
     fn has_open_dialog(&self) -> bool;
     fn ask_for_file(&self, purpose: Purpose);
     fn write(&self, document: &Self::Document, destination: Destination) -> Result<(), String>;
@@ -42,6 +52,18 @@ pub(super) trait Desk {
     fn say(&self, said: Said, text: String);
     fn show_question(&self);
     fn close(&self);
+    fn start_wait(&self);
+    fn clean_up_copies(&self);
+    fn end_wait(&self);
+    fn write_copy(
+        &self,
+        order: Order,
+        document: &Self::Document,
+        file: Option<PathBuf>,
+    ) -> Result<(), String>;
+    fn remove_copy(&self, order: Order);
+    fn adopt_copy(&self, order: Order, number: u32);
+    fn delete_copy(&self, number: u32);
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,7 +72,7 @@ pub(super) enum Purpose {
     Save,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Said {
     #[default]
     Nothing,
@@ -68,8 +90,41 @@ pub(super) enum Goal {
 
 #[derive(Debug)]
 pub(super) struct Work<D: Desk> {
-    file: RefCell<Option<ProjectFile>>,
+    file: RefCell<OwnFile>,
     stage: RefCell<Stage<D>>,
+    offers: RefCell<VecDeque<Offer>>,
+    found_offers: Cell<usize>,
+    keeper: Keeper<D>,
+    left_copy: RefCell<Option<String>>,
+    unusable_copies: RefCell<Vec<Unusable>>,
+}
+
+#[derive(Clone, Debug, Default)]
+enum OwnFile {
+    #[default]
+    None,
+    Known(ProjectFile),
+    Recovered(PathBuf),
+}
+
+impl OwnFile {
+    fn of(origin: &Origin) -> Self {
+        match origin {
+            Origin::Start | Origin::Copy(Offer { path: None, .. }) => Self::None,
+            Origin::File(file) => Self::Known(file.clone()),
+            Origin::Copy(Offer {
+                path: Some(path), ..
+            }) => Self::Recovered(path.clone()),
+        }
+    }
+
+    fn path(&self) -> Option<&Path> {
+        match self {
+            Self::None => None,
+            Self::Known(file) => Some(&file.path),
+            Self::Recovered(path) => Some(path),
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -85,6 +140,7 @@ enum Stage<D: Desk> {
         destination: Destination,
         text: String,
     },
+    Recovering(Option<String>),
 }
 
 #[derive(Debug)]
@@ -133,11 +189,32 @@ pub(super) enum Next<D: Desk> {
 impl<D: Desk> Next<D> {
     fn read_again(self) -> Self {
         match self {
-            Self::Show(ready) => match ready.file {
-                Some(file) => Self::Open(Source::File(file.path)),
-                None => Self::Show(ready),
+            Self::Show(ready) => match ready.origin {
+                Origin::File(file) => Self::Open(Source::File(file.path)),
+                Origin::Start | Origin::Copy(_) => Self::Show(ready),
             },
             Self::ChooseProject | Self::Open(_) | Self::Close => self,
+        }
+    }
+
+    fn copy(&self) -> Option<u32> {
+        match self {
+            Self::Open(source) => source.copy(),
+            Self::Show(ready) => ready.origin.copy(),
+            Self::ChooseProject | Self::Close => None,
+        }
+    }
+
+    fn into_offer(self) -> Option<Offer> {
+        match self {
+            Self::Open(Source::Copy(offer)) => Some(offer),
+            Self::Show(ready) => match ready.origin {
+                Origin::Copy(offer) => Some(offer),
+                Origin::Start | Origin::File(_) => None,
+            },
+            Self::Open(Source::Start(_) | Source::File(_)) | Self::ChooseProject | Self::Close => {
+                None
+            }
         }
     }
 }
@@ -146,6 +223,7 @@ impl<D: Desk> Next<D> {
 pub(super) struct Shown {
     pub(super) question: ProjectQuestion,
     pub(super) question_text: String,
+    pub(super) copy: Option<u32>,
     pub(super) work: ProjectWork,
     pub(super) name: String,
     pub(super) notice: Option<&'static str>,
@@ -156,19 +234,85 @@ impl<D: Desk> Default for Work<D> {
         Self {
             file: RefCell::default(),
             stage: RefCell::new(Stage::Idle),
+            offers: RefCell::default(),
+            found_offers: Cell::default(),
+            keeper: Keeper::default(),
+            left_copy: RefCell::default(),
+            unusable_copies: RefCell::default(),
         }
     }
 }
 
 impl<D: Desk> Work<D> {
     pub(super) fn file(&self) -> Option<PathBuf> {
-        self.file.borrow().as_ref().map(|file| file.path.clone())
+        self.file.borrow().path().map(Path::to_owned)
+    }
+
+    pub(super) fn copy_problem(&self) -> String {
+        let kept = self.keeper.failure();
+        let kept = kept.map(|reason| format!("Escher cannot keep a recovery copy: {reason}."));
+        let left = self.left_copy.borrow();
+        let left = left.as_ref();
+        let left = left.map(|reason| format!("Escher cannot delete a recovery copy: {reason}."));
+        let unusable = self.unusable_copies.borrow();
+        let unusable = unusable.iter().map(|Unusable { copy, reason }| {
+            let name = shown_name(copy);
+            format!("Escher cannot use the recovery copy {name}: {reason}.")
+        });
+        let problems: Vec<_> = kept.into_iter().chain(left).chain(unusable).collect();
+        problems.join(" ")
+    }
+
+    fn recovered_copy(&self) -> Option<u32> {
+        match &*self.stage.borrow() {
+            Stage::Opening(source) => source.copy(),
+            Stage::ChoosingFile(save)
+            | Stage::Saving(Running { save, .. })
+            | Stage::Replacing { save, .. } => save.next.as_ref().and_then(Next::copy),
+            Stage::Unsaved(next) => next.copy(),
+            Stage::Idle | Stage::ChoosingProject | Stage::Recovering(_) => None,
+        }
+    }
+
+    pub(super) fn offers_in_use(&self) -> BTreeSet<u32> {
+        let next = self.recovered_copy();
+        let offers = self.offers.borrow();
+        offers
+            .iter()
+            .map(|offer| offer.number)
+            .chain(next)
+            .collect()
+    }
+
+    fn place_of_the_offer(&self) -> Option<Place> {
+        let count = self.found_offers.get();
+        let number = (count + 1).checked_sub(self.offers.borrow().len())?;
+        (count > 1).then_some(Place { number, count })
+    }
+
+    fn leave_offers(&self) {
+        if self.is_recovering() || self.recovered_copy().is_some() {
+            self.offers.borrow_mut().clear();
+        }
+    }
+
+    fn offer_again(&self, offer: Option<Offer>) {
+        if let Some(offer) = offer {
+            self.offers.borrow_mut().push_front(offer);
+        }
+    }
+
+    pub(super) fn can_ask_about_an_offer(&self, desk: &D) -> bool {
+        matches!(*self.stage.borrow(), Stage::Idle)
+            && !self.offers.borrow().is_empty()
+            && !desk.has_open_dialog()
     }
 
     pub(super) fn shown(&self) -> Shown {
         let idle = Shown {
             question: ProjectQuestion::None,
             question_text: String::new(),
+            copy: None,
             work: ProjectWork::None,
             name: String::new(),
             notice: None,
@@ -187,8 +331,12 @@ impl<D: Desk> Work<D> {
                 },
                 question_text: match running.leaving {
                     Leaving::Unasked => String::new(),
-                    Leaving::Asked => LEAVE.to_owned(),
+                    Leaving::Asked => match self.keeper.copy() {
+                        Kept::Nothing | Kept::Ordered | Kept::Failed => LEAVE.to_owned(),
+                        Kept::Complete => LEAVE_WITH_COPY.to_owned(),
+                    },
                 },
+                copy: None,
                 work: match running.progress {
                     Progress::Writing => ProjectWork::Saving,
                     Progress::Cancelling => ProjectWork::Cancelling,
@@ -209,6 +357,18 @@ impl<D: Desk> Work<D> {
                 question_text: text.clone(),
                 ..idle
             },
+            Stage::Recovering(problem) => match self.offers.borrow().front() {
+                Some(offer) => Shown {
+                    question: ProjectQuestion::Recover,
+                    question_text: match problem {
+                        Some(problem) => format!("{problem} {COPY_STAYS}"),
+                        None => offer.question(SystemTime::now(), self.place_of_the_offer()),
+                    },
+                    copy: Some(offer.number),
+                    ..idle
+                },
+                None => idle,
+            },
         }
     }
 
@@ -218,6 +378,7 @@ impl<D: Desk> Work<D> {
             return;
         }
         desk.say(Said::Nothing, String::new());
+        self.leave_offers();
         match self.stage.replace(Stage::Idle) {
             Stage::Saving(mut running) => {
                 let closes_again = matches!(
@@ -252,7 +413,7 @@ impl<D: Desk> Work<D> {
                 let (said, text) = kept(desk, save.earlier, &destination.path);
                 desk.say(said, text);
             }
-            Stage::Idle | Stage::ChoosingProject | Stage::Unsaved(_) => {}
+            Stage::Idle | Stage::ChoosingProject | Stage::Unsaved(_) | Stage::Recovering(_) => {}
         }
         self.follow(desk, next, None);
     }
@@ -262,7 +423,7 @@ impl<D: Desk> Work<D> {
             return;
         };
         let asks = match &goal {
-            Goal::Own => self.file.borrow().is_none(),
+            Goal::Own => self.file.borrow().path().is_none(),
             Goal::Ask => true,
             Goal::To(_) => false,
         };
@@ -290,8 +451,12 @@ impl<D: Desk> Work<D> {
             }
             _ => {}
         }
-        let before = core::mem::replace(&mut *stage, Stage::Idle);
+        let is_new_action = matches!(*stage, Stage::Opening(_) | Stage::Recovering(_));
         drop(stage);
+        if is_new_action {
+            self.leave_offers();
+        }
+        let before = self.stage.replace(Stage::Idle);
         let (next, earlier) = match before {
             Stage::Opening(source) => {
                 desk.cancel_reading();
@@ -312,7 +477,9 @@ impl<D: Desk> Work<D> {
                 };
                 (save.next, earlier)
             }
-            Stage::Idle | Stage::ChoosingProject | Stage::Saving(_) => (None, None),
+            Stage::Idle | Stage::ChoosingProject | Stage::Recovering(_) | Stage::Saving(_) => {
+                (None, None)
+            }
         };
         desk.say(Said::Nothing, String::new());
         let save = Save {
@@ -359,7 +526,12 @@ impl<D: Desk> Work<D> {
                 desk.say(Said::Nothing, String::new());
                 self.complete(desk, next, None);
             }
-            Stage::Saving(running) if running.leaving == Leaving::Asked => {
+            Stage::Saving(mut running) if running.leaving == Leaving::Asked => {
+                running.save.next = None;
+                running.waiting = None;
+                running.progress = Progress::Cancelling;
+                running.leaving = Leaving::Unasked;
+                self.stage.replace(Stage::Saving(running));
                 desk.abandon_writing();
                 desk.close();
             }
@@ -397,17 +569,94 @@ impl<D: Desk> Work<D> {
         }
     }
 
-    pub(super) fn withdraw_needless_question(&self, desk: &D) {
-        let asks = matches!(*self.stage.borrow(), Stage::Unsaved(_));
-        if asks && !desk.has_unsaved_work() {
+    pub(super) fn receive_told(&self, desk: &D, told: Told) {
+        match told {
+            Told::Looked {
+                offers,
+                unusable,
+                result,
+            } => {
+                self.unusable_copies.replace(unusable);
+                self.found_offers.set(offers.len());
+                self.offers.borrow_mut().extend(offers);
+                if let Err(reason) = result {
+                    let text = format!("Escher cannot look for recovery copies: {reason}.");
+                    desk.say(Said::Problem, text);
+                }
+            }
+            Told::Copied { order, result } => self.keeper.copied(order, result),
+            Told::CleanedUp(result) => {
+                self.left_copy.replace(result.err());
+            }
+        }
+    }
+
+    pub(super) fn recover(&self, desk: &D) {
+        if self.is_recovering() {
+            let offer = self.offers.borrow_mut().pop_front();
+            let next = offer.map(|offer| Next::Open(Source::Copy(offer)));
             self.stage.replace(Stage::Idle);
-            desk.say(Said::Saved, NOTHING_UNSAVED.to_owned());
+            desk.say(Said::Nothing, String::new());
+            if let Some(next) = next {
+                self.follow(desk, next, None);
+            }
+        }
+    }
+
+    pub(super) fn delete_offer(&self, desk: &D) {
+        if let Some(offer) = self.answer_offer() {
+            desk.delete_copy(offer.number);
+        }
+    }
+
+    pub(super) fn answer_offer(&self) -> Option<Offer> {
+        if !self.is_recovering() {
+            return None;
+        }
+        let mut offers = self.offers.borrow_mut();
+        let offer = offers.pop_front();
+        self.stage.replace(if offers.is_empty() {
+            Stage::Idle
+        } else {
+            Stage::Recovering(None)
+        });
+        offer
+    }
+
+    fn is_recovering(&self) -> bool {
+        matches!(*self.stage.borrow(), Stage::Recovering(_))
+    }
+
+    pub(super) fn wait_ended(&self, desk: &D) {
+        self.keeper.wait_ended(desk, self.file());
+    }
+
+    pub(super) fn follow_changes(&self, desk: &D) {
+        self.withdraw_needless_question(desk);
+        self.keeper.follow(desk);
+        if self.can_ask_about_an_offer(desk) {
+            self.stage.replace(Stage::Recovering(None));
+            desk.show_question();
+        }
+    }
+
+    fn withdraw_needless_question(&self, desk: &D) {
+        if desk.has_unsaved_work() {
+            return;
+        }
+        match self.stage.replace(Stage::Idle) {
+            Stage::Unsaved(next) if next.copy().is_some() => self.complete(desk, next, None),
+            Stage::Unsaved(_) => desk.say(Said::Saved, NOTHING_UNSAVED.to_owned()),
+            stage => {
+                self.stage.replace(stage);
+            }
         }
     }
 
     pub(super) fn withdraw_question(&self, desk: &D) {
         match self.stage.replace(Stage::Idle) {
-            Stage::Unsaved(_) => {}
+            Stage::Unsaved(next) => self.offer_again(next.into_offer()),
+            Stage::Recovering(_) => self.offers.borrow_mut().clear(),
             Stage::Saving(mut running) => {
                 running.leaving = Leaving::Unasked;
                 self.stage.replace(Stage::Saving(running));
@@ -429,6 +678,7 @@ impl<D: Desk> Work<D> {
             Stage::Opening(source) => {
                 desk.cancel_reading();
                 desk.say(Said::Note, cancelled(&source));
+                self.offer_again(Next::<D>::Open(source).into_offer());
             }
             Stage::Saving(mut running) => {
                 desk.cancel_writing();
@@ -443,7 +693,7 @@ impl<D: Desk> Work<D> {
                     let earlier = joined(earlier, Said::Note, WAITING_CANCELLED);
                     running.save.earlier = Some(earlier);
                 }
-                running.save.next = None;
+                self.offer_again(running.save.next.take().and_then(Next::into_offer));
                 running.leaving = Leaving::Unasked;
                 self.stage.replace(Stage::Saving(running));
             }
@@ -463,12 +713,18 @@ impl<D: Desk> Work<D> {
         };
         match result {
             Ok(ready) => self.follow(desk, Next::Show(ready), None),
-            Err(problem) => {
-                if let Source::File(path) = &source {
-                    desk.give_path_back(path, Purpose::Open);
+            Err(problem) => match source {
+                Source::Copy(offer) => {
+                    self.offer_again(Some(offer));
+                    self.stage.replace(Stage::Recovering(Some(problem)));
+                    desk.show_question();
                 }
-                desk.say(Said::Problem, problem);
-            }
+                Source::File(path) => {
+                    desk.give_path_back(&path, Purpose::Open);
+                    desk.say(Said::Problem, problem);
+                }
+                Source::Start(_) => desk.say(Said::Problem, problem),
+            },
         }
     }
 
@@ -578,7 +834,8 @@ impl<D: Desk> Work<D> {
             Said::Saved,
             &saved_in(&shown_name(&file.path), &file.path),
         );
-        self.file.replace(Some(file));
+        self.file.replace(OwnFile::Known(file));
+        self.keeper.saved(desk, self.file());
         match (waiting, next) {
             (Some(waiting), next) => {
                 desk.say(said, text);
@@ -593,11 +850,12 @@ impl<D: Desk> Work<D> {
         let own = self.file.borrow().clone();
         let destination = match (goal, own) {
             (Goal::To(destination), _) => destination,
-            (Goal::Own, Some(ProjectFile { path, real, stamp })) => Destination {
+            (Goal::Own, OwnFile::Known(ProjectFile { path, real, stamp })) => Destination {
                 path,
                 agreement: Agreement::Unchanged { file: real, stamp },
             },
-            (Goal::Own, None) | (Goal::Ask, _) => {
+            (Goal::Own, OwnFile::Recovered(path)) => Destination::unagreed(path),
+            (Goal::Own, OwnFile::None) | (Goal::Ask, _) => {
                 if desk.has_open_dialog() {
                     self.stop(desk, save, Said::Note, DIALOG_OPEN);
                 } else {
@@ -627,10 +885,13 @@ impl<D: Desk> Work<D> {
 
     fn stop(&self, desk: &D, save: Save<D>, said: Said, text: &str) {
         let (said, text) = joined(save.earlier, said, text);
-        desk.say(said, text);
+        desk.say(said, text.clone());
         match save.next {
             Some(next @ (Next::Show(_) | Next::Close)) if desk.has_unsaved_work() => {
                 self.ask_about_unsaved(desk, next);
+            }
+            Some(next) if next.copy().is_some() => {
+                self.complete(desk, next, Some((said, text)));
             }
             _ => {}
         }
@@ -704,16 +965,44 @@ impl<D: Desk> Work<D> {
                 desk.read(source);
             }
             Next::Show(ready) => {
-                let Ready { contents, file } = *ready;
+                let Ready { contents, origin } = *ready;
                 let is_complete = desk.is_complete(&contents);
-                self.file.replace(file.filter(|_| is_complete));
-                desk.show_project(contents);
-                if !is_complete {
-                    let (said, text) = joined(earlier, Said::Note, OPENED_WITHOUT_FILE);
+                self.file.replace(if is_complete {
+                    OwnFile::of(&origin)
+                } else {
+                    OwnFile::None
+                });
+                let copy = origin.copy();
+                if copy.is_some() {
+                    self.offers.borrow_mut().clear();
+                }
+                desk.show_project(
+                    contents,
+                    match copy {
+                        Some(_) => Standing::Recovered,
+                        None => Standing::Saved,
+                    },
+                );
+                let without_file = match copy {
+                    Some(number) if is_complete => {
+                        self.keeper.recovered(desk, number);
+                        None
+                    }
+                    Some(_) => {
+                        self.keeper.write_at_once(desk, None);
+                        Some(RECOVERED_WITHOUT_FILE)
+                    }
+                    None => (!is_complete).then_some(OPENED_WITHOUT_FILE),
+                };
+                if let Some(text) = without_file {
+                    let (said, text) = joined(earlier, Said::Note, text);
                     desk.say(said, text);
                 }
             }
-            Next::Close => desk.close(),
+            Next::Close => {
+                self.keeper.remove(desk);
+                desk.close();
+            }
         }
     }
 }
@@ -752,10 +1041,7 @@ fn cancelled(source: &Source) -> String {
 fn joined(earlier: Option<(Said, String)>, said: Said, text: &str) -> (Said, String) {
     match earlier {
         None => (said, text.to_owned()),
-        Some((before, earlier)) => {
-            let said = if said == Said::Problem { said } else { before };
-            (said, format!("{earlier} {text}"))
-        }
+        Some((before, earlier)) => (before.max(said), format!("{earlier} {text}")),
     }
 }
 
@@ -774,21 +1060,24 @@ fn failure(path: &Path, stop: Stop) -> (Said, String) {
 #[cfg(test)]
 mod tests {
     use core::cell::{Cell, RefCell};
-    use std::collections::{BTreeMap, BTreeSet};
+    use std::collections::{BTreeMap, BTreeSet, VecDeque};
     use std::path::{Path, PathBuf};
 
     use proptest::prelude::*;
 
     use super::{
-        DIALOG_OPEN, DROPPED, Desk, Goal, NOT_SAVED, NOTHING_CHOSEN, NOTHING_UNSAVED, Next,
-        Purpose, SKIPPED, Said, Stage, WAITING_CANCELLED, Work,
+        DIALOG_OPEN, DROPPED, Desk, Goal, LEAVE, LEAVE_WITH_COPY, NOT_SAVED, NOTHING_CHOSEN,
+        NOTHING_UNSAVED, Next, OwnFile, Purpose, RECOVERED_WITHOUT_FILE, SKIPPED, Said, Stage,
+        WAITING_CANCELLED, Work,
     };
     use crate::files::shown_name;
-    use crate::project::{ProjectFile, Ready, Saved, Source};
-    use crate::save::{Agreement, Destination, PathKind, Stamp, Stop};
+    use crate::project::{Origin, ProjectFile, Ready, Saved, Source};
+    use crate::recovery::{Offer, Order, Told};
+    use crate::save::{Agreement, Destination, PathKind, Stamp, Stop, saved_in};
+    use crate::session::Standing;
     use crate::ui::{ProjectQuestion, ProjectWork};
 
-    const EVENTS: [Event; 27] = [
+    const EVENTS: [Event; 37] = [
         Event::Edit,
         Event::Undo,
         Event::New,
@@ -816,6 +1105,31 @@ mod tests {
         Event::Choose(Some("/fish")),
         Event::Choose(None),
         Event::RefuseWriting,
+        Event::EndWait,
+        Event::EndCopy,
+        Event::FailCopy,
+        Event::FailRemoval,
+        Event::StartCopy,
+        Event::Offer,
+        Event::Recover,
+        Event::Delete,
+        Event::NotNow,
+        Event::Crash,
+    ];
+
+    const LATE_EVENTS: [Event; 12] = [
+        Event::Edit,
+        Event::Undo,
+        Event::EndWait,
+        Event::SaveAs("/fish"),
+        Event::EndWriting,
+        Event::StartCopy,
+        Event::EndCopyUnread,
+        Event::FailCopyUnread,
+        Event::FailRemoval,
+        Event::Read,
+        Event::Recover,
+        Event::Delete,
     ];
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -842,6 +1156,44 @@ mod tests {
         Choose(Option<&'static str>),
         ChangeByAnother(&'static str),
         RefuseWriting,
+        EndWait,
+        EndCopy,
+        FailCopy,
+        FailRemoval,
+        StartCopy,
+        EndCopyUnread,
+        FailCopyUnread,
+        Read,
+        RefuseCopy,
+        StartPicture,
+        EndPicture,
+        Offer,
+        Recover,
+        Delete,
+        NotNow,
+        Crash,
+    }
+
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    struct Kept {
+        document: u32,
+        path: Option<PathBuf>,
+    }
+
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    enum Job {
+        Write(Order, Kept),
+        Remove,
+        Adopt(u32),
+        Delete(u32),
+        CleanUp,
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum Fails {
+        Nothing,
+        Write,
+        Removal,
     }
 
     #[derive(Debug)]
@@ -897,6 +1249,24 @@ mod tests {
         asked_to_close: Cell<bool>,
         read_after_own_save: Cell<u32>,
         writes: RefCell<Vec<PathBuf>>,
+        is_recovered: Cell<bool>,
+        waits: Cell<bool>,
+        refuses_copy: Cell<bool>,
+        copies: RefCell<BTreeMap<u32, Kept>>,
+        own_number: Cell<Option<u32>>,
+        jobs: RefCell<VecDeque<Job>>,
+        running: RefCell<Option<(Order, Kept)>>,
+        newest_order: Cell<Order>,
+        oldest_wanted: Cell<Order>,
+        outdated: RefCell<BTreeSet<u32>>,
+        told: RefCell<Vec<Told>>,
+        lacks_copy: Cell<bool>,
+        lacks_removal: Cell<bool>,
+        locked: RefCell<BTreeSet<u32>>,
+        offers: Cell<u32>,
+        awaits_picture: Cell<bool>,
+        documents: Cell<u32>,
+        ends_save_after_leaving: Cell<bool>,
     }
 
     fn real(path: &Path) -> PathBuf {
@@ -907,10 +1277,200 @@ mod tests {
         })
     }
 
+    fn looked(offers: Vec<Offer>) -> Told {
+        Told::Looked {
+            offers,
+            unusable: Vec::new(),
+            result: Ok(()),
+        }
+    }
+
     impl World {
         fn new_number(&self) -> u32 {
             self.last.set(self.last.get() + 1);
             self.last.get()
+        }
+
+        fn own_copy(&self) -> Option<Kept> {
+            self.copies.borrow().get(&self.own_number.get()?).cloned()
+        }
+
+        fn wanted_number(&self) -> Option<u32> {
+            let jobs = self.jobs.borrow();
+            jobs.iter()
+                .fold(self.own_number.get(), |own, job| match job {
+                    Job::Write(..) | Job::Delete(_) | Job::CleanUp => own,
+                    Job::Remove => None,
+                    Job::Adopt(number) => Some(*number),
+                })
+        }
+
+        fn wanted_copy(&self) -> Option<Kept> {
+            self.copies.borrow().get(&self.wanted_number()?).cloned()
+        }
+
+        fn wanted_writes(&self) -> Vec<Kept> {
+            let running = self.running.borrow().clone();
+            let jobs = self.jobs.borrow();
+            let waiting = jobs.iter().filter_map(|job| match job {
+                Job::Write(order, kept) => Some((*order, kept.clone())),
+                Job::Remove | Job::Adopt(_) | Job::Delete(_) | Job::CleanUp => None,
+            });
+            running
+                .into_iter()
+                .chain(waiting)
+                .filter(|(order, _)| *order >= self.oldest_wanted.get())
+                .map(|(_, kept)| kept)
+                .collect()
+        }
+
+        fn is_removed(&self) -> bool {
+            self.wanted_copy().is_none() && self.wanted_writes().is_empty()
+        }
+
+        fn has_copy_of_the_work(&self) -> bool {
+            let mut kept = self.wanted_copy().into_iter().chain(self.wanted_writes());
+            kept.any(|kept| kept.document == self.present.get())
+        }
+
+        fn has_unread_failure(&self) -> bool {
+            self.told.borrow().iter().any(|told| {
+                matches!(told, Told::Copied { order, result: Err(_) } if *order == self.newest_order.get())
+            })
+        }
+
+        fn replace_writes(&self, job: Job) {
+            let mut jobs = self.jobs.borrow_mut();
+            jobs.retain(|waiting| !matches!(waiting, Job::Write(..)));
+            jobs.push_back(job);
+        }
+
+        fn start_copy(&self) {
+            while self.running.borrow().is_none() {
+                let next = self.jobs.borrow().front().cloned();
+                match next {
+                    Some(Job::Write(order, kept)) => {
+                        self.jobs.borrow_mut().pop_front();
+                        self.running.replace(Some((order, kept)));
+                    }
+                    Some(_) => self.run_job(Fails::Nothing),
+                    None => return,
+                }
+            }
+        }
+
+        fn run_job(&self, fails: Fails) {
+            let running = self.running.take();
+            let running = running.map(|(order, kept)| Job::Write(order, kept));
+            let Some(job) = running.or_else(|| self.jobs.borrow_mut().pop_front()) else {
+                return;
+            };
+            match job {
+                Job::CleanUp => {}
+                Job::Write(order, _) if order < self.oldest_wanted.get() => {}
+                Job::Write(order, _) if fails == Fails::Write => {
+                    let result = Err("the disk is full".to_owned());
+                    self.told.borrow_mut().push(Told::Copied { order, result });
+                }
+                Job::Write(order, kept) => {
+                    self.store(kept);
+                    let result = Ok(());
+                    self.told.borrow_mut().push(Told::Copied { order, result });
+                }
+                Job::Remove => self.outdated.borrow_mut().extend(self.own_number.take()),
+                Job::Adopt(number) => {
+                    let own = self.own_number.replace(Some(number));
+                    self.outdated.borrow_mut().extend(own);
+                }
+                Job::Delete(number) => {
+                    self.outdated.borrow_mut().insert(number);
+                }
+            }
+            self.clean_up(fails);
+        }
+
+        fn clean_up(&self, fails: Fails) {
+            if self.outdated.borrow().is_empty() {
+                return;
+            }
+            self.told
+                .borrow_mut()
+                .push(Told::CleanedUp(if fails == Fails::Removal {
+                    Err("its files may not be removed".to_owned())
+                } else {
+                    let outdated = self.outdated.take();
+                    let mut copies = self.copies.borrow_mut();
+                    copies.retain(|number, _| !outdated.contains(number));
+                    Ok(())
+                }));
+        }
+
+        fn store(&self, kept: Kept) {
+            let own = self.own_number.get();
+            let stays = self.own_copy().is_none_or(|own| own.path == kept.path);
+            let mut copies = self.copies.borrow_mut();
+            let free = (1..100).find(|number| !copies.contains_key(number));
+            let number = own.filter(|_| stays).or(free);
+            let number = number.expect("a number is free");
+            copies.insert(number, kept);
+            let left = own.filter(|&own| own != number);
+            self.outdated.borrow_mut().extend(left);
+            self.own_number.set(Some(number));
+        }
+
+        fn run_jobs(&self, fails: Fails) {
+            while self.running.borrow().is_some() || !self.jobs.borrow().is_empty() {
+                self.run_job(fails);
+            }
+        }
+
+        fn deliver(&self, work: &Work<Self>) {
+            for told in self.told.take() {
+                match &told {
+                    Told::Copied { order, result } => {
+                        if *order == self.newest_order.get() {
+                            self.lacks_copy.set(result.is_err());
+                        }
+                    }
+                    Told::CleanedUp(result) => self.lacks_removal.set(result.is_err()),
+                    Told::Looked { .. } => {}
+                }
+                work.receive_told(self, told);
+            }
+        }
+
+        fn offers(&self) -> Vec<Offer> {
+            let copies = self.copies.borrow();
+            let left = copies
+                .iter()
+                .filter(|&(&number, _)| Some(number) != self.own_number.get());
+            left.map(|(&number, kept)| Offer {
+                number,
+                copy: format!("/{number}").into(),
+                path: kept.path.clone(),
+                written: None,
+            })
+            .collect()
+        }
+
+        fn crash(&mut self) -> Work<Self> {
+            let present = self.new_number();
+            *self = Self {
+                present: Cell::new(present),
+                saved: Cell::new(present),
+                last: Cell::new(present),
+                disk: self.disk.take().into(),
+                foreign: self.foreign.take().into(),
+                copies: self.copies.take().into(),
+                offers: self.offers.clone(),
+                ..Self::default()
+            };
+            let work = Work::default();
+            work.receive_told(self, looked(self.offers()));
+            work.follow_changes(self);
+            self.locked.replace(work.offers_in_use());
+            assert_eq!(self.locked.borrow().len(), self.copies.borrow().len());
+            work
         }
 
         fn promise(&self, work: &Work<Self>, goal: &Goal) {
@@ -1033,14 +1593,24 @@ mod tests {
         type Contents = u32;
 
         fn document(&self) -> Option<u32> {
+            self.documents.set(self.documents.get() + 1);
             Some(self.present.get())
         }
 
         fn has_unsaved_work(&self) -> bool {
-            self.present != self.saved
+            self.has_unsaved_changes() || self.awaits_picture.get()
+        }
+
+        fn has_unsaved_changes(&self) -> bool {
+            self.is_recovered.get() || self.present != self.saved
+        }
+
+        fn has_same_work(&self, document: &u32) -> bool {
+            self.present.get() == *document
         }
 
         fn mark_saved(&self, document: u32) {
+            self.is_recovered.set(false);
             self.saved.set(document);
         }
 
@@ -1048,14 +1618,16 @@ mod tests {
             self.file_read.borrow().as_deref() != Some(Path::new("/half"))
         }
 
-        fn show_project(&self, contents: u32) {
+        fn show_project(&self, contents: u32, standing: Standing) {
             assert!(
                 !self.has_unsaved_work() || self.is_discarding.get(),
                 "work was lost"
             );
+            self.awaits_picture.set(false);
             self.present.set(contents);
             self.saved.set(contents);
             self.shown.set(Some(contents));
+            self.is_recovered.set(standing == Standing::Recovered);
         }
 
         fn has_open_dialog(&self) -> bool {
@@ -1100,7 +1672,7 @@ mod tests {
         }
 
         fn abandon_writing(&self) {
-            assert!(self.writing.take().is_some());
+            self.cancel_writing();
         }
 
         fn give_path_back(&self, path: &Path, purpose: Purpose) {
@@ -1126,6 +1698,59 @@ mod tests {
             );
             self.is_closed.set(true);
         }
+
+        fn start_wait(&self) {
+            assert!(!self.waits.replace(true));
+        }
+
+        fn clean_up_copies(&self) {
+            self.jobs.borrow_mut().push_back(Job::CleanUp);
+        }
+
+        fn end_wait(&self) {
+            assert!(self.waits.replace(false));
+        }
+
+        fn write_copy(
+            &self,
+            order: Order,
+            &document: &u32,
+            path: Option<PathBuf>,
+        ) -> Result<(), String> {
+            assert!(order > self.newest_order.replace(order));
+            if self.refuses_copy.take() {
+                self.lacks_copy.set(true);
+                return Err("it is too large".to_owned());
+            }
+            self.replace_writes(Job::Write(order, Kept { document, path }));
+            Ok(())
+        }
+
+        fn remove_copy(&self, order: Order) {
+            assert!(order > self.newest_order.replace(order));
+            self.oldest_wanted.set(order);
+            self.lacks_copy.set(false);
+            self.replace_writes(Job::Remove);
+        }
+
+        fn adopt_copy(&self, order: Order, number: u32) {
+            assert!(
+                self.locked.borrow().contains(&number),
+                "the lock was given up"
+            );
+            assert!(order > self.newest_order.replace(order));
+            self.oldest_wanted.set(order);
+            self.lacks_copy.set(false);
+            self.replace_writes(Job::Adopt(number));
+        }
+
+        fn delete_copy(&self, number: u32) {
+            assert!(
+                self.locked.borrow().contains(&number),
+                "the lock was given up"
+            );
+            self.jobs.borrow_mut().push_back(Job::Delete(number));
+        }
     }
 
     fn act(world: &World, work: &Work<World>, event: Event) {
@@ -1134,6 +1759,7 @@ mod tests {
         world.said.take();
         world.is_fronted.set(false);
         let asked = work.shown().question;
+        let disk = world.disk.borrow().clone();
         let save = |goal| {
             world.promise(work, &goal);
             world.is_cancelled.set(false);
@@ -1182,24 +1808,7 @@ mod tests {
             }
             Event::Withdraw | Event::Cancel => {}
             Event::EndWriting | Event::EndWritingBeforeCancel | Event::FailWriting => {
-                let Some(mut writing) = world.writing.take() else {
-                    return;
-                };
-                let was_cancelled = writing.is_cancelled;
-                writing.is_cancelled &= event == Event::EndWriting;
-                let result = if event == Event::FailWriting {
-                    Err(Stop::Failed("the disk is full".to_owned()))
-                } else {
-                    world.written(writing)
-                };
-                let kind = PathKind::File;
-                work.saved(world, Saved { kind, result });
-                let asks = work.shown().question == ProjectQuestion::Replace;
-                assert!(!(was_cancelled && asks), "a cancelled save asks");
-                assert!(
-                    !world.is_closed.get() || world.said.borrow().0 != Said::Problem,
-                    "the window closed on a problem"
-                );
+                end_writing(world, work, event);
             }
             Event::EndReading | Event::FailReading => {
                 let Some(source) = world.reading.take() else {
@@ -1209,12 +1818,121 @@ mod tests {
             }
             Event::Choose(path) => choose(world, work, path),
             Event::RefuseWriting => world.refuses_writing.set(true),
+            Event::EndWait => {
+                if world.waits.take() {
+                    work.wait_ended(world);
+                }
+            }
+            Event::EndCopy
+            | Event::FailCopy
+            | Event::FailRemoval
+            | Event::StartCopy
+            | Event::EndCopyUnread
+            | Event::FailCopyUnread
+            | Event::Read => run_thread(world, work, event),
+            Event::StartPicture => world.awaits_picture.set(true),
+            Event::EndPicture => world.awaits_picture.set(false),
+            Event::RefuseCopy => world.refuses_copy.set(true),
+            Event::Offer => offer(world, work),
+            Event::Recover => work.recover(world),
+            Event::Delete => work.delete_offer(world),
+            Event::NotNow => drop(work.answer_offer()),
+            Event::Crash => panic!("a crash needs a new window"),
             Event::ChangeByAnother(path) => {
                 let content = world.new_number();
                 world.foreign.borrow_mut().insert(content);
                 world.disk.borrow_mut().insert(path.into(), content);
             }
         }
+        assert!(changes_a_file(event) || disk == *world.disk.borrow());
+        finish(world, work, asked);
+    }
+
+    fn end_writing(world: &World, work: &Work<World>, event: Event) {
+        let Some(mut writing) = world.writing.take() else {
+            return;
+        };
+        let was_cancelled = writing.is_cancelled;
+        writing.is_cancelled &= event == Event::EndWriting;
+        let result = if event == Event::FailWriting {
+            Err(Stop::Failed("the disk is full".to_owned()))
+        } else {
+            world.written(writing)
+        };
+        let kind = PathKind::File;
+        work.saved(world, Saved { kind, result });
+        let asks = work.shown().question == ProjectQuestion::Replace;
+        assert!(!(was_cancelled && asks), "a cancelled save asks");
+        assert!(
+            !world.is_closed.get() || world.said.borrow().0 != Said::Problem,
+            "the window closed on a problem"
+        );
+    }
+
+    fn run_thread(world: &World, work: &Work<World>, event: Event) {
+        match event {
+            Event::EndCopy => world.run_jobs(Fails::Nothing),
+            Event::FailCopy => world.run_jobs(Fails::Write),
+            Event::FailRemoval => world.run_jobs(Fails::Removal),
+            Event::StartCopy => world.start_copy(),
+            Event::EndCopyUnread => {
+                world.start_copy();
+                world.run_job(Fails::Nothing);
+            }
+            Event::FailCopyUnread => {
+                world.start_copy();
+                world.run_job(Fails::Write);
+            }
+            _ => {}
+        }
+        if matches!(
+            event,
+            Event::EndCopy | Event::FailCopy | Event::FailRemoval | Event::Read
+        ) {
+            world.deliver(work);
+        }
+    }
+
+    fn close(world: &World, work: &Work<World>, asked: ProjectQuestion) {
+        let leaves = asked == ProjectQuestion::Leave;
+        assert!(leaves || world.is_removed());
+        if leaves && let Some(writing) = world.writing.take() {
+            assert!(writing.is_cancelled);
+            let is_cancelled = !world.ends_save_after_leaving.get();
+            let result = world.written(Writing {
+                is_cancelled,
+                ..writing
+            });
+            let kind = PathKind::File;
+            work.saved(world, Saved { kind, result });
+        }
+        work.follow_changes(world);
+        let keeps = !world.is_removed();
+        assert!(!keeps || (leaves && world.has_unsaved_changes()));
+        world.run_jobs(Fails::Nothing);
+        world.clean_up(Fails::Nothing);
+        world.deliver(work);
+        assert_eq!(world.own_copy().is_some(), keeps);
+        assert!(world.outdated.borrow().is_empty(), "a copy is left");
+    }
+
+    fn changes_a_file(event: Event) -> bool {
+        matches!(
+            event,
+            Event::EndWriting | Event::EndWritingBeforeCancel | Event::ChangeByAnother(_)
+        )
+    }
+
+    fn finish(world: &World, work: &Work<World>, asked: ProjectQuestion) {
+        if world.is_closed.get() {
+            close(world, work, asked);
+        }
+        let is_needless = asked == ProjectQuestion::Unsaved && !world.has_unsaved_work();
+        work.follow_changes(world);
+        if is_needless && work.shown().question != ProjectQuestion::Unsaved {
+            world.asked_to_close.set(false);
+        }
+        world.locked.replace(work.offers_in_use());
         let asks = work.shown().question;
         if asks != asked && asks != ProjectQuestion::None {
             assert!(world.is_fronted.get(), "the question stays hidden");
@@ -1222,6 +1940,20 @@ mod tests {
         if world.shown.get().is_some() {
             let file = world.file_read.take();
             assert_eq!(work.file(), file.filter(|file| file != "/half"));
+        }
+    }
+
+    fn offer(world: &World, work: &Work<World>) {
+        if world.offers.replace(1) == 0 {
+            for (number, path) in [(8, "/bird"), (9, "/half")] {
+                let document = world.new_number();
+                let path = Some(path.into());
+                let kept = Kept { document, path };
+                world.copies.borrow_mut().insert(number, kept);
+            }
+            let left = world.offers().into_iter();
+            let offers = left.filter(|offer| offer.number > 7).collect();
+            work.receive_told(world, looked(offers));
         }
     }
 
@@ -1261,19 +1993,28 @@ mod tests {
         world.file_read.replace(match &source {
             Source::Start(_) => None,
             Source::File(path) => Some(path.clone()),
+            Source::Copy(offer) => offer.path.clone(),
         });
         Ok(Box::new(match source {
             Source::Start(_) => Ready {
                 contents: world.new_number(),
-                file: None,
+                origin: Origin::Start,
             },
+            Source::Copy(offer) => {
+                assert!(world.locked.borrow().contains(&offer.number));
+                let copies = world.copies.borrow();
+                Ready {
+                    contents: copies.get(&offer.number).expect("the copy exists").document,
+                    origin: Origin::Copy(offer),
+                }
+            }
             Source::File(path) => {
                 let real = real(&path);
                 let disk = world.disk.borrow();
                 let content = disk.get(&real).ok_or("there is no such file")?;
                 Ready {
                     contents: *content,
-                    file: Some(ProjectFile {
+                    origin: Origin::File(ProjectFile {
                         path,
                         real,
                         stamp: Stamp::of_length((*content).into()),
@@ -1289,7 +2030,22 @@ mod tests {
         assert_eq!(writes, world.writing.borrow().is_some());
         let reads = shown.work == ProjectWork::Opening;
         assert_eq!(reads, world.reading.borrow().is_some());
-        if let Some(file) = &*work.file.borrow() {
+        if world.has_unsaved_changes() {
+            assert!(
+                world.waits.get() || world.has_copy_of_the_work() || world.has_unread_failure(),
+                "no copy of the work is kept"
+            );
+        } else {
+            assert!(!world.waits.get(), "a copy of saved work is due");
+            assert!(world.is_removed(), "a copy of saved work is left");
+        }
+        let problem = work.copy_problem();
+        assert_eq!(problem.contains("cannot keep"), world.lacks_copy.get());
+        assert_eq!(problem.contains("cannot delete"), world.lacks_removal.get());
+        if shown.question_text == LEAVE_WITH_COPY {
+            assert!(world.wanted_copy().is_some(), "no copy is complete");
+        }
+        if let OwnFile::Known(file) = &*work.file.borrow() {
             let disk = world.disk.borrow();
             let content = disk.get(&file.real).expect("the file exists");
             assert!(
@@ -1316,10 +2072,14 @@ mod tests {
     }
 
     fn run(events: impl IntoIterator<Item = Event>) -> (World, Work<World>) {
-        let (world, work) = (World::default(), Work::default());
+        let (mut world, mut work) = (World::default(), Work::default());
         act(&world, &work, Event::ChangeByAnother("/half"));
         for event in events {
-            act(&world, &work, event);
+            if event == Event::Crash {
+                work = world.crash();
+            } else {
+                act(&world, &work, event);
+            }
             check(&world, &work);
             if world.is_closed.get() {
                 break;
@@ -1340,7 +2100,7 @@ mod tests {
     #[test]
     fn every_short_sequence_keeps_the_work_and_the_file_in_step() {
         let saved = [Event::SaveAs("/fish"), Event::EndWriting, Event::Edit];
-        let starts: [&[Event]; 6] = [
+        let starts: [&[Event]; 8] = [
             &[],
             &[Event::Open("/link-to-fish"), Event::EndReading],
             &[Event::Open("/fish"), Event::EndReading, Event::Save],
@@ -1352,6 +2112,8 @@ mod tests {
                 Event::Edit,
                 Event::Save,
             ],
+            &[Event::EndWait, Event::EndCopy, Event::Offer],
+            &[Event::Offer, Event::NotNow, Event::Recover],
         ];
         let mut read_after_own_save = 0;
         for start in starts {
@@ -1367,6 +2129,22 @@ mod tests {
             }
         }
         assert!(read_after_own_save > 0);
+    }
+
+    #[test]
+    fn late_reports_and_single_failures_lose_no_work() {
+        for start in [None, Some(Event::Offer)] {
+            for number in 0..LATE_EVENTS.len().pow(4) {
+                let digits = (0..4).map(|place| LATE_EVENTS.len().pow(place));
+                let events = digits.map(|digit| LATE_EVENTS[number / digit % LATE_EVENTS.len()]);
+                let events = start
+                    .into_iter()
+                    .chain([Event::Edit, Event::EndWait])
+                    .chain(events);
+                let (world, work) = run(events);
+                assert_closes_without_an_answer(&world, &work);
+            }
+        }
     }
 
     #[test]
@@ -1627,12 +2405,384 @@ mod tests {
         }
     }
 
+    fn edited_and_copied() -> [Event; 3] {
+        [Event::Edit, Event::EndWait, Event::EndCopy]
+    }
+
+    #[test]
+    fn copy_waits_for_the_minute_and_is_replaced_at_once_after_a_save() {
+        let (world, work) = run([Event::Edit, Event::EndWait]);
+        assert!(world.own_copy().is_none() && !world.waits.get());
+        act(&world, &work, Event::EndCopy);
+        let kept = |document, path: Option<&str>| {
+            let path = path.map(PathBuf::from);
+            Some(Kept { document, path })
+        };
+        assert_eq!(world.own_copy(), kept(world.present.get(), None));
+        for event in [Event::SaveAs("/fish"), Event::Edit, Event::EndWriting] {
+            act(&world, &work, event);
+        }
+        assert!(!world.waits.get());
+        act(&world, &work, Event::EndCopy);
+        assert_eq!(world.own_copy(), kept(world.present.get(), Some("/fish")));
+    }
+
+    #[test]
+    fn wait_goes_on_after_a_save_when_there_was_no_copy() {
+        let (world, _) = run([
+            Event::Edit,
+            Event::SaveAs("/fish"),
+            Event::Edit,
+            Event::EndWriting,
+        ]);
+        assert!(world.waits.get());
+        assert!(world.is_removed());
+    }
+
+    #[test]
+    fn redo_after_an_undo_starts_a_new_wait() {
+        let (world, work) = run(edited_and_copied().into_iter().chain([Event::Undo]));
+        act(&world, &work, Event::EndCopy);
+        assert!(world.copies.borrow().is_empty() && !world.waits.get());
+        act(&world, &work, Event::Edit);
+        assert!(world.waits.get());
+    }
+
+    #[test]
+    fn failed_copy_is_said_until_one_succeeds_and_the_old_one_stays() {
+        for fails in [Event::FailCopy, Event::RefuseCopy] {
+            let (world, work) = run(edited_and_copied());
+            let first = world.own_copy();
+            act(&world, &work, Event::Edit);
+            if fails == Event::RefuseCopy {
+                act(&world, &work, fails);
+            }
+            act(&world, &work, Event::EndWait);
+            act(&world, &work, Event::FailCopy);
+            assert_ne!(work.copy_problem(), "", "{fails:?}");
+            assert_eq!(world.own_copy(), first);
+            assert!(world.waits.get());
+            act(&world, &work, Event::EndWait);
+            act(&world, &work, Event::EndCopy);
+            assert_eq!(work.copy_problem(), "");
+            assert!(world.has_copy_of_the_work());
+        }
+    }
+
+    #[test]
+    fn question_about_a_running_save_names_what_would_be_lost() {
+        let closes = [
+            Event::Edit,
+            Event::SaveAs("/fish"),
+            Event::Close,
+            Event::Close,
+        ];
+        let first_copy = |end: Option<Event>| [Event::Edit, Event::EndWait].into_iter().chain(end);
+        for start in [None, Some(Event::StartCopy), Some(Event::FailCopy)] {
+            let (_, work) = run(first_copy(start).chain(closes));
+            assert_eq!(work.shown().question_text, LEAVE);
+        }
+        let (world, work) = run(edited_and_copied().into_iter().chain(closes));
+        assert_eq!(work.shown().question_text, LEAVE_WITH_COPY);
+        act(&world, &work, Event::Discard);
+        assert!(world.is_closed.get() && world.own_copy().is_some());
+    }
+
+    #[test]
+    fn recovered_project_stays_unsaved_and_asks_before_it_replaces_its_file() {
+        let (world, work) = run([
+            Event::ChangeByAnother("/bird"),
+            Event::Offer,
+            Event::Recover,
+            Event::EndReading,
+            Event::Undo,
+        ]);
+        assert!(world.has_unsaved_work() && !world.waits.get());
+        assert_eq!(work.file(), Some("/bird".into()));
+        assert_eq!(world.wanted_number(), Some(8));
+        assert_eq!(work.shown().question, ProjectQuestion::None);
+        act(&world, &work, Event::Save);
+        act(&world, &work, Event::EndWriting);
+        assert_eq!(work.shown().question, ProjectQuestion::Replace);
+        act(&world, &work, Event::Replace);
+        act(&world, &work, Event::EndWriting);
+        act(&world, &work, Event::EndCopy);
+        assert!(!world.has_unsaved_work());
+        assert_eq!(world.copies.borrow().keys().collect::<Vec<_>>(), [&9]);
+    }
+
+    #[test]
+    fn recovered_project_with_a_missing_part_leaves_its_copy_and_gets_another() {
+        let (world, work) = run([
+            Event::Offer,
+            Event::NotNow,
+            Event::Recover,
+            Event::EndReading,
+        ]);
+        assert_eq!(world.said.borrow().1, RECOVERED_WITHOUT_FILE);
+        assert_eq!(work.file(), None);
+        act(&world, &work, Event::EndCopy);
+        assert_eq!(
+            world.copies.borrow().keys().collect::<Vec<_>>(),
+            [&1, &8, &9]
+        );
+    }
+
+    #[test]
+    fn note_after_a_save_stays_a_note() {
+        let recovery = [
+            Event::Offer,
+            Event::NotNow,
+            Event::Edit,
+            Event::Recover,
+            Event::EndReading,
+            Event::SaveAs("/fish"),
+            Event::EndWriting,
+        ];
+        let saved = saved_in("fish", "/fish".as_ref());
+        let (world, _) = run(recovery);
+        let text = format!("{saved} {RECOVERED_WITHOUT_FILE}");
+        assert_eq!(*world.said.borrow(), (Said::Note, text));
+        let (world, work) = run([Event::Edit, Event::SaveAs("/fish"), Event::AskToOpen]);
+        world.dialog.set(Some(Purpose::Save));
+        act(&world, &work, Event::EndWriting);
+        let text = format!("{saved} {DIALOG_OPEN}");
+        assert_eq!(*world.said.borrow(), (Said::Note, text));
+    }
+
+    #[test]
+    fn copy_that_cannot_be_opened_is_asked_about_again() {
+        let start = [Event::Offer, Event::Recover, Event::FailReading];
+        let (world, work) = run(start);
+        let text = "it is damaged The copy stays until you delete it.";
+        assert_eq!(work.shown().question_text, text);
+        assert_eq!(work.shown().copy, Some(8));
+        act(&world, &work, Event::Delete);
+        act(&world, &work, Event::EndCopy);
+        assert_eq!(work.shown().copy, Some(9));
+        assert_eq!(world.copies.borrow().keys().collect::<Vec<_>>(), [&9]);
+    }
+
+    #[test]
+    fn action_or_answer_leaves_every_copy_and_every_lock() {
+        for action in [
+            &[Event::New][..],
+            &[Event::Save],
+            &[Event::Withdraw],
+            &[Event::Recover, Event::New],
+            &[Event::NotNow, Event::NotNow],
+        ] {
+            let events = [Event::Offer].into_iter().chain(action.iter().copied());
+            let (world, work) = run(events);
+            assert!(world.locked.borrow().is_empty(), "{action:?}");
+            assert_eq!(world.copies.borrow().len(), 2);
+            assert_ne!(work.shown().question, ProjectQuestion::Recover);
+        }
+    }
+
+    #[test]
+    fn question_about_a_copy_waits_until_the_window_is_idle() {
+        let (world, work) = run([Event::AskToOpen, Event::Offer]);
+        assert_eq!(work.shown().question, ProjectQuestion::None);
+        assert_eq!(world.locked.borrow().len(), 2);
+        act(&world, &work, Event::Choose(None));
+        assert_eq!(work.shown().question, ProjectQuestion::Recover);
+    }
+
+    #[test]
+    fn open_question_about_a_copy_is_not_asked_again() {
+        let (world, work) = run([]);
+        assert!(!work.can_ask_about_an_offer(&world));
+        let offer = Offer {
+            number: 1,
+            copy: "/1".into(),
+            path: None,
+            written: None,
+        };
+        work.receive_told(&world, looked(vec![offer]));
+        assert!(work.can_ask_about_an_offer(&world));
+        work.follow_changes(&world);
+        assert_eq!(work.shown().question, ProjectQuestion::Recover);
+        assert!(!work.can_ask_about_an_offer(&world));
+    }
+
+    #[test]
+    fn stopped_recovery_asks_about_its_copy_again_and_then_about_the_rest() {
+        let start = [Event::Offer, Event::Edit, Event::Recover];
+        let read = Event::EndReading;
+        for end in [
+            &[Event::FailReading][..],
+            &[Event::Cancel],
+            &[read, Event::Withdraw],
+            &[
+                read,
+                Event::SaveAs("/fish"),
+                Event::Cancel,
+                Event::EndWriting,
+            ],
+        ] {
+            let (world, work) = run(start.into_iter().chain(end.iter().copied()));
+            for copy in [8, 9] {
+                assert_eq!(work.shown().copy, Some(copy), "{end:?}");
+                assert_eq!(work.shown().question, ProjectQuestion::Recover);
+                act(&world, &work, Event::NotNow);
+            }
+            assert!(world.locked.borrow().is_empty());
+        }
+        let (world, work) = run(start.into_iter().take(1));
+        act(&world, &work, Event::Recover);
+        assert_eq!(world.locked.borrow().len(), 2);
+        act(&world, &work, read);
+        assert_eq!(world.locked.borrow().len(), 0);
+    }
+
+    #[test]
+    fn recovery_goes_on_when_nothing_is_unsaved_any_more() {
+        let start = [Event::Offer, Event::Edit, Event::Recover, Event::EndReading];
+        for end in [
+            &[Event::Undo][..],
+            &[Event::AskToSave, Event::Undo, Event::Choose(None)],
+            &[Event::SaveAs("/fish"), Event::Undo, Event::FailWriting],
+        ] {
+            let (world, work) = run(start);
+            assert_eq!(work.shown().question, ProjectQuestion::Unsaved);
+            for &event in end {
+                act(&world, &work, event);
+                check(&world, &work);
+            }
+            assert_eq!(world.wanted_number(), Some(8), "{end:?}");
+            assert_eq!(work.file(), Some("/bird".into()));
+        }
+    }
+
+    #[test]
+    fn late_failure_of_an_older_copy_says_nothing_and_its_success_counts() {
+        let start = [Event::Edit, Event::EndWait, Event::StartCopy, Event::Edit];
+        let (world, work) = run(start.into_iter().chain([Event::EndWait]));
+        act(&world, &work, Event::FailCopyUnread);
+        act(&world, &work, Event::Read);
+        assert_eq!(work.copy_problem(), "");
+        let leaves = [Event::SaveAs("/fish"), Event::Close, Event::Close];
+        let (_, work) = run(start
+            .into_iter()
+            .chain([Event::EndWait, Event::EndCopyUnread, Event::Read])
+            .chain(leaves));
+        assert_eq!(work.shown().question_text, LEAVE_WITH_COPY);
+    }
+
+    #[test]
+    fn late_report_of_a_removed_copy_does_not_count() {
+        let (_, work) = run([
+            Event::Edit,
+            Event::EndWait,
+            Event::EndCopyUnread,
+            Event::Undo,
+            Event::Edit,
+            Event::Read,
+            Event::SaveAs("/fish"),
+            Event::Close,
+            Event::Close,
+        ]);
+        assert_eq!(work.shown().question_text, LEAVE);
+    }
+
+    #[test]
+    fn deleted_offer_neither_hides_a_failed_copy_nor_its_report() {
+        let (world, work) = run([
+            Event::Offer,
+            Event::Edit,
+            Event::EndWait,
+            Event::StartCopy,
+            Event::FailCopyUnread,
+            Event::Delete,
+            Event::EndCopyUnread,
+            Event::Read,
+        ]);
+        let problem = "Escher cannot keep a recovery copy: the disk is full.";
+        assert_eq!(work.copy_problem(), problem);
+        assert!(world.waits.get());
+    }
+
+    #[test]
+    fn copy_that_cannot_be_removed_is_said_and_removed_at_the_next_change() {
+        let end = [Event::Undo, Event::FailRemoval];
+        let (world, work) = run(edited_and_copied().into_iter().chain(end));
+        let problem = "Escher cannot delete a recovery copy: its files may not be removed.";
+        assert_eq!(work.copy_problem(), problem);
+        assert_eq!(world.copies.borrow().len(), 1);
+        act(&world, &work, Event::Edit);
+        act(&world, &work, Event::EndCopy);
+        assert!(world.copies.borrow().is_empty() && world.waits.get());
+        assert_eq!(work.copy_problem(), "");
+    }
+
+    #[test]
+    fn copy_goes_when_the_save_ends_although_the_window_left_it() {
+        let closes = [Event::SaveAs("/fish"), Event::Close, Event::Close];
+        let (world, work) = run(edited_and_copied().into_iter().chain(closes));
+        world.ends_save_after_leaving.set(true);
+        act(&world, &work, Event::Discard);
+        assert!(world.is_closed.get());
+        assert_eq!(
+            world.disk.borrow().get(Path::new("/fish")),
+            Some(&world.present.get())
+        );
+        assert!(world.copies.borrow().is_empty());
+    }
+
+    #[test]
+    fn copy_that_holds_the_work_again_takes_the_present_document() {
+        let (world, work) = run(edited_and_copied());
+        let copied = world.present.get();
+        act(&world, &work, Event::Edit);
+        world.present.set(copied);
+        let documents = world.documents.get();
+        act(&world, &work, Event::EndWait);
+        assert_eq!(world.documents.get(), documents + 1);
+        assert!(world.wanted_writes().is_empty() && !world.waits.get());
+    }
+
+    #[test]
+    fn failed_search_for_copies_is_said() {
+        let (world, work) = run([]);
+        let result = Err("their folder may not be read".to_owned());
+        let offers = Vec::new();
+        let unusable = Vec::new();
+        let told = Told::Looked {
+            offers,
+            unusable,
+            result,
+        };
+        work.receive_told(&world, told);
+        let text = "Escher cannot look for recovery copies: their folder may not be read.";
+        assert_eq!(*world.said.borrow(), (Said::Problem, text.to_owned()));
+    }
+
+    #[test]
+    fn crash_offers_the_last_copy() {
+        let (world, work) = run(edited_and_copied()
+            .into_iter()
+            .chain([Event::Edit, Event::Crash]));
+        assert_eq!(work.shown().question, ProjectQuestion::Recover);
+        act(&world, &work, Event::Recover);
+        act(&world, &work, Event::EndReading);
+        assert_eq!(world.present.get(), 2);
+    }
+
     fn event() -> impl Strategy<Value = Event> {
         prop_oneof![
             6 => prop::sample::select(&EVENTS[..]),
             2 => Just(Event::Edit),
             2 => Just(Event::EndWriting),
             2 => Just(Event::EndReading),
+            2 => Just(Event::EndWait),
+            2 => Just(Event::EndCopy),
+            4 => prop::sample::select(&LATE_EVENTS[..]),
+            1 => prop::sample::select(vec![
+                Event::RefuseCopy,
+                Event::StartPicture,
+                Event::EndPicture,
+            ]),
             1 => prop::sample::select(vec![
                 Event::ChangeByAnother("/fish"),
                 Event::ChangeByAnother("/bird"),

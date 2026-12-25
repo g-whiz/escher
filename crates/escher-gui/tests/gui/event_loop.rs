@@ -9,7 +9,7 @@ use crate::common::PATIENCE;
 #[test]
 fn event_loop_receives_the_first_tiling() {
     init_integration_test_with_system_time();
-    let app = App::new().expect("the window opens");
+    let app = App::new(None).expect("the window opens");
     let window = app.window().as_weak();
     let start = Instant::now();
     let timer = Timer::default();

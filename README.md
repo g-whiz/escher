@@ -135,8 +135,12 @@ To open the project again, press Ctrl+O, or click `Project` and then `Open`, and
 
 A project is a single file that includes your pictures. You can move it or send it to someone else who has Escher, and it opens without the original picture files. Until the first release, a new version of Escher may refuse a project that an older version saved.
 
+While you have unsaved changes, Escher writes a recovery copy of your work about once a minute, starting a minute after the first change. After a crash, Escher asks about the copy at the next start. Click `Recover` to go on with that work and then save it, `Delete` to remove the copy, or `Not now` to be asked again at the next start.
+
 > [!NOTE]
 > The pictures in a project are exact copies of your files. A photo can contain hidden data, such as the place where it was taken, and anyone who gets the project can read that data.
+>
+> A recovery copy contains the same pictures. Escher removes it when you save or discard your changes. After a crash, it stays until you click `Delete`, or click `Recover` and then save or discard the work. If Escher cannot recover a part of the work, it says so, and the copy stays until you click `Delete` at a later start. To delete all recovery copies yourself, close every Escher window and delete the folder `.local/state/escher/recovery`, which is in your home folder by default.
 
 To export the tiling as a PNG file, click `Export` above the tiling. In the panel that opens, choose `Image` under `Contents` if it shows `Masks`. You can change the shape and the size of the image, whose longer side has 4096 pixels by default. Type the path of the file, such as `/tmp/tiling.png`, or click `Choose file`. A name without an extension gets `.png`. Then click `Export image`.
 
