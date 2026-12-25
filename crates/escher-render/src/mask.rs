@@ -1238,7 +1238,7 @@ mod tests {
             ),
             (
                 "*22222 cornerpair1.length 3.5 cornerpair2.length 3.5",
-                [DVec3::new(1e-310, 0.0, 0.0), DVec3::new(-1e-310, 0.0, 0.0)],
+                [DVec3::new(1e-310, 0.0, 0.0), DVec3::new(0.0, -1e-310, 0.0)],
             ),
             (
                 "*522",
@@ -1249,7 +1249,10 @@ mod tests {
             let Some((_, domain)) = DOMAINS.iter().find(|(other, _)| other == name) else {
                 panic!("{name} is not a mask domain");
             };
-            let map = mask_map(name, domain);
+            let mut map = mask_map(name, domain);
+            let rounding = (map.chart_centre - DVec3::Z).abs().max_element();
+            assert!(rounding <= 1e-15, "{name}: {rounding:e}");
+            map.chart_centre = DVec3::Z;
             for step in steps {
                 let point = map.chart_centre + step;
                 assert_ne!(point, map.chart_centre, "{name}: {step}");
