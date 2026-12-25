@@ -114,7 +114,7 @@ fn slider_returns_to_the_last_shape_that_could_be_built() {
     assert_eq!(fixture.text_of(field), "0.5");
     assert!((value(&fixture, slider) - shown).abs() < 0.01);
     assert!(has(fixture.window(), SHAPE_PROBLEM));
-    fixture.type_into(field, "1");
+    fixture.type_into(field, "2");
     assert!(!has(fixture.window(), SHAPE_PROBLEM));
 }
 
@@ -188,10 +188,10 @@ fn thumbnail_of_the_present_symmetry_keeps_the_shape_and_its_signature_does_not(
 #[test]
 fn five_rows_and_the_toolbar_fit_the_smallest_window() {
     let fixture = open("*22222222", "*22222222, hyperbolic plane, 2 colours");
-    fixture.resize(960.0, 560.0);
+    fixture.resize(960.0, 600.0);
     let last = fixture.element("Width as a number");
     let bottom = last.absolute_position().y + last.size().height;
-    assert!(bottom < 560.0, "{bottom}");
+    assert!(bottom < 600.0, "{bottom}");
     let export = fixture.element("Export");
     let LogicalSize { width, .. } = export.size();
     let right = export.absolute_position().x + width;

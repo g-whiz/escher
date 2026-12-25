@@ -6,5 +6,5 @@ status: Failure
 --- stdout
 --- stderr
 error: cannot write the mask of colour 0
-  caused by: No such file or directory (os error 2)
+  caused by: <no such file or directory>
 --- end

@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use escher_cli::{Status, run};
 use escher_domain::FundamentalDomain;
 use escher_group::{ColouringSet, IndexLimit, SearchBudget, colourings_of_index};
+use escher_reference::link_file;
 use escher_render::{
     Colour, CosetFill, Fill, HyperbolicModel, Paint, RenderOptions, RenderOptionsBuilder, Renderer,
     WholeFaceFill, Wythoff, WythoffFill, encode_png,
@@ -805,7 +806,7 @@ fn render_writes_through_a_symbolic_link() {
     let link = output_path("symbolic_link");
     let target = link.with_file_name("target.png");
     std::fs::write(&target, b"old").expect("the target file is written");
-    std::os::unix::fs::symlink(&target, &link).expect("the link is created");
+    link_file(&target, &link);
     assert_eq!(small_render(&link), Status::Success);
     let metadata = std::fs::symlink_metadata(&link).expect("the link exists");
     assert!(metadata.file_type().is_symlink());
@@ -1381,6 +1382,7 @@ fn render_without_an_output_returns_usage() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn render_reports_a_broken_pipe_on_the_output_file() {
     let fifo = output_path("output_fifo");

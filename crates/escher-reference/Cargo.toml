@@ -1,6 +1,6 @@
 [package]
 name = "escher-reference"
-description = "High-precision reference arithmetic for the accuracy tests of the Escher crates, and the signature strategies of their property tests, a test support crate."
+description = "High-precision reference arithmetic for the accuracy tests of the Escher crates, the signature strategies of their property tests, and helpers for files and names that each system makes in its own way, a test support crate."
 publish = false
 version.workspace = true
 authors.workspace = true

@@ -8,7 +8,7 @@
 
 ## 1. Scope
 
-This document specifies the first iteration of the graphical user interface (GUI) of Escher, which runs on Linux and renders on the central processing unit (CPU). A part marked with a milestone of Section 12, such as (G15), is planned. Every other part exists.
+This document specifies the first iteration of the graphical user interface (GUI) of Escher for Linux, macOS, and Windows, which renders on the central processing unit (CPU). A part marked with a milestone of Section 12, such as (G15), is planned. Every other part exists.
 
 The core has these parts, and Section 12 lists the later steps:
 
@@ -79,7 +79,7 @@ The terms view, home view, screen map, pan limit, picture placement, mask polygo
 
 The crate `escher-gui` holds the window, the application state, the threads, and the file dialogs. Its binary of the same name only calls `run` of the library target. The library also exports `App`, the window with its state and threads, so that the tests can drive the window without the binary. `App::new` takes the recovery folder, or `None` for no copies, and `run` passes the one that the exported function `recovery_folder` finds (Section 6.8.1). Section 3.1 of `docs/design/architecture.md` gives the dependencies between the crates, and Section 10 of this document covers the external crates.
 
-When the window cannot open, a thread cannot start, or the event loop fails later, `run` writes the reason to standard error and returns a failure status, because no window is left to show it. `ErrorKind` names these causes `Window`, `Threads`, and `EventLoop`.
+When the window cannot open, a thread cannot start, or the event loop fails later, `run` writes the reason to standard error and returns a failure status, because no window is left to show it. On Windows, a build without debug assertions has no console, so `run` also shows the reason in a message box of the system (Section 13). `ErrorKind` names these causes `Window`, `Threads`, and `EventLoop`.
 
 `escher-scene` lists the tilings by polygons, chooses their default arrangement, lists the colourings and the arrangements, and makes fills from one that a search has already found (Sections 5.1 and 6.3 of `docs/design/scene.md`). Only the GUI needs these, but that crate holds the rules for colours, colourings, and arrangements.
 
@@ -305,7 +305,7 @@ The copy is a whole project file in the format of `docs/design/project.md`, so o
 
 When the path that the table needs, the home folder or `%LOCALAPPDATA%`, is unknown or not absolute, there is no folder, and the first copy that is due fails (GUI-43).
 
-GUI-40. On Unix, the window MUST give the recovery folder mode 0700, also when it exists with another mode, and MUST create each file in it with mode 0600, because the photos in a copy can hold private data. On every system, it refuses a link or a file in place of the last folder, because a link could lead to a folder that others can read. On Windows, the files take the permissions of the folder of the user (Section 13).
+GUI-40. On Unix, the window MUST give the recovery folder mode 0700, also when it exists with another mode, and MUST create each file in it with mode 0600, because the photos in a copy can hold private data. On every system, it refuses a link or a file in place of the last folder, because a link could lead to a folder that others can read. On Windows, the window sets no permissions, and the folder and its files inherit those of `%LOCALAPPDATA%` (Section 13).
 
 A window takes a number N, and creates the folder if it is missing, only when its first copy is due, unless "Recover" gave it a number before (Section 6.8.3). It then uses these files:
 
@@ -380,7 +380,7 @@ GUI-44. A copy that cannot be read MUST NOT stop the start and MUST stay until t
 These limits remain:
 
 - A crash costs the work since the last copy, which is about a minute, or more while copies fail.
-- The locks are advisory on Linux [FLOCK], so they work only among windows of Escher. On a network folder, a lock may hold for one machine only, so a window on another machine could offer the copy of a window that is still open.
+- The locks are advisory on Linux [FLOCK] and on macOS, where the standard library also uses `flock`, so they work only among windows of Escher. On a network folder, a lock may hold for one machine only, so a window on another machine could offer the copy of a window that is still open.
 - A copy with its pictures stays in the folder without a time limit until the artist answers "Delete", or recovers it whole and then saves or discards the project. The note on hidden data in `README.md` says so and names the folder.
 - A crash during a write leaves `N.part` with pictures until the next start.
 - When the last copy cannot be removed before the program ends, or the removal outlasts the wait at the closing (Section 8), the next start asks a needless question.
@@ -400,7 +400,7 @@ The window has the canvas in the middle and these parts around it:
 - Toolbar above: Project, Undo, Redo, Home, Model, Tiles, Shape, Look, and Export.
 - Status line below: the signature, the geometry, the number of colours, the zoom, and messages. For polygons, the tiling and, once it is known, the number of pictures replace the number of colours. Several kinds of polygon in plain colours show the number of colours after the tiling, except during a search.
 
-The side panels have a fixed width.
+The side panels have a fixed width. The window is at least 960 by 600 logical pixels.
 
 At the start, the canvas shows the default symmetry in its default colours, and slot A is selected. Slot A is selected again when a new symmetry or new tiles have too few slots for the selected one, or when the artist removes the picture of a slot beyond the number of slots, so the right panel always has a slot to act on. Below the slot list, a hint names the next step, such as "Click a tile to choose it, then open a picture." while no slot has a picture.
 
@@ -418,7 +418,7 @@ At the start, the canvas shows the default symmetry in its default colours, and 
 | Tiles | Opens the tiles panel (Section 6.6), and shows the side panels when they are hidden |
 | Slot list | One row for each slot, with its letter, swatch, and thumbnail, and the file name of its picture, the reason why the picture has no place, or "New picture not opened" after a refused file. The reason can be that a search still runs, that the polygons have plain colours, or "No place on this shape" (Section 8.1). For several kinds of polygon, the name of the kind stands beside the letter, with a number when two kinds have the same number of sides. A click selects the slot |
 | Open picture | Opens a PNG or JPEG file for the selected slot through the file dialog. Disabled while a dialog is open, and when the slot has no place for a picture. During a search, the first slots count as places, one for each kind of polygon, because every arrangement has at least as many pictures |
-| Path field | Opens the PNG or JPEG file at a typed path for the selected slot. It ignores spaces around the path and expands a leading `~/` to the home directory. Disabled when the slot has no place for a picture, as for "Open picture" |
+| Path field | Opens the PNG or JPEG file at a typed path for the selected slot. It ignores spaces around the path and expands a leading `~/`, or `~\` on Windows, to the home directory. Disabled when the slot has no place for a picture, as for "Open picture" |
 | Remove | Returns the slot to its plain colour and its placement to the default, clears the message of a refused picture, and discards an opening that still runs. Enabled when the slot has a picture or such a message. A replaced picture instead leaves its placement to the new one |
 | Source panel | Sets the placement exactly, by drags and typed values, with a link that resets it (Section 7.3) |
 | Colour editor | The twelve default colours, and behind the link "More", sliders for hue, saturation, and brightness and a field that takes the colours of SCN-1 of `docs/design/scene.md` and ignores spaces around them |
@@ -460,6 +460,8 @@ The editing ends with `Escape`, with a click in the picture area outside the til
 | `Ctrl+N`, `Ctrl+O`, `Ctrl+S`, `Ctrl+Shift+S` | New, Open, Save, and Save as, for projects |
 | `Ctrl+Shift+O` | Closes the panel that has taken the place of the slot list, which would hide the messages about the picture, and opens a picture |
 | `Ctrl+E` | Opens the export panel |
+
+On macOS, Slint reports the Command key as Ctrl, so Command replaces Ctrl in every row, and the list of actions in the window names `Cmd`. macOS also reports Shift and wheel as a sideways scroll (Section 13). On macOS only, the window therefore takes a purely sideways scroll with Shift and without Command as a turn of the wheel.
 
 The wheel scales and turns a picture about the middle of the part that the tile takes from it, which is the mean of the corners of its polygon. The visible part then stays in place, while about the centre of the picture, which can lie far outside the tile, it would move away.
 
@@ -628,7 +630,9 @@ GUI-15. An export MUST write a hidden temporary file in the target directory, na
 
 A rename puts the image in the place of an agreed file. A new file gets its name through a hard link instead, because a rename would replace a file that has taken the name in the meantime. Where hard links do not work, the export checks the name once more and renames.
 
-An export through a symbolic link replaces the file behind it and keeps the link. While an export replaces a file, only the artist can read the temporary file, because the old file may be private. Before the rename, the temporary file takes the read, write, and execute bits of the old file, but not its special bits, owner, or access control list.
+On Windows, the rename fails while another program holds the file open and does not allow replacing it. The old file then stays as it is. Windows can also deny the rename because the artist may not replace the file, so the message names both causes and ends with the error of the system.
+
+An export through a symbolic link replaces the file behind it and keeps the link. On Unix, only the artist can read the temporary file while an export replaces a file, because the old file may be private, and before the rename it takes the read, write, and execute bits of the old file, but not its special bits, owner, or access control list. On Windows, an export copies no permissions, so the new file has those of its folder (Section 13).
 
 A cancel takes effect after the rows or the chunk of the file in progress, and during the encoding or the sync only when that step ends. Closing the window also cancels a running export, and Section 8 limits the wait for it.
 
@@ -674,7 +678,7 @@ On a domain without a mask polygon, for the basic tiles of a shape without a mas
 | --- | --- | --- | --- |
 | `slint` | `~1.19` | Defaults off, with `std`, `compat-1-18`, `backend-winit`, `renderer-femtovg-wgpu`, and `renderer-software` | The user interface |
 | `slint-build` | `~1.19` | Default | Compiles the `.slint` files in the build script |
-| `rfd` | As in the workspace | Defaults off, with `xdg-portal`, which loads `libdbus-1` at run time | The open and save dialogs |
+| `rfd` | As in the workspace | Defaults off, with `xdg-portal`, which loads `libdbus-1` at run time | The open and save dialogs, and the message box of Section 4 |
 | `rayon` | As in the workspace | Default | The render pool and the export pool |
 | `glam` | As in the workspace | As in the workspace | Positions and the view of `escher-render` |
 | `i-slint-backend-testing` | Exactly the version of `slint` | Default | Tests only |
@@ -686,7 +690,7 @@ The application selects the software renderer by default, because the canvas is 
 
 The code of `slint::include_modules!()` fails lints of the workspace, though not `unsafe_code`. It sits in the private module `ui`, under the one lint exception for generated code that Section 4.4 of the coding standard describes. The crate exports only the component `MainWindow` from it. The lints that fire depend on the content of the `.slint` files. `build.rs` compiles with `with_debug_info(true)`, because the testing backend finds elements only then.
 
-The desktop portal provides the file dialogs, and `rfd` falls back to the program `zenity` when it cannot reach the portal. When both fail, `rfd` gives the same answer as for a cancelled dialog, so the typed path is always offered, and one note covers both cases (Section 7.4). Files dropped from the desktop are not supported, because Slint may not deliver them on Linux.
+On macOS and Windows, `rfd` opens the file dialogs of the system (Section 13). On Linux, the desktop portal provides them, and `rfd` falls back to the program `zenity` when it cannot reach the portal. When both fail, `rfd` gives the same answer as for a cancelled dialog, so the typed path is always offered, and one note covers both cases (Section 7.4). Files dropped from the desktop are not supported, because Slint may not deliver them on Linux.
 
 Section 8 of `docs/design/tooling.md` covers the licences, the duplicate crates, and the unmaintained crates that Slint brings, and its Section 7.1 the system libraries of the build.
 
@@ -737,8 +741,13 @@ One milestone remains, and it comes in a release after the first.
 | Statement | Used in | Handling |
 | --- | --- | --- |
 | Panning without a limit: the view is moved back near the origin by a group element, whose word is then put before the side sequence of each sample so that the colour stays right. SymmHub does the first part (Section 4.8 of `rendering.md`), and no source read states the rule for the colour (`UNV-17`) | G15 | Not built until a source or a Lean proof covers it |
-| That the system closes the files of a program that ends in a crash, and so releases its locks. No source read states it | GUI-41 | The design relies on it. A window test kills a second program and then takes its lock, which shows it on Linux only |
-| That new files in `%LOCALAPPDATA%` take the permissions of the folder of the user. No source read states it | GUI-40 | Not relied on until Escher runs on Windows |
+| That the system closes the files of a program that ends in a crash, and so releases its locks. No source read states it | GUI-41 | The design relies on it. A window test kills a second program and then takes its lock, which shows it on the systems of CI (Section 14.3 of `docs/design/tooling.md`) |
+| That the recovery folder and its files inherit the permissions of `%LOCALAPPDATA%`. In one trial on a CI runner, `%LOCALAPPDATA%` gave access to the user, Administrators, and SYSTEM only. The trial did not observe a recovery folder | GUI-40 | The design relies on it, and no test checks it |
+| That a file that a save or an export replaces on Windows takes the permissions of its folder. No source read states it | Section 9 | No test checks it |
+| That on a Windows network share, a rename over a file that another program holds open fails even when that program allows replacing it. It failed in one trial on a CI runner, with a share of the same machine | Section 9 | The old file stays, with the message of Section 9. No test of the repository covers a share |
+| That the file dialogs of macOS and Windows open, and that the save dialog asks before it accepts an existing file. The source of `rfd` 0.18.0 opens the dialogs of the system and sets no option for this question | Sections 9 and 10 | A test by hand before release 1 of `docs/design/roadmap.md`. A typed path needs no dialog |
+| That the message box for a window that fails appears on Windows. Nobody has seen it on a real system | Section 4 | A test by hand before release 1 |
+| That macOS reports Shift and wheel as a sideways scroll. No source read states it | Section 7.2 | A test by hand with a real mouse |
 | Whether `renderer-femtovg-wgpu` stalls while the window is hidden | Section 10 | A test by hand before live rendering on the GPU uses that renderer |
 
 ## 14. Security Considerations
@@ -749,7 +758,7 @@ A project is an untrusted file too, and Sections 7 and 10 of `docs/design/projec
 
 An export always creates its temporary file (`OpenOptions` with `create_new`), so it never writes to a file or through a link that is already there. These limits remain, and a save of a project shares all of them. Section 6.8.4 gives those of recovery copies:
 
-- Whether the save dialog of the desktop portal asks before it accepts an existing file depends on the desktop, and an export trusts that answer.
+- An export trusts the save dialog to ask before it accepts an existing file. On Linux, whether the dialog asks depends on the desktop. For macOS and Windows, it is unverified (Section 13).
 - An export recognizes the agreed file by its path, so it also replaces a file that another program has put there since the agreement. A "Save" without a new agreement makes the comparison of GUI-35 instead, which is weaker on systems other than Unix.
 - Where hard links do not work, an export replaces a file that another program creates at a new name between the last check and the rename.
 - A crash, a panic, a kill, or a failed deletion can leave the temporary file in the folder. So can closing the window during an export, or "Close without saving" during a save, when the export or the save outlasts the wait of Section 8. The window never removes such a file later, because it could belong to a save that still runs: the system uses process numbers again, and on a shared folder the process can run on another machine.

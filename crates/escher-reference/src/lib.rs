@@ -1,5 +1,6 @@
 //! High-precision reference arithmetic for the accuracy tests of the Escher
-//! crates, and the signature strategies of their property tests.
+//! crates, the signature strategies of their property tests, and helpers for
+//! files and names that each system makes in its own way.
 //!
 //! This is a test support crate. The crates of the workspace use it only as a
 //! development dependency, to compute the exact value that a test compares a
@@ -12,6 +13,10 @@
 //! The strategies [`order`] and [`structured_text`] draw the texts of
 //! signatures for the property tests of several crates, so a change to a
 //! bound reaches each of those tests.
+//!
+//! The function [`link_file`] makes a symbolic link, and [`not_unicode`] makes
+//! a name that is not valid Unicode, each with the interface of the system that
+//! runs the test.
 //!
 //! This example checks the double nearest to the square root of 2 against the
 //! reference value:
@@ -32,8 +37,12 @@
 //!
 //! # Platform support
 //!
-//! The crate runs on every platform that `astro-float-num` and `proptest`
-//! support.
+//! The crate runs on every Unix system and on Windows, where `astro-float-num`
+//! and `proptest` support them. It does not compile for other systems, which
+//! have no common interface for symbolic links.
+
+use std::ffi::OsString;
+use std::path::Path;
 
 use astro_float_num::{BigFloat, Consts, Radix, RoundingMode};
 use proptest::collection::vec;
@@ -723,16 +732,63 @@ pub fn structured_text() -> impl Strategy<Value = String> {
         })
 }
 
+/// Makes the symbolic link `link`, which leads to the file `file`.
+///
+/// Windows needs the developer mode or an administrator for it. The file need
+/// not exist.
+///
+/// # Panics
+///
+/// Panics when the system does not make the link.
+pub fn link_file(file: &Path, link: &Path) {
+    #[cfg(unix)]
+    let made = std::os::unix::fs::symlink(file, link);
+    #[cfg(windows)]
+    let made = std::os::windows::fs::symlink_file(file, link);
+    assert!(made.is_ok(), "{}: {made:?}", link.display());
+}
+
+/// Returns `start` and `end` with a unit between them that makes the whole
+/// invalid as Unicode.
+///
+/// The unit is the byte `0xFF` on Unix and the lone surrogate `0xD800` on
+/// Windows.
+#[must_use]
+pub fn not_unicode(start: &str, end: &str) -> OsString {
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStringExt as _;
+
+        OsString::from_vec([start.as_bytes(), b"\xff", end.as_bytes()].concat())
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStringExt as _;
+
+        let units = start.encode_utf16().chain([0xD800]);
+        OsString::from_wide(&units.chain(end.encode_utf16()).collect::<Vec<_>>())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
         Reference, Vector, Worst, apply, column, cross, difference, div, dot, error, form, int,
-        largest_magnitude, matrix, mul, normalize, num, product, rotation_matrix, sqrt, sub, unit,
-        vector,
+        largest_magnitude, matrix, mul, normalize, not_unicode, num, product, rotation_matrix,
+        sqrt, sub, unit, vector,
     };
 
     fn vector_error(x: &Vector, y: &Vector) -> astro_float_num::BigFloat {
         largest_magnitude(&difference(x, y))
+    }
+
+    #[test]
+    fn not_unicode_keeps_both_ends_around_an_invalid_unit() {
+        let name = not_unicode("a", "b.png");
+        assert_eq!(name.to_str(), None);
+        let shown = name.to_string_lossy();
+        assert!(shown.starts_with("a\u{fffd}"), "{shown}");
+        assert!(shown.ends_with("\u{fffd}b.png"), "{shown}");
     }
 
     #[test]

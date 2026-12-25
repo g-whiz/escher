@@ -186,6 +186,7 @@ mod tests {
     use std::sync::{Arc, Mutex};
     use std::time::{Duration, Instant};
 
+    use escher_reference::link_file;
     use escher_render::{
         Colour, HyperbolicModel, Image, Paint, PicturePlacement, RenderOptions, Renderer, View,
         encode_png,
@@ -352,12 +353,8 @@ mod tests {
         };
         std::fs::write(folder.join("a.png"), "old").expect("the file is written");
         assert_eq!(kind("a.png"), PathKind::File);
-        #[cfg(unix)]
-        {
-            let link = folder.join("b.png");
-            std::os::unix::fs::symlink(folder.join("a.png"), link).expect("the link is made");
-            assert_eq!(kind("b.png"), PathKind::Link);
-        }
+        link_file(&folder.join("a.png"), &folder.join("b.png"));
+        assert_eq!(kind("b.png"), PathKind::Link);
         exporter.end();
         exporter.wait_until(Instant::now() + PATIENCE);
         assert_eq!(exporter.ended.wait(Some(Duration::ZERO)), Delivery::Closed);

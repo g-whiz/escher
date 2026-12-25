@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Status | Living document |
-| Date | 2026-12-24 |
+| Date | 2026-12-25 |
 | Applies to | All Rust code in this repository, and the agents that write or review it |
 
 ## 1. Scope
@@ -445,7 +445,7 @@ Each entry that this section first recorded was run on the toolchain of Section 
 
 Each deterministic check that is not a lint belongs to one tool. The development container provides every tool in this table, except the custom checkers, which are scripts under `scripts/` that run on its Python 3. The Status column says whether the check runs the tool.
 
-A recipe runs each command of this section that the check runs, and Section 3.2 of `docs/design/tooling.md` lists those recipes. The CI workflow runs the check, the feature and MSRV checks of `cargo hack`, and the coverage command of `cargo llvm-cov` on Linux, as Section 7.1 of `docs/design/tooling.md` specifies.
+A recipe runs each command of this section that the check runs, and Section 3.2 of `docs/design/tooling.md` lists those recipes. As Section 7.1 of that document specifies, the CI workflow runs the check, the feature and MSRV checks of `cargo hack`, and the coverage command of `cargo llvm-cov` on Linux. On macOS and Windows, it runs Clippy, the doctests, and the tests.
 
 The configuration of the tools that need one exists in the repository: `deny.toml` for `cargo deny`, `.config/nextest.toml` for `cargo nextest run`, `typos.toml` for `typos`, and `taplo.toml` for `taplo`. A tool that the check does not run enforces nothing on a change, so each rule it would enforce stays a judgement rule, as Section 3.5 of the writing guide states.
 
@@ -498,7 +498,7 @@ taplo fmt --check
 actionlint
 ```
 
-These command lines are those of the recipes, except that the recipe `update-golden` narrows the test command, as TOOL-7 of `docs/design/tooling.md` states. They hold two additions that TOOL-7 permits. The first is `--profile default` in the nextest command and the `cargo llvm-cov` command, which selects the nextest profile. The second is `--lcov --output-path target/lcov.info`, the arguments of the `coverage` recipe, which make the `cargo llvm-cov` command write an LCOV report to `target/lcov.info`. With these options, the command prints no coverage summary. The command itself holds `--exclude-from-report escher-reference`, which keeps the test support crate out of the report while the tests of every member still run (TEST-15).
+These command lines are those of the recipes, except that the recipes `update-golden` and `check-clippy-no-debug-assertions` narrow the test command and the Clippy command, as TOOL-7 of `docs/design/tooling.md` states. They hold two additions that TOOL-7 permits. The first is `--profile default` in the nextest command and the `cargo llvm-cov` command, which selects the nextest profile. The second is `--lcov --output-path target/lcov.info`, the arguments of the `coverage` recipe, which make the `cargo llvm-cov` command write an LCOV report to `target/lcov.info`. With these options, the command prints no coverage summary. The command itself holds `--exclude-from-report escher-reference`, which keeps the test support crate out of the report while the tests of every member still run (TEST-15).
 
 The command for `cargo semver-checks` is chosen with the first release, because the tool fails on a crate that has no published version.
 
@@ -872,7 +872,7 @@ Reason: integration tests then exercise the API as a user sees it, and a consist
 
 **TEST-3.** Tag every test that needs a native library, a graphics processing unit (GPU) adapter, or a hardware GPU, so that a run can exclude it with a filter, using a mechanism that the design document of the crate defines. Run the tests that need a hardware GPU locally only.
 
-Reason: CI runs the tests on a hosted Linux runner, which is not required to provide a GPU (TOOL-8 of `docs/design/tooling.md`), so an untagged test that needs a GPU would fail there.
+Reason: CI runs the tests on hosted runners, which are not required to provide a GPU (TOOL-8 of `docs/design/tooling.md`), so an untagged test that needs a GPU would fail there.
 
 **TEST-4.** Add a regression test to every bug fix that fails without the fix and passes with it. Reason: a fix without a test can return at the next refactor, and the failing run proves that the test covers the bug.
 

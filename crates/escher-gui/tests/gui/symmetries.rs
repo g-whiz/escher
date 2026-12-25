@@ -72,11 +72,11 @@ fn thumbnails_mark_the_symmetries_that_take_no_pictures() {
 #[test]
 fn actions_of_the_mouse_and_the_keys_fit_the_smallest_window() {
     let fixture = Fixture::open();
-    fixture.resize(960.0, 560.0);
+    fixture.resize(960.0, 600.0);
     fixture.activate("Show mouse and keys");
     let last = fixture.element("Shift wheel");
     let bottom = last.absolute_position().y + last.size().height;
-    assert!(bottom < 560.0, "{bottom}");
+    assert!(bottom < 600.0, "{bottom}");
     let thumbnail = fixture.element("Hyperbolic").absolute_position().y;
     assert!(thumbnail < fixture.element("Hide mouse and keys").absolute_position().y);
     fixture.activate("Hide mouse and keys");

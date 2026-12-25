@@ -130,9 +130,9 @@ impl<'a> MaskNames<'a> {
 
 #[cfg(test)]
 mod tests {
-    use std::ffi::OsString;
-    use std::os::unix::ffi::OsStringExt as _;
     use std::path::{Path, PathBuf};
+
+    use escher_reference::not_unicode;
 
     use super::MaskNames;
 
@@ -181,17 +181,11 @@ mod tests {
     }
 
     #[test]
-    fn mask_names_keep_the_bytes_of_a_stem_that_is_not_utf8() {
-        let output = PathBuf::from(OsString::from_vec(b"/tmp/m\xffsk.png".to_vec()));
-        let expected = (0..3_u8)
-            .map(|colour| {
-                let mut bytes = b"/tmp/m\xffsk-".to_vec();
-                bytes.push(b'0' + colour);
-                bytes.extend_from_slice(b".png");
-                PathBuf::from(OsString::from_vec(bytes))
-            })
-            .collect();
-        assert_eq!(names(&output), Some(expected));
+    fn mask_names_keep_a_stem_that_is_not_unicode() {
+        let output = PathBuf::from(not_unicode("/tmp/m", "sk.png"));
+        let expected =
+            ["sk-0.png", "sk-1.png", "sk-2.png"].map(|end| not_unicode("/tmp/m", end).into());
+        assert_eq!(names(&output), Some(expected.to_vec()));
     }
 
     #[test]

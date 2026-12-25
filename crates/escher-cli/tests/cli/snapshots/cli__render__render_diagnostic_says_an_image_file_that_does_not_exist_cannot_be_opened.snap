@@ -6,5 +6,5 @@ status: Failure
 --- stdout
 --- stderr
 error: cannot render *732: the image of colour 2 of --colours cannot be opened
-  caused by: No such file or directory (os error 2)
+  caused by: <no such file or directory>
 --- end

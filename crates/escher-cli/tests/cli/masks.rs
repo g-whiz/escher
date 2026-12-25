@@ -157,6 +157,11 @@ fn render_masks_with_parity_for_a_domain_without_a_valid_colouring_with_two_colo
     assert_eq!(file_names(directory(&output)), names(&[]));
 }
 
+fn unwritable(mask: &str, path: &Path) -> String {
+    let cause = std::fs::File::create(path).expect_err("the path takes no file");
+    format!("error: cannot write {mask}\n  caused by: {cause}\n")
+}
+
 #[test]
 fn render_masks_stops_at_the_first_mask_that_cannot_be_written() {
     let output = mask_path("masks_failed_write");
@@ -166,7 +171,7 @@ fn render_masks_stops_at_the_first_mask_that_cannot_be_written() {
     assert_eq!(outcome.stdout, "");
     assert_eq!(
         outcome.stderr,
-        "error: cannot write the mask of colour 2\n  caused by: Is a directory (os error 21)\n"
+        unwritable("the mask of colour 2", &output.with_file_name("mask-2.png"))
     );
     assert_eq!(
         file_names(directory(&output)),
@@ -564,10 +569,7 @@ fn render_masks_names_the_face_mask_that_cannot_be_written() {
     );
     assert_eq!(outcome.status, Status::Failure);
     assert_eq!(outcome.stdout, "");
-    assert_eq!(
-        outcome.stderr,
-        "error: cannot write the face mask\n  caused by: No such file or directory (os error 2)\n"
-    );
+    assert_eq!(outcome.stderr, unwritable("the face mask", &output));
 }
 
 fn picture_over(mask: &[u8], size: u32, blue: u8) -> Vec<u8> {
@@ -973,7 +975,10 @@ fn render_masks_writes_the_masks_before_the_picture_that_cannot_be_written_and_n
     assert_eq!(outcome.stdout, "");
     assert_eq!(
         outcome.stderr,
-        "error: cannot write the face mask of picture B\n  caused by: Is a directory (os error 21)\n"
+        unwritable(
+            "the face mask of picture B",
+            &output.with_file_name("face-1.png")
+        )
     );
     let (_, face, arrangement) = whole_face_arrangement("*732", [true, false, false], "18a");
     let pixels = face
@@ -1120,7 +1125,10 @@ fn render_masks_of_several_face_types_writes_the_masks_before_picture_1b_that_ca
     assert_eq!(outcome.stdout, "");
     assert_eq!(
         outcome.stderr,
-        "error: cannot write the face mask of picture 1B\n  caused by: Is a directory (os error 21)\n"
+        unwritable(
+            "the face mask of picture 1B",
+            &output.with_file_name("face-1B.png")
+        )
     );
     let (_, face, arrangement) = whole_face_arrangement("*632", [true, true, true], "12a");
     for (picture, name) in [(0, "face-0A.png"), (1, "face-1A.png")] {

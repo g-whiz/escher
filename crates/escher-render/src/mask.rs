@@ -1380,9 +1380,14 @@ mod tests {
             let Some((_, domain)) = DOMAINS.iter().find(|(other, _)| other == name) else {
                 panic!("{name} is not a mask domain");
             };
-            let map = mask_map(name, domain);
-            let chart = Chart::of(domain);
-            let centre = chart.flat(chart.centre);
+            let mut map = mask_map(name, domain);
+            let MaskMap::Radial(radial) = &mut map else {
+                panic!("{name} has no radial map");
+            };
+            let centre = DVec3::Z;
+            let rounding = (radial.chart_centre - centre).abs().max_element();
+            assert!(rounding <= 1e-15, "{name}: {rounding:e}");
+            radial.chart_centre = centre;
             for step in steps {
                 let point = centre + step;
                 assert_ne!(point, centre, "{name}: {step}");

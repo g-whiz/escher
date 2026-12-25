@@ -204,7 +204,8 @@ pub(crate) fn typed_path(text: &str) -> Option<PathBuf> {
         return None;
     }
     let home = text
-        .strip_prefix("~/")
+        .strip_prefix('~')
+        .and_then(|rest| rest.strip_prefix(std::path::is_separator))
         .and_then(|rest| Some(std::env::home_dir()?.join(rest)));
     Some(home.unwrap_or_else(|| PathBuf::from(text)))
 }
@@ -241,9 +242,19 @@ pub(crate) fn shortened(name: &str) -> String {
     readable(start.as_ref())
 }
 
+#[cfg(windows)]
+fn without_verbatim_prefix(path: &str) -> String {
+    match path.strip_prefix(r"\\?\UNC\") {
+        Some(share) => format!(r"\\{share}"),
+        None => path.strip_prefix(r"\\?\").unwrap_or(path).to_owned(),
+    }
+}
+
 pub(crate) fn readable(name: &OsStr) -> String {
-    name.to_string_lossy()
-        .chars()
+    let name = name.to_string_lossy();
+    #[cfg(windows)]
+    let name = without_verbatim_prefix(&name);
+    name.chars()
         .map(|letter| {
             let turns_the_text = matches!(
                 letter,
@@ -541,6 +552,19 @@ mod tests {
         }
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn readable_shows_a_whole_path_as_windows_does() {
+        for (path, shown) in [
+            (r"\\?\C:\pictures\cat.png", r"C:\pictures\cat.png"),
+            (r"\\?\UNC\server\share\cat.png", r"\\server\share\cat.png"),
+            (r"\\server\share\cat.png", r"\\server\share\cat.png"),
+            (r"C:\pictures\cat.png", r"C:\pictures\cat.png"),
+        ] {
+            assert_eq!(super::readable(path.as_ref()), shown);
+        }
+    }
+
     #[test]
     fn mean_colour_counts_each_texel_by_its_opacity() {
         let mean = |texels: &[[u8; 4]]| mean_colour(texels.iter().copied());
@@ -565,7 +589,12 @@ mod tests {
         let home = std::env::home_dir().map(|home| home.join("cat.png"));
         assert_eq!(
             typed_path("~/cat.png"),
-            home.or_else(|| Some("~/cat.png".into()))
+            home.clone().or_else(|| Some("~/cat.png".into()))
         );
+        #[cfg(windows)]
+        assert_eq!(typed_path(r"~\cat.png"), home);
+        for text in ["~cat.png", "~"] {
+            assert_eq!(typed_path(text), Some(text.into()));
+        }
     }
 }

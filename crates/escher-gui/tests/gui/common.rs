@@ -11,6 +11,16 @@ const CHANGED: f64 = 0.2;
 pub(crate) const PATH: &str = "Path of a picture";
 pub(crate) const PATIENCE: Duration = Duration::from_secs(300);
 
+pub(crate) fn shown_real_path(path: &Path) -> String {
+    let path = path.canonicalize().expect("the file exists");
+    let path = path.display().to_string();
+    if cfg!(windows) {
+        path.replacen(r"\\?\", "", 1)
+    } else {
+        path
+    }
+}
+
 pub(crate) struct Fixture {
     app: App,
 }

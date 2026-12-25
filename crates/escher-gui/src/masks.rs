@@ -342,6 +342,7 @@ mod tests {
     use std::sync::Arc;
 
     use escher_group::SearchBudget;
+    use escher_reference::link_file;
     use escher_render::{Image, Paint, PicturePlacement, RenderOptions, Renderer};
     use escher_scene::whole_face;
     use glam::DVec2;
@@ -350,6 +351,7 @@ mod tests {
     use super::{
         ExportedMasks, MaskExport, MaskFiles, MaskRequest, MaskSet, MaskStop, Taken, joined, named,
     };
+    use crate::files::readable;
     use crate::fit::{Fits, fitted};
     use crate::gallery::entries;
     use crate::slots::Pictures;
@@ -477,7 +479,7 @@ mod tests {
             exported.message(),
             format!(
                 "Saved mask-A.png, mask-B.png, and mask-C.png in the folder {}. Choose Reset for the tiles A and C, because their pictures were moved, scaled, or turned.",
-                folder.0.display()
+                readable(folder.0.as_os_str())
             )
         );
         for path in &exported.written {
@@ -533,24 +535,21 @@ mod tests {
         assert_eq!(text, "mask-B.png exists already. Replace it?");
     }
 
-    #[cfg(unix)]
     #[test]
     fn question_names_the_files_behind_links_and_two_masks_never_share_a_file() {
-        use std::os::unix::fs::symlink;
-
         let folder = Folder::new("links");
         let real = folder.put("real");
         folder.put("mask-A.png");
-        symlink(&real, folder.path("mask-B.png")).expect("the link is made");
+        link_file(&real, &folder.path("mask-B.png"));
         let exported = run(&folder.export(Vec::new()), |_| {});
         assert_eq!(
             exported.message(),
             format!(
                 "mask-A.png and mask-B.png (a link to {}) exist already. Replace them?",
-                real.display()
+                readable(real.as_os_str())
             )
         );
-        symlink(&real, folder.path("mask-C.png")).expect("the link is made");
+        link_file(&real, &folder.path("mask-C.png"));
         let exported = run(&folder.export(Vec::new()), |_| panic!("a mask is drawn"));
         assert_eq!(
             exported.message(),
@@ -593,7 +592,7 @@ mod tests {
             run(&lost, |_| panic!("a mask is drawn")).message(),
             "Escher cannot save mask-A.png: there is no such folder. No mask was written."
         );
-        lost.files.path = folder.path("absent/");
+        lost.files.path = Path::new(&readable(folder.0.as_os_str())).join("absent/");
         let result = run(&lost, |_| panic!("a mask is drawn")).result;
         assert!(matches!(result, Err(MaskStop::Failed(_))));
     }
@@ -731,7 +730,7 @@ mod tests {
                 exported.message(),
                 format!(
                     "Saved mask-A.png, mask-B.png, and mask-C.png in the folder {}.{advice}",
-                    folder.0.display()
+                    readable(folder.0.as_os_str())
                 )
             );
             for path in exported.written {

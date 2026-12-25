@@ -198,6 +198,11 @@ check-fmt:
 check-clippy:
     CARGO_BUILD_WARNINGS=deny cargo clippy --workspace --all-targets --all-features
 
+# Run Clippy on escher-gui without debug assertions, as in a release build, failing on any warning, which on Windows covers the code that replaces the console
+[group('checks')]
+check-clippy-no-debug-assertions:
+    CARGO_PROFILE_DEV_DEBUG_ASSERTIONS=false CARGO_BUILD_WARNINGS=deny cargo clippy -p escher-gui --all-features
+
 # Build the API documentation of the workspace, failing on any rustdoc warning
 [group('checks')]
 check-doc:
@@ -208,10 +213,10 @@ check-doc:
 check-doctest:
     CARGO_BUILD_WARNINGS=deny cargo test --doc --workspace --all-features
 
-# Run the tests of the workspace
+# Run the tests of the workspace, passing any further arguments, such as --no-fail-fast, to cargo nextest run
 [group('rust')]
-test:
-    CARGO_BUILD_WARNINGS=deny cargo nextest run --workspace --all-features --profile default --no-tests=warn
+test *args:
+    CARGO_BUILD_WARNINGS=deny cargo nextest run --workspace --all-features --profile default --no-tests=warn "$@"
 
 # Overwrite each committed golden PNG file with the image that its test renders, by running the golden-image test of escher-render with ESCHER_UPDATE_GOLDEN=1
 [group('rust')]

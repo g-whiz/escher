@@ -36,7 +36,7 @@ jobs:
       - name: Install the stable Rust toolchain
         run: rustup toolchain install stable --profile minimal --component rustfmt,clippy
       - name: Install the check tools
-        uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
+        uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with:
           tool: just,shellcheck,typos,taplo,cargo-machete,cargo-deny,cargo-nextest
           fallback: none
@@ -77,7 +77,7 @@ jobs:
       - name: Install the stable Rust toolchain
         run: rustup toolchain install stable --profile minimal
       - name: Install just and cargo-hack
-        uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
+        uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with:
           tool: just,cargo-hack
           fallback: none
@@ -96,7 +96,7 @@ jobs:
       - name: Install the stable Rust toolchain
         run: rustup toolchain install stable --profile minimal --component rustfmt,llvm-tools
       - name: Install just, cargo-nextest, and cargo-llvm-cov
-        uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
+        uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with:
           tool: just,cargo-nextest,cargo-llvm-cov
           fallback: none
@@ -108,4 +108,40 @@ jobs:
           name: coverage-lcov
           path: target/lcov.info
           if-no-files-found: error
+          retention-days: 14
+
+  platforms:
+    name: Run ${{ matrix.recipe }} on ${{ matrix.system }}
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [macos-latest, windows-latest]
+        recipe: [check-clippy, check-doctest, test --no-fail-fast]
+        include:
+          - system: windows-latest
+            recipe: check-clippy-no-debug-assertions
+    steps:
+      - *checkout
+      - name: Install the stable Rust toolchain
+        run: rustup toolchain install stable --profile minimal --component clippy
+      - name: Install just and cargo-nextest
+        uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+        with:
+          tool: just,cargo-nextest
+          fallback: none
+      - name: Run the recipe
+        env:
+          RECIPE: ${{ matrix.recipe }}
+        run: |
+          read -ra words <<<"${RECIPE}"
+          just "${words[@]}"
+      - name: Keep the images of failed tests
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: failed-images-${{ matrix.system }}-${{ strategy.job-index }}
+          path: target/tmp/**/*.png
+          if-no-files-found: ignore
           retention-days: 14

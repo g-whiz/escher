@@ -1745,7 +1745,7 @@ PLAN-3 of the plan requires this list. Each row names a statement that the code 
 | This design | A placement moves an image under the flat polygon only, so the tiles meet across their edges as the masks show. The tests compare the image positions, the mask marks, and the colours on both sides of an edge | 5.20 |
 | This design | The chord form of the hyperbolic distance, which rests on the code of [HR] only, and that no two neighbouring tiles of a supported domain have marked points within the tolerance. The tests check both on their input sets | 5.39 |
 | This design | No cell of the sRGB table holds two thresholds, and the byte of `encode` changes only within $10^{-9}$ of a computed threshold | 5.6 |
-| This design | The bounds of the tests and the golden allowance hold on platforms other than Linux x86-64, where they were measured and where CI runs | 6, 8.4 |
+| This design | The bounds of the tests and the golden allowance hold on platforms other than those on which CI runs the tests (Section 14.3 of `docs/design/tooling.md`). They were measured on Linux x86-64 | 6, 8.4 |
 | Rendering reference | The constants of the sRGB transfer function, which rest on secondary sources, and the rounding of an encoder (items 22, 23, and 25 of Section 13.1 of the rendering reference) | 5.6 |
 
 Averaging in linear light is a choice of the architecture that no source supports.

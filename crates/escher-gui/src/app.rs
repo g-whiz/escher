@@ -206,20 +206,28 @@ fn assemble(recovery_folder: Option<PathBuf>) -> Result<(MainWindow, Rc<Controll
 /// the exit status of the process.
 ///
 /// Writes a line to standard error when the window cannot open or its event
-/// loop fails. The window is drawn on the CPU, unless the environment variable
-/// `SLINT_BACKEND` names another renderer of Slint, such as
-/// `winit-femtovg-wgpu`.
+/// loop fails. On Windows, a build without debug assertions has no console, so
+/// it also shows the reason in a message box of the system. The window is drawn
+/// on the CPU, unless the environment variable `SLINT_BACKEND` names another
+/// renderer of Slint, such as `winit-femtovg-wgpu`.
 pub fn run() -> ExitCode {
     match open() {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
+            let text = explained(&error);
             #[expect(
                 clippy::print_stderr,
                 reason = "the program has no window in which it could show why the window failed"
             )]
             {
-                eprintln!("error: {}", explained(&error));
+                eprintln!("error: {text}");
             }
+            #[cfg(all(windows, not(debug_assertions)))]
+            rfd::MessageDialog::new()
+                .set_level(rfd::MessageLevel::Error)
+                .set_title("Escher")
+                .set_description(sentence(&text))
+                .show();
             ExitCode::FAILURE
         }
     }
@@ -949,13 +957,15 @@ mod tests {
         assert_eq!(std::fs::read(&old).expect("the file is read"), b"old");
         #[cfg(target_os = "linux")]
         {
-            use std::os::unix::ffi::OsStringExt as _;
-
-            let name = std::ffi::OsString::from_vec(b"raw\xff.png".to_vec());
-            choose(Some(folder.join(name)));
+            choose(Some(
+                folder.join(escher_reference::not_unicode("raw", ".png")),
+            ));
             assert_eq!(export(), ExportStage::Saved);
-            let written = std::ffi::OsString::from_vec(b"raw\xff-A.png".to_vec());
-            assert!(folder.join(written).is_file());
+            assert!(
+                folder
+                    .join(escher_reference::not_unicode("raw", "-A.png"))
+                    .is_file()
+            );
         }
         std::fs::remove_dir_all(&folder).expect("the folder is removed");
     }
