@@ -1094,6 +1094,7 @@ dependencies = [
  "escher-signature",
  "glam",
  "i-slint-backend-testing",
+ "png",
  "proptest",
  "rawzip",
  "rayon",

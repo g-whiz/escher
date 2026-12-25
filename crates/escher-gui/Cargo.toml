@@ -27,6 +27,7 @@ slint-build.workspace = true
 
 [dev-dependencies]
 i-slint-backend-testing.workspace = true
+png.workspace = true
 proptest.workspace = true
 rawzip.workspace = true
 
