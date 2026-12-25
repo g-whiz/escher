@@ -1418,8 +1418,9 @@ mod tests {
         let options = options.read(true).share_mode(1);
         let other = options.open(folder.file("1.escher"));
         let told = write(&mut window, "*632", None);
-        let reason = "the file may be open in another program";
-        assert_eq!(failure(&told), Some(reason));
+        let reason = "the file may be open in another program, or you may not";
+        let shown = failure(&told).is_some_and(|text| text.starts_with(reason));
+        assert!(shown, "{told:?}");
         assert_eq!(folder.signature_in(1), "*442");
         assert_eq!(folder.names(), ["1.escher", "1.lock"]);
         let [_, left] = work(&mut window, Job::Remove);

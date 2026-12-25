@@ -379,7 +379,9 @@ fn copy_permissions(from: &Metadata, to: &File) -> io::Result<()> {
 pub(crate) fn replace(temporary: &Path, path: &Path) -> Result<(), Stop> {
     fs::rename(temporary, path).map_err(|error| {
         if cfg!(windows) && error.kind() == ErrorKind::PermissionDenied {
-            Stop::Failed("the file may be open in another program".to_owned())
+            Stop::Failed(format!(
+                "the file may be open in another program, or you may not be allowed to replace it: {error}"
+            ))
         } else {
             failed(&error)
         }
@@ -812,6 +814,8 @@ mod tests {
 
         use super::*;
 
+        const REPLACE_DENIED: &str =
+            "the file may be open in another program, or you may not be allowed to replace it: ";
         const SHARES_READING: u32 = 1;
 
         #[test]
@@ -823,8 +827,10 @@ mod tests {
             let options = options.read(true).share_mode(SHARES_READING);
             let other = options.open(&path).expect("the file is opened");
             let saved = save_while(&agreed, "new", || {});
-            let reason = "the file may be open in another program".to_owned();
-            assert_eq!(saved, Err(Stop::Failed(reason)));
+            let Err(Stop::Failed(reason)) = saved else {
+                panic!("{saved:?}");
+            };
+            assert!(reason.starts_with(REPLACE_DENIED), "{reason}");
             assert_eq!(content(&path), "old");
             assert_eq!(folder.names(), ["a.png"]);
             drop(other);
