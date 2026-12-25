@@ -1,0 +1,84 @@
+name: Probe
+
+on:
+  push:
+    branches: [feature/platform-builds]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  probe:
+    name: Start the programs on ${{ matrix.system }}
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [macos-latest, windows-latest]
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the stable Rust toolchain
+        run: rustup toolchain install stable --profile minimal
+      - name: Build
+        run: cargo build --release --locked -p escher-cli -p escher-gui
+      - name: Run escher
+        run: |
+          set -uo pipefail
+          mkdir -p shots
+          for s in '*732' '*22222222' '*2 3 100' 'o' '532' '2222222222'; do
+            echo "== $s"; ./target/release/escher info "$s" >/dev/null; echo "exit $?"
+            ./target/release/escher render "$s" --output shots/out.png; echo "exit $?"
+          done
+          ./target/release/escher render --help | head -40
+      - name: Start escher-gui on macOS
+        if: runner.os == 'macOS'
+        run: |
+          set -uo pipefail
+          ./target/release/escher-gui >gui.log 2>&1 &
+          pid=$!
+          sleep 25
+          if kill -0 "$pid"; then echo ALIVE; else wait "$pid"; echo "ENDED $?"; fi
+          screencapture -x shots/window.png; echo "capture $?"
+          kill "$pid"; cat gui.log
+          ls -laR "$HOME/Library/Application Support/Escher" || true
+      - name: Start escher-gui on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $p = Start-Process ./target/release/escher-gui.exe -PassThru -RedirectStandardError gui.err -RedirectStandardOutput gui.out
+          Start-Sleep 25
+          if ($p.HasExited) { "ENDED $($p.ExitCode)" } else { "ALIVE title=$((Get-Process -Id $p.Id).MainWindowTitle)" }
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $i = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($i).CopyFromScreen(0, 0, 0, 0, $i.Size)
+          $i.Save("$PWD/shots/window.png")
+          if (-not $p.HasExited) { Stop-Process -Id $p.Id }
+          Get-Content gui.err, gui.out
+          "RECOVERY"; icacls "$env:LOCALAPPDATA\Escher\Recovery"
+          "PARENT"; icacls "$env:LOCALAPPDATA"
+          exit 0
+      - name: Run the file tests in a UNC folder
+        if: always() && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory C:\unc | Out-Null
+          $env:TMP = '\\localhost\C$\unc'; $env:TEMP = $env:TMP
+          cargo test --locked -p escher-gui --lib -- --test-threads 4 save:: recovery:: files::
+          "EXIT $LASTEXITCODE"
+          exit 0
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: shots-${{ matrix.system }}
+          path: shots
+          retention-days: 1
