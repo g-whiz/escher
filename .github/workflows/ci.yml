@@ -119,6 +119,9 @@ jobs:
       matrix:
         system: [macos-latest, windows-latest]
         recipe: [check-clippy, check-doctest, test --no-fail-fast]
+        include:
+          - system: windows-latest
+            recipe: check-clippy-no-debug-assertions
     steps:
       - *checkout
       - name: Install the stable Rust toolchain
