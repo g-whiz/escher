@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Status | Living document |
-| Date | 2026-12-24 |
+| Date | 2026-12-25 |
 | Applies to | The development of Escher after the proof of concept: its releases, workstreams, research, and the closing of unverified statements |
 
 ## 1. Scope
@@ -47,7 +47,7 @@ Everything else about the order, the contents, and the dependencies is a proposa
 
 | Release | What an artist can newly do | Depends on | Basis |
 | --- | --- | --- | --- |
-| 1. The window | Install Escher on Linux, macOS, or Windows, and make, save, and export tilings with their own pictures | The missing parts of Section 3.1 | Owner |
+| 1. The window | Download Escher for Linux, macOS, or Windows, and make, save, and export tilings with their own pictures | The missing parts of Section 3.1 | Owner |
 | 2. Hyperbolic models | Show a hyperbolic tiling as a bent band, a ring, or a star | Release 1 and the reference on hyperbolic models | Owner, proposal for the reference |
 | 3. Live rendering | See the full picture at once while moving the view, a picture, or a slider | Release 2, and the publication of `slango` and `slang-slint` | Owner |
 | 4. Motifs | Draw on the tiles in Escher, across several tiles if they like, and fill tiles with patterns that Escher computes | Release 1 | Owner for the contents, proposal for the place |
@@ -65,15 +65,17 @@ Every release needs these before it ships, the first two by the owner's decision
 
 ### 3.1. Release 1: The Window
 
-This release has the window application of `docs/design/gui.md` and, as the planning proposes, the command-line tool. These parts are still missing:
+This release has the window application of `docs/design/gui.md` and, as the planning proposes, the command-line tool. By the owner's decision, it ships as binaries for Linux, macOS, and Windows on the releases page of the repository on GitHub, and in no store for now. The owner signs the binaries with their own key, outside the workflows, which read no secret (TOOL-22 of `docs/design/tooling.md`). These parts are still missing:
 
 | Missing | What the documents say |
 | --- | --- |
 | The open milestones of the window | Section 12 of `docs/design/gui.md`, except `G15` (Section 3.8) |
 | Building and testing on macOS and Windows | The checks run on Linux only (Section 14.3 of `docs/design/tooling.md`), and Section 10 of `docs/design/gui.md` describes the file dialogs of Linux only. The planning proposes a continuous integration (CI) matrix over the three platforms |
-| Packages that an artist can install | Nothing. TQ-4 of `docs/design/tooling.md` asks only about publishing the crates |
-| The licence texts in each package, of Escher and of its dependencies | Section 8 of `docs/design/tooling.md` lists the licences. TQ-6 covers the crates, and nothing covers the packages |
-| Signatures on the packages for macOS and Windows, if the owner wants them (Section 3.9) | Nothing. Hard Rule 7 of `AGENTS.md` and TOOL-22 of `docs/design/tooling.md` let no workflow read a secret, such as a signing key |
+| The archive for each platform, and the lowest version of the platform that it supports | Nothing. TQ-4 of `docs/design/tooling.md` asks only about publishing the crates. The planning proposes a SHA-256 checksum for each archive. On Apple silicon, macOS runs only signed code, for which an ad hoc signature without a certificate is enough [APPLE-ADHOC] |
+| How a user checks a signature, and where the public key is published | Nothing |
+| The licence texts in each archive, of Escher and of its dependencies | Section 8 of `docs/design/tooling.md` lists the licences. TQ-6 covers the crates only |
+
+A signature with a key that Apple or Microsoft does not know does not stop the warnings of macOS and Windows [APPLE-OPEN] [MS-SMARTSCREEN], and Smart App Control of Windows 11 can block the program [MS-SAC]. `README.md` then has to explain how to open Escher, after a test on both systems, because none of this is verified there.
 
 The owner accepted Slint under `GPL-3.0-only`. Section 16.2 of `rust-ecosystem.md` infers from the GNU FAQ that the combined application is then effectively distributed under GPL version 3, while Escher's own source keeps its `-or-later` grant, and its Section 21 lists this as unverified.
 
@@ -147,7 +149,7 @@ The owner names other outputs as a possibility after video, with the examples of
 
 | Question | Recommendation |
 | --- | --- |
-| macOS and Windows can warn people about a program whose maker is not confirmed. Confirming it is called signing, and it can cost money. Should Escher be signed? | Look up the present costs and rules first, then decide before the packages are built |
+| Which kind of key do you want to sign with: one that makes a separate signature file, such as a GPG key, or paid certificates that macOS and Windows know? | A key for separate signature files, which needs no paid certificate. The warnings of Section 3.1 then stay |
 | Should release 1 also contain the command-line tool? | Yes, because it exists and is tested |
 | Should the building blocks of Escher (the library crates) be published for other programmers with release 1? | No. Artists do not need them, and publishing them makes later changes harder |
 | When do more symmetries and smoother borders come (Section 4.1)? The first step, `M15`, changes the numbering behind saved colour patterns for some symmetries. If it comes after release 1, older projects with those symmetries need a conversion | `M15` with release 5, which needs it, and the others after that. Doing `M15` before release 1 saves the conversion, but release 1 then waits for mathematics that is still unverified |
@@ -249,3 +251,10 @@ The Lean installer verifies no checksum, and the elan release publishes no check
 
 - [RFC2119] Bradner, S., "Key words for use in RFCs to Indicate Requirement Levels", BCP 14, RFC 2119, March 1997, <https://www.rfc-editor.org/info/rfc2119>.
 - [RFC8174] Leiba, B., "Ambiguity of Uppercase vs Lowercase in RFC 2119 Key Words", BCP 14, RFC 8174, May 2017, <https://www.rfc-editor.org/info/rfc8174>.
+
+### 9.2. Informative References
+
+- [APPLE-ADHOC] Apple, release notes of macOS 11.0.1 on universal apps, title and date not recorded, accessed December 2026, <https://developer.apple.com/documentation/macos-release-notes/macos-big-sur-11_0_1-universal-apps-release-notes>.
+- [APPLE-OPEN] Apple, support page on opening apps safely, title not recorded, 2026-05-27, <https://support.apple.com/en-us/102445>.
+- [MS-SAC] Microsoft, overview of Smart App Control, title not recorded, 2026-10-06, <https://learn.microsoft.com/en-us/windows/apps/develop/smart-app-control/overview>.
+- [MS-SMARTSCREEN] Microsoft, page on SmartScreen reputation, title not recorded, 2026-08-17, <https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation>.
