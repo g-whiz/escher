@@ -52,6 +52,8 @@ They support the compact hyperbolic reflection triangles, the reflection polygon
 
 The window application `escher-gui`, which `just gui` starts, shows the tiling of a signature, typed or chosen from thumbnails, for the same signatures, in its default colouring or in one that the user chooses from previews. It fills the tiles, or the polygons of one or several kinds that the tiles form, with plain colours and with PNG and JPEG pictures that the user places by dragging, and offers previews of the arrangements of the pictures on the polygons. Some polygons take plain colours only. Sliders change the shape of the tiles, for the signatures with shape parameters. It also pans, turns, and zooms the view, switches the hyperbolic model, changes the border, the background, and the shading, undoes and redoes changes, saves the work as a project file and opens it again, keeps recovery copies of unsaved work and offers them after a crash, and exports the tiling, or the masks to paint its pictures over, to PNG files. Section 12 of `docs/design/gui.md` lists the milestones that remain.
 
+`just release-archive` builds an archive with both programs for Linux x86_64, macOS on Apple silicon, or Windows x86_64 (Section 14.10 of `docs/design/tooling.md`). Nothing is released.
+
 | Crate | Purpose | Design document in `docs/design/` |
 | --- | --- | --- |
 | `escher-cli` | The binary `escher` and its commands | `cli.md` |
@@ -82,6 +84,7 @@ A change that alters what exists updates this section in the same short form, wi
 | `docs/design/tooling.md` | The recipes, hooks, checkers, CI, dependency policy, and container image |
 | `docs/research/` | The subject-matter references, the surveys, and the sources to supply |
 | `docs/images/` | The images of `README.md`, which `just readme-images` writes, except `window.png`, the image of the window, which `just readme-window` writes |
+| `packaging/` | The macOS and Linux desktop files of the release archives, and the licence texts that crates do not ship |
 | `references/` | Copyrighted sources that the owner supplies, ignored by git |
 
 Each crate `crates/escher-<name>/` has one integration-test binary in `tests/<name>/`, with `main.rs` and the shared helpers in `common.rs`. `escher-reference` has only `src/lib.rs`.
