@@ -1089,6 +1089,7 @@ dependencies = [
  "escher-domain",
  "escher-group",
  "escher-project",
+ "escher-reference",
  "escher-render",
  "escher-scene",
  "escher-signature",

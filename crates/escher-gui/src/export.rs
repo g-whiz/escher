@@ -186,6 +186,7 @@ mod tests {
     use std::sync::{Arc, Mutex};
     use std::time::{Duration, Instant};
 
+    use escher_reference::link_file;
     use escher_render::{
         Colour, HyperbolicModel, Image, Paint, PicturePlacement, RenderOptions, Renderer, View,
         encode_png,
@@ -197,7 +198,7 @@ mod tests {
     use crate::look::Look;
     use crate::mailbox::Delivery;
     use crate::news::NewsSender;
-    use crate::save::{Agreement, Destination, PathKind, Stop, link_file};
+    use crate::save::{Agreement, Destination, PathKind, Stop};
     use crate::session::Request;
     use crate::symmetry::Symmetry;
     use crate::threads::{Cancel, PATIENCE};

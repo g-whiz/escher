@@ -7,13 +7,14 @@ use escher_group::SearchBudget;
 use escher_project::{
     FoundResult, Look, Page, PageShape, Picture, Project, Slot, Symmetry, TileColouring, Tiles,
 };
+use escher_reference::link_file;
 use escher_render::{Colour, HyperbolicModel, PicturePlacement, Shading, View, encode_png};
 use escher_scene::colourings_with;
 use i_slint_backend_testing::{ElementHandle, mock_elapsed_time};
 use slint::platform::{Key, WindowEvent};
 use slint::{ComponentHandle as _, SharedString};
 
-use crate::common::{Fixture, PATH, fits, has, link_file, saved, shown_real_path, shows, texts};
+use crate::common::{Fixture, PATH, fits, has, saved, shown_real_path, shows, texts};
 
 pub(crate) const FIELD: &str = "Path of the project";
 pub(crate) const UNSAVED: &str = "The project has changes that are not saved. Save them first?";

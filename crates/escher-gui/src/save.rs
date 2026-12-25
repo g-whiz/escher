@@ -403,23 +403,15 @@ pub(crate) fn unwritable(error: &io::Error) -> String {
 }
 
 #[cfg(test)]
-pub(crate) fn link_file(file: &Path, link: &Path) {
-    #[cfg(unix)]
-    let made = std::os::unix::fs::symlink(file, link);
-    #[cfg(windows)]
-    let made = std::os::windows::fs::symlink_file(file, link);
-    made.expect("the link is made");
-}
-
-#[cfg(test)]
 mod tests {
     use core::cell::Cell;
     use std::io::{self, ErrorKind, Write as _};
     use std::path::{Path, PathBuf};
 
+    use escher_reference::link_file;
+
     use super::{
-        Agreement, CHUNK, Destination, Part, Stop, Target, failed, link_file, publish_new,
-        with_extension,
+        Agreement, CHUNK, Destination, Part, Stop, Target, failed, publish_new, with_extension,
     };
     use crate::files::readable;
 

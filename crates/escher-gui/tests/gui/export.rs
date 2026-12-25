@@ -2,11 +2,12 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use escher_gui::MainWindow;
+use escher_reference::link_file;
 use escher_render::{Image, encode_png};
 use slint::LogicalPosition;
 use slint::platform::Key;
 
-use crate::common::{Fixture, fits, has, link_file, shown_real_path};
+use crate::common::{Fixture, fits, has, shown_real_path};
 
 const PATH: &str = "Path of the exported file";
 const START: &str = "Export image";

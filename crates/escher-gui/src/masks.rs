@@ -342,6 +342,7 @@ mod tests {
     use std::sync::Arc;
 
     use escher_group::SearchBudget;
+    use escher_reference::link_file;
     use escher_render::{Image, Paint, PicturePlacement, RenderOptions, Renderer};
     use escher_scene::whole_face;
     use glam::DVec2;
@@ -353,7 +354,6 @@ mod tests {
     use crate::files::readable;
     use crate::fit::{Fits, fitted};
     use crate::gallery::entries;
-    use crate::save::link_file;
     use crate::slots::Pictures;
     use crate::symmetry::Symmetry;
     use crate::threads::Cancel;

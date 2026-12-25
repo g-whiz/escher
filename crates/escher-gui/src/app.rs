@@ -945,13 +945,15 @@ mod tests {
         assert_eq!(std::fs::read(&old).expect("the file is read"), b"old");
         #[cfg(target_os = "linux")]
         {
-            use std::os::unix::ffi::OsStringExt as _;
-
-            let name = std::ffi::OsString::from_vec(b"raw\xff.png".to_vec());
-            choose(Some(folder.join(name)));
+            choose(Some(
+                folder.join(escher_reference::not_unicode("raw", ".png")),
+            ));
             assert_eq!(export(), ExportStage::Saved);
-            let written = std::ffi::OsString::from_vec(b"raw\xff-A.png".to_vec());
-            assert!(folder.join(written).is_file());
+            assert!(
+                folder
+                    .join(escher_reference::not_unicode("raw", "-A.png"))
+                    .is_file()
+            );
         }
         std::fs::remove_dir_all(&folder).expect("the folder is removed");
     }

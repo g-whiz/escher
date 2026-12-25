@@ -130,8 +130,9 @@ impl<'a> MaskNames<'a> {
 
 #[cfg(test)]
 mod tests {
-    use std::ffi::OsString;
     use std::path::{Path, PathBuf};
+
+    use escher_reference::not_unicode;
 
     use super::MaskNames;
 
@@ -141,21 +142,6 @@ mod tests {
 
     fn paths(texts: [&str; 3]) -> Vec<PathBuf> {
         texts.into_iter().map(PathBuf::from).collect()
-    }
-
-    #[cfg(unix)]
-    fn not_unicode(start: &str, end: &str) -> OsString {
-        use std::os::unix::ffi::OsStringExt as _;
-
-        OsString::from_vec([start.as_bytes(), b"\xff", end.as_bytes()].concat())
-    }
-
-    #[cfg(windows)]
-    fn not_unicode(start: &str, end: &str) -> OsString {
-        use std::os::windows::ffi::OsStringExt as _;
-
-        let units = start.encode_utf16().chain([0xD800]);
-        OsString::from_wide(&units.chain(end.encode_utf16()).collect::<Vec<_>>())
     }
 
     #[test]

@@ -796,6 +796,8 @@ mod tests {
     use std::sync::mpsc::channel;
     use std::time::{Duration, Instant, SystemTime};
 
+    use escher_reference::link_file;
+
     use super::{
         Contents, Copies, Job, Kept, LONGEST_PATH, Offer, Order, Place, Recovery, System, Told,
         Unusable, Work, read_path, take,
@@ -803,7 +805,6 @@ mod tests {
     use crate::news::NewsSender;
     use crate::project::tests::project_of;
     use crate::project::write_project;
-    use crate::save::link_file;
     use crate::threads::PATIENCE;
 
     struct Folder(PathBuf);
