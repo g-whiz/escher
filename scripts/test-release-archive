@@ -38,7 +38,9 @@ cleanup() {
 }
 trap cleanup EXIT
 
-(cd "${source_folder}" && shasum -a 256 --check "${file}.sha256")
+checksum=(sha256sum)
+command -v sha256sum >/dev/null 2>&1 || checksum=(shasum -a 256)
+(cd "${source_folder}" && "${checksum[@]}" --check "${file}.sha256")
 case "${file}" in
     *.tar.gz)
         tar -xzf "${source_folder}/${file}" -C "${work}"

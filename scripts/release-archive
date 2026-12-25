@@ -58,7 +58,7 @@ library_licences="$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html
 output="${root}/target/release-archives"
 name="escher-${version}-${target}"
 folder="${output}/${name}"
-rm -rf -- "${folder}"
+rm -rf -- "${folder}" "${folder}".*
 mkdir -p "${folder}"
 
 scripts/collect-licences "${target}" "${folder}/LICENCES-CRATES.txt" escher-cli escher-gui
