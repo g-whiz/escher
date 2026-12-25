@@ -109,3 +109,36 @@ jobs:
           path: target/lcov.info
           if-no-files-found: error
           retention-days: 14
+
+  platforms:
+    name: Run ${{ matrix.recipe }} on ${{ matrix.system }}
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [macos-latest, windows-latest]
+        recipe: [check-clippy, check-doctest, test --no-fail-fast]
+    steps:
+      - *checkout
+      - name: Install the stable Rust toolchain
+        run: rustup toolchain install stable --profile minimal --component clippy
+      - name: Install just and cargo-nextest
+        uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
+        with:
+          tool: just,cargo-nextest
+          fallback: none
+      - name: Run the recipe
+        env:
+          RECIPE: ${{ matrix.recipe }}
+        run: |
+          read -ra words <<<"${RECIPE}"
+          just "${words[@]}"
+      - name: Keep the images of failed tests
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: failed-images-${{ matrix.system }}-${{ strategy.job-index }}
+          path: target/tmp/**/*.png
+          if-no-files-found: ignore
+          retention-days: 14
