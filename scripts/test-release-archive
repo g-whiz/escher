@@ -7,8 +7,10 @@ usage: test-release-archive ARCHIVE
 
 Checks ARCHIVE against the SHA-256 checksum in the file beside it, unpacks it
 into a temporary folder, runs escher info and a small escher render, and starts
-escher-gui, which has to keep running for some seconds. The window needs a
-display, and it keeps its recovery files in the temporary folder.
+escher-gui, which has to keep running for some seconds and to report no error.
+On Windows, a program whose window failed keeps running behind a message box, so
+its error output counts too. The window needs a display, and it keeps its
+recovery files in the temporary folder.
 EOF
 }
 
@@ -80,4 +82,7 @@ if ! kill -0 "${window}" 2>/dev/null; then
     die "escher-gui stopped within ${SECONDS_OPEN} seconds: $(cat "${log}")"
 fi
 cat "${log}"
+if grep -q '^error: ' "${log}"; then
+    die "escher-gui reported an error"
+fi
 printf 'test-release-archive: %s passed\n' "${file}"
