@@ -8,7 +8,8 @@ usage: release-archive
 Builds escher and escher-gui in release mode for the present system and packs
 them with their licence texts into target/release-archives/, beside a file with
 the SHA-256 checksum of the archive. The folder that the archive holds stays
-there too, so that pack-release-archive can pack it again after a change.
+there too, so that pack-release-archive can pack it again after a change. While
+it is incomplete, its name ends in .partial.
 
 Runs on Linux x86_64, macOS with Apple silicon, and Windows x86_64.
 EOF
@@ -57,12 +58,17 @@ library_licences="$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html
 
 output="${root}/target/release-archives"
 name="escher-${version}-${target}"
-folder="${output}/${name}"
-rm -rf -- "${folder}" "${folder}".*
+complete="${output}/${name}"
+folder="${complete}.partial"
+rm -rf -- "${complete}" "${complete}".*
 mkdir -p "${folder}"
 
 scripts/collect-licences "${target}" "${folder}/LICENCES-CRATES.txt" escher-cli escher-gui
 cp LICENSE "${folder}/LICENSE.txt"
+source_time="$(TZ=UTC git log -1 --date='format-local:%Y-%m-%dT%H:%M:%SZ' --format=%cd)"
+printf '%s\n' \
+    "The source code of Escher ${version} is at https://github.com/g-whiz/escher." \
+    "Source time: ${source_time}" >"${folder}/SOURCE.txt"
 cp "${library_licences}" "${folder}/LICENCES-RUST.html"
 
 CARGO_ENCODED_RUSTFLAGS="$(IFS=$'\x1f' && printf '%s' "${flags[*]}")" \
@@ -85,4 +91,5 @@ if [[ "${target}" == *-linux-* ]]; then
     install -m 0644 packaging/escher-gui.desktop "${folder}/escher-gui.desktop"
 fi
 
-scripts/pack-release-archive "${folder}"
+mv -- "${folder}" "${complete}"
+scripts/pack-release-archive "${complete}"
