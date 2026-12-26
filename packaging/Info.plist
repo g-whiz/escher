@@ -6,6 +6,8 @@
     <string>en</string>
     <key>CFBundleExecutable</key>
     <string>escher-gui</string>
+    <key>CFBundleIconFile</key>
+    <string>escher.icns</string>
     <key>CFBundleIdentifier</key>
     <string>ca.0rchard.escher</string>
     <key>CFBundleInfoDictionaryVersion</key>

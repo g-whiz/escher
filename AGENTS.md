@@ -84,7 +84,7 @@ A change that alters what exists updates this section in the same short form, wi
 | `docs/design/tooling.md` | The recipes, hooks, checkers, CI, dependency policy, and container image |
 | `docs/research/` | The subject-matter references, the surveys, and the sources to supply |
 | `docs/images/` | The images of `README.md`, which `just readme-images` writes, except `window.png`, the image of the window, which `just readme-window` writes |
-| `packaging/` | The macOS and Linux desktop files of the release archives, and the licence texts that crates do not ship |
+| `packaging/` | The icon, which `just app-icon` draws, the macOS and Linux desktop files of the release archives, and the licence texts that crates do not ship |
 | `references/` | Copyrighted sources that the owner supplies, ignored by git |
 
 Each crate `crates/escher-<name>/` has one integration-test binary in `tests/<name>/`, with `main.rs` and the shared helpers in `common.rs`. `escher-reference` has only `src/lib.rs`.

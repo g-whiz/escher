@@ -3,5 +3,6 @@ Type=Application
 Name=Escher
 Comment=Create symmetry-based graphics
 Exec=escher-gui
+Icon=escher-gui
 Terminal=false
 Categories=Graphics;

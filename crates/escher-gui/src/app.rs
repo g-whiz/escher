@@ -51,6 +51,7 @@ const NO_ARRANGEMENT: &str =
 const NO_KEPT_ARRANGEMENT: &str =
     "Escher did not find the arrangement that the project keeps for its pictures.";
 const BACKEND_VARIABLE: &str = "SLINT_BACKEND";
+const DESKTOP_FILE: &str = "escher-gui";
 
 const MODELS: [(HyperbolicModel, &str); 5] = [
     (HyperbolicModel::Disk, "Poincare disk"),
@@ -243,6 +244,7 @@ fn open() -> Result<()> {
             .map_err(Error::window)?;
     }
     let app = App::new(recovery_folder())?;
+    slint::set_xdg_app_id(DESKTOP_FILE).map_err(Error::window)?;
     app.window().show().map_err(Error::window)?;
     let ended = slint::run_event_loop().map_err(Error::event_loop);
     app.close();
