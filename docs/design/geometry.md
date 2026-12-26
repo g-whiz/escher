@@ -521,6 +521,13 @@ GEO-35. `StarMap::locate` MUST return `Inside` only when $2 \operatorname{Re} u 
 
 GEO-36. `StarMap::locate` MUST return $i$ and $u$, and MUST NOT return $z$ in their place, because $z$ loses the position along a long arm, and the caller could not recover it (the table of item 15).
 
+The factor 64 of GEO-35 is a starting value. The milestone `H3` measures these points for the bent band at 30, 90, and 180 degrees and for every number of arms, and settles the factor and the bounds from the results:
+
+- The largest residual $\lvert f(z) - w \rvert$ of a correct result, and the smallest one of a wrong root.
+- Whether any position is `Undecided` within the distance 8 of the centre, which Section 5.42 of `docs/design/render.md` draws.
+- The error of the point of the hyperboloid up to that distance.
+- The time for each call.
+
 The limit on the steps of the path makes every call end. The caller gets the point of the hyperboloid from `StarMap::point`, which computes $1 - \lvert z \rvert^2$ as $2 \operatorname{Re} u - \lvert u \rvert^2$ in the formula of Section 7.2.
 
 The tests compare the forward map, the round trip, and the Jacobian with the reference arithmetic along the arms and near the edges. They also check `Outside` against a winding number of the boundary, and require that no position of the test pictures is `Undecided`. The bounds join Section 8.7.

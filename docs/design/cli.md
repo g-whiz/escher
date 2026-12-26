@@ -276,7 +276,7 @@ Sections 5.41 and 5.42 of `docs/design/render.md` say what the values mean and w
 
 CLI-80. `render` MUST stop at step 4 with a diagnostic and write no file when one of these four options is given without its value of `--model`, because the user would otherwise get a picture without the setting and no hint why. The models and their options have no effect on a Euclidean or spherical signature, as in CLI-55.
 
-CLI-81. When `escher-render` refuses a ring with `LimitExceeded` under RND-98 of `docs/design/render.md`, `render` MUST write no file, and the diagnostic MUST say that the tiling does not close to a ring in this colouring and name `--colouring` and `--ring-side`, because another colouring or side can close.
+CLI-81. When `escher-render` refuses a ring with `RingNotClosed` (RND-98 of `docs/design/render.md`), `render` MUST write no file, and the diagnostic MUST say that the tiling does not close to a ring in this colouring and suggest another `--colouring` or `--ring-side`, because another colouring or side can close (`DEC-147`).
 
 CLI-82. With `bent-band` and `star` on a hyperbolic signature, `render` MUST pass the view of `View::start` for the corner of `--centre`, or for no corner without that option, because the arms otherwise cut the tiling at an arbitrary place. When the result is `None`, it passes the position of `--centre` as CLI-72 states, so that `escher-render` refuses a corner that the domain does not have. A ring ignores `--centre`.
 

@@ -534,7 +534,7 @@ This section is planned for the milestones `H2` (the ring) and `H5` (the bent ba
 
 Section 5.42 of `docs/design/render.md` gives the ranges of the angle and the arms. These values belong to the hyperbolic model, so a change of one marks the project as unsaved and makes no undo step, as a change of the model does. They stay for the next time the artist chooses the model, but the project stores only those of the present model.
 
-GUI-45. The window MUST disable "Ring", with the reason, while no side of the present tiling closes in the present colours, because the artist would otherwise get an error in place of a picture. The reason suggests another colouring.
+GUI-45. The window MUST disable "Ring", with the reason, while no side of the present tiling closes in the present colours, because the artist would otherwise get an error in place of a picture. The reason suggests another colouring (`DEC-147`).
 
 GUI-46. When a change of the symmetry, the tiles, or the shape leaves a chosen ring without a line that closes, the window MUST change the model to the Poincare disk and say why, because a model must not block a change of the artwork. When only the chosen line no longer closes, "Line" returns to "Automatic".
 
