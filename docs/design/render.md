@@ -1457,28 +1457,40 @@ This section is planned for the milestone `H4` of Section 3.2 of `docs/design/ro
 | `HyperbolicModel::BentBand` | The angle $\alpha$ between the arms, in whole degrees | 30 to 180 | 90 | $\alpha/2$ to either side of straight down |
 | `HyperbolicModel::Star` | The number $n$ of arms | 3 to 8 | 5 | Equally spaced, with the first one straight up |
 
-All arms have the same width, and neither the widths nor the spacing of a star is an option (`DEC-149`, `DEC-154`). Whole degrees keep `HyperbolicModel` comparable and hashable. At 180 degrees the bent band is the band of Section 5.16 at another scale, apart from its ends.
+Both variants also have the length $\ell$ of the arms, a whole number from 5 to 11 with the default 8 (`DEC-157`). It is the hyperbolic distance of every tip from the centre of the view, where the arms meet.
 
-The models show only the part of the plane within the distance 8 of the centre of the view, so each arm ends in a rounded tip that cuts through the tiles. This is a proposal, which the owner has not decided (`DEC-156`). The background fills the rest of the image.
+All arms have the same width, and neither the widths nor the spacing of a star is an option (`DEC-149`, `DEC-154`). Whole degrees and lengths keep `HyperbolicModel` comparable and hashable. At 180 degrees the bent band is the band of Section 5.16 at another scale, apart from its ends.
+
+The models show only the part of the plane within the distance $\ell$ of the centre of the view, so each arm ends in a rounded tip that cuts through the tiles (`DEC-156`). The background fills the rest of the image.
 
 At the zoom 1, the bounding box of the whole shape, tips included, is centred in the image and as large as a margin of $m \min(W, H)$ on every side allows, with the $m$ of the disk. With the centre $c$ and the size $(b_1, b_2)$ of the box in model units, the scale is
 
 $$h = \max\left(\frac{b_1}{W - 2m\min(W, H)}, \ \frac{b_2}{H - 2m\min(W, H)}\right)$$
 
-`Renderer::new` finds the box by sampling the outline of the shape, because no closed form is known. The outline is the image of the circle $\lvert z \rvert = \tanh 4$. For each arm $i$, the samples are $z = \bar{a}_i e^{\mathrm{i}\varphi} \tanh 4$ with $\varphi = (1 - \tanh 4) \sinh t$, for $t$ in equal steps of at most 0.01 on both sides of 0, up to halfway to the next arm. This spacing puts most samples at the tips, where the outline bends most.
+`Renderer::new` finds the box by sampling the outline of the shape, because no closed form is known. The outline is the image of the circle with the radius $\rho = \tanh(\ell/2)$. For each arm $i$, the samples are $z = \rho \bar{a}_i e^{\mathrm{i}\varphi}$ with $\varphi = (1 - \rho) \sinh t$, for $t$ in equal steps of at most 0.01 on both sides of 0, up to halfway to the next arm. This spacing puts most samples at the tips, where the outline bends most.
 
 The zoom magnifies about the centre of the image, which is the centre of the box. The point $f(0)$, where the centre of the view lies, is elsewhere in the image for the bent band below 180 degrees and for a star with an odd number of arms.
+
+Because the whole shape fits the image, longer arms also look thinner. This table gives the limiting width of an arm, $\pi$ model units, as a share of the height of an image of 16 by 9 at the zoom 1:
+
+| Arms | $\ell = 5$ | $\ell = 8$ | $\ell = 11$ |
+| --- | --- | --- | --- |
+| 3 | 32 percent | 21 percent | 16 percent |
+| 5 | 22 percent | 15 percent | 12 percent |
+| 8 | 15 percent | 11 percent | 9 percent |
+
+At the length 5, each arm of a star stands out from the notch beside it by 1.0 to 1.4 times this width, and each arm of a bent band of 30 degrees by about three quarters of it.
 
 A sample is mapped in these steps:
 
 1. Compute $w = v + c$, with $v$ from step 1 of Section 5.16 at that scale, and call `StarMap::locate`.
-2. `Outside` gives an outside sample, and `Undecided` an unconverged one. `Inside` with $2 \operatorname{Re} u - \lvert u \rvert^2 < 1/\cosh^2 4$ lies beyond the distance 8 and gives an outside sample too.
+2. `Outside` gives an outside sample, and `Undecided` an unconverged one. `Inside` with $2 \operatorname{Re} u - \lvert u \rvert^2 < 1/\cosh^2(\ell/2)$ lies beyond the distance $\ell$ and gives an outside sample too.
 3. For every other sample, compute the point $x$ with `StarMap::point` and the screen tangents by step 5 of Section 5.16, with $1 - \lvert z \rvert^2$ from $u$.
 4. Apply the placement of Section 5.34.
 
 RND-100. The renderer MUST count an `Undecided` sample as unconverged and MUST NOT draw it as background, because the count in the statistics is the only sign of a failure of the inverse, for which no proof exists (`UNV-68`).
 
-The tiling looks symmetric in the shape only in some places. `View::start(domain, model, corner)` returns such a view. It puts a corner of the domain at the centre, and turns the tiling so that the side from this corner to the next one in the order of `vertices()` runs along the first arm of a star, or along the line halfway between the arms of a bent band. Without a given corner, it takes the first corner of this list whose distance from the origin is at most the pan limit below, with $n = 2$ for the bent band. Within a row, a larger order comes first, and then a lower position:
+The tiling looks symmetric in the shape only in some places. `View::start(domain, model, corner)` returns such a view. It puts a corner of the domain at the centre, and turns the tiling so that the side from this corner to the next one in the order of `vertices()` runs along the first arm of a star, or along the line halfway between the arms of a bent band. Without a given corner, it takes the first corner of this list whose distance from the origin is at most 3.5, with $n = 2$ for the bent band. This is the pan limit below at the greatest length, so the start view does not change with the length. Within a row, a larger order comes first, and then a lower position:
 
 1. The order is a multiple of $n$. A turn of the tiling by $360/n$ degrees then maps every arm of a star onto the next.
 2. Twice the order is a multiple of $n$. On a reflection domain, every arm of a star then runs along a mirror.
@@ -1489,21 +1501,33 @@ On a reflection domain, the picture is then a mirror image of itself without its
 The movements of Section 5.38 slide the tiling through the shape, which stays in place (`DEC-151`):
 
 - `dragged` and `zoomed` use the movement of the disk with the disk positions of `from` and `to`.
-- `turned` is a hyperbolic rotation about the centre of the view, as in the band, so the shape does not turn.
+- `turned` is a hyperbolic rotation about the centre of the view, as in the band, so the shape does not turn. The milestone `H5` adds `Renderer::turn_centre(view)`, which returns the position in the image about which `turned` turns: that of $f(0)$ in these models, and the centre of the image in every other one.
 
-The pan limit is 6.5 in place of 7, for every number of arms, image size, and zoom. It limits the distance of the point at $f(0)$ from the origin, and the tips are at the distance 8 from that point wherever the box lies in the image. A sample then lies at most $6.5 + 8 = 14.5$ from the origin, which is the end of the range of accuracy. On `*732`, 6.5 is about six times the distance between the centres of neighbouring heptagons.
+The pan limit is the lesser of 7 and $14.5 - \ell$, for every number of arms, image size, and zoom. It limits the distance of the point at $f(0)$ from the origin, so a sample lies at most 14.5 from the origin, which is the end of the range of accuracy. Longer arms therefore leave less room to drag. In distances between the centres of neighbouring heptagons of `*732`, the pattern can move from the origin by about six in every direction at the lengths 5 to 8, and by about three at the length 11. There, a drag stops after a few tiles, and the window says so (Section 7.4 of `docs/design/gui.md`).
 
 RND-101. In these models, the renderer MUST meet the bounds of Section 6.4 for every sample that it draws in a view within the pan limit, because the artist would otherwise drag wrong tiles into the arms. For a view beyond the limit, it MUST only return without a panic and give each sample a colour of Section 5.5.
 
-The tests compare each pixel with the forward map in the reference, also at the pan limit in a wide image, for every number of arms. They count unconverged samples, check that the drawn shape is centred with the margin in wide and tall images, check the symmetry of a start view, and hold the tiling point of a drag.
+The tests compare each pixel with the forward map in the reference, also at the pan limit in a wide image, for every number of arms at the lengths 5, 8, and 11. They count unconverged samples, check that the drawn shape is centred with the margin in wide and tall images, check the symmetry of a start view, and hold the tiling point of a drag.
 
 `StarMap::locate` takes most of the time of a sample, but its result does not depend on the placement or the colours. The milestone `H5` therefore adds `StarGrid`, which holds the result of steps 1 and 2 for every sample of an image, for one model, image size, number of samples, and zoom. A renderer that gets a grid starts at step 3, so a drag or a turn needs no inverse, and every position has still passed the check of GEO-35.
 
-RND-103. The renderer MUST draw the same image with a `StarGrid` as without one, and MUST return `InvalidOption` for a grid of another model, image size, number of samples, or zoom, because a stale grid would draw tiles in wrong places without any error.
+```rust
+impl Renderer {
+    pub fn star_rows(&self, first_row: u32, rows: u32) -> Result<StarGrid>;
+    pub fn with_star_grid(self, grid: StarGrid) -> Result<Self>;
+}
+impl StarGrid {
+    pub fn join(bands: Vec<StarGrid>) -> Result<StarGrid>;
+}
+```
+
+The caller makes a grid from bands of rows, so it can use several threads and stop between two bands, as for `render_rows` (RND-2). `star_rows` returns the grid of one band, and `InvalidOption` for a renderer of another model. `join` puts the bands of a whole image together in any order. The caller builds each renderer as before, with `Renderer::with_picture_map`, and then gives it the grid. Clones of a grid share its content, so a new renderer for each frame copies nothing.
+
+RND-103. The renderer MUST draw the same image with a `StarGrid` as without one, and `with_star_grid` MUST return `InvalidOption` for a grid that lacks rows or belongs to another model, value of the model, image size, number of samples, or zoom, because a stale grid would draw tiles in wrong places without any error.
 
 ### 5.43. Long Arms
 
-This section is planned for the milestone `H6` of Section 3.2 of `docs/design/roadmap.md`, which waits for a source or a proof of the colour rule in step 4. It allows arms longer than the distance 8 of Section 5.42, and that milestone chooses their length. `StarMap::locate` keeps the digits of a position along an arm in $u$, but the point $x$ and the fold lose them again as $x$ grows. This section moves each point near the origin before it computes $x$:
+This section is planned for the milestone `H6` of Section 3.2 of `docs/design/roadmap.md`, which waits for a source or a proof of the colour rule in step 4. It allows arms longer than the greatest length of Section 5.42, and that milestone chooses the new range. `StarMap::locate` keeps the digits of a position along an arm in $u$, but the point $x$ and the fold lose them again as $x$ grows. This section moves each point near the origin before it computes $x$:
 
 1. For each arm, `Renderer::new` starts with the frame $F_0 = P$, the placement of Section 5.34. It multiplies the frame on the right by the translation of length 5 from the centre of the disk along the arm, folds the result into the domain, and keeps it as the next frame $F_m$ with the word of all sides applied so far. It stops when the frames cover the length of the arm.
 2. A sample with the value $u$ has $h = u/(2 - u)$. With $m = \max(0, \lfloor -\ln \lvert h \rvert / 5 \rfloor)$, it moves back along the arm to $h' = e^{5m} h$ and $u' = 2h'/(1 + h')$.
@@ -1833,7 +1857,7 @@ PLAN-3 of the plan requires this list. Each row names a statement that the code 
 | `UNV-66`, `UNV-69` | The ring closes with a translation that fixes every coset, and the search finds that translation. RND-97 checks each one | 5.41 |
 | `UNV-67`, `UNV-68` | The map of the bent band and the star is one-to-one, and its inverse and outside test are right. The renderer relies on the checks of `StarMap::locate` | 5.42, 5.43 |
 | This design | The trace of a translation of length $L$ on the hyperboloid is $1 + 2 \cosh L$ | 5.41 |
-| This design | The tiling has the stated symmetries about the corner of `View::start`, and the samples of the outline give the bounding box of the drawn shape to well within the margin | 5.42 |
+| This design | The tiling has the stated symmetries about the corner of `View::start`, and the samples of the outline give the bounding box of the drawn shape to well within the margin. | 5.42 |
 | This design | The movement along an arm by a factor of $h$, the continuity between two frames, and the word of a frame before the side sequence, which also rests on `UNV-17` | 5.43 |
 | `UNV-65` | The most even flat angles exist, are unique, and give a convex polygon, and the search over the sets of fixed corners finds them. No source gives the term that keeps the outline from leaping | 5.40 |
 | This design | The screen tangents of Sections 5.2, 5.9, and 5.16 are the partial derivatives of their maps, times $h$ | 5.2, 5.9, 5.16 |
