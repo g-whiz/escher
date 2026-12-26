@@ -253,7 +253,7 @@ fn only_layouts_that_close_are_offered_and_a_single_one_has_no_list() {
     });
     choose_ring(&fixture);
     check(&fixture, "Layout", "Automatic");
-    let layouts = |window: &MainWindow| window.get_lines().iter().collect::<Vec<_>>();
+    let layouts = |window: &MainWindow| window.get_layouts().iter().collect::<Vec<_>>();
     assert_eq!(
         layouts(window),
         ["Automatic", "Layout 1", "Layout 2", "Layout 3"]
@@ -270,9 +270,9 @@ fn only_layouts_that_close_are_offered_and_a_single_one_has_no_list() {
 }
 
 #[test]
-fn opened_project_keeps_a_line_that_does_not_close_until_a_change() {
-    let folder = empty_folder("ring-stored-line");
-    let path = folder.join("line.escher");
+fn stored_side_that_the_tile_lacks_counts_as_automatic_until_a_change() {
+    let folder = empty_folder("ring-stored-layout");
+    let path = folder.join("layout.escher");
     let project = save(&path, "*732", ring(Some(99), None));
     let fixture = show_project(Fixture::open());
     let window = fixture.window();
@@ -280,7 +280,7 @@ fn opened_project_keeps_a_line_that_does_not_close_until_a_change() {
     check(&fixture, "Repeats", "Automatic (7)");
     check(&fixture, "Layout", "Automatic");
     fixture.wait("the ring", fits);
-    assert_eq!(window.get_project_title(), "line.escher");
+    assert_eq!(window.get_project_title(), "layout.escher");
     let copy = folder.join("copy.escher");
     save_as(&fixture, &copy);
     wait_for_title(&fixture, "copy.escher");

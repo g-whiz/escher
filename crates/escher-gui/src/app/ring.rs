@@ -5,7 +5,7 @@ use escher_render::HyperbolicModel;
 use slint::{Model as _, ModelRc, SharedString, VecModel};
 
 use super::{Controller, MODELS, index};
-use crate::ring::{Choice, is_ring, lines, repeats};
+use crate::ring::{Choice, is_ring, layouts, repeats};
 use crate::session::{Action, Session};
 use crate::ui::MainWindow;
 
@@ -26,10 +26,10 @@ pub(super) fn connect(window: &MainWindow, controller: &Rc<Controller>) {
         }
     });
     let handler = Rc::clone(controller);
-    window.on_line_chosen(move |index| {
-        let line = item(&present_lines(&handler.session.borrow()), index);
-        if let Some(line) = line {
-            handler.act(Action::Single, |session| session.choose_line(line));
+    window.on_layout_chosen(move |index| {
+        let layout = item(&present_layouts(&handler.session.borrow()), index);
+        if let Some(layout) = layout {
+            handler.act(Action::Single, |session| session.choose_layout(layout));
         }
     });
     let handler = Rc::clone(controller);
@@ -53,8 +53,8 @@ fn ring_values(session: &Session) -> (Option<u32>, Option<NonZeroU8>) {
     }
 }
 
-fn present_lines(session: &Session) -> Choice<Option<u32>> {
-    lines(ring_values(session).0, session.closing_lines())
+fn present_layouts(session: &Session) -> Choice<Option<u32>> {
+    layouts(ring_values(session).0, session.closing_layouts())
 }
 
 fn present_repeats(session: &Session) -> Choice<Option<NonZeroU8>> {
@@ -76,13 +76,13 @@ pub(super) fn show(session: &Session, window: &MainWindow) {
     let model = models.position(|&(model, _)| kind(model) == kind(session.model()));
     window.set_model(index(model));
     window.set_ring(is_ring(session.model()));
-    let hint = session.open_ring().and(session.ring_hint());
+    let hint = session.open_ring_hint();
     window.set_ring_hint(hint.unwrap_or_default().into());
-    let choice = present_lines(session);
-    show_list(texts(&choice), &window.get_lines(), |list| {
-        window.set_lines(list);
+    let choice = present_layouts(session);
+    show_list(texts(&choice), &window.get_layouts(), |list| {
+        window.set_layouts(list);
     });
-    window.set_line(index(Some(choice.chosen)));
+    window.set_layout(index(Some(choice.chosen)));
     let choice = present_repeats(session);
     show_list(texts(&choice), &window.get_repeats(), |list| {
         window.set_repeats(list);

@@ -343,7 +343,7 @@ impl Session {
         if current {
             self.frame_problem = None;
             self.pictured = Some(self.document_number);
-            self.follow_line(&shown);
+            self.follow_layout(&shown);
             if self.is_of_present_shape(&shown)
                 && self.view == shown.asked
                 && self.view != shown.view

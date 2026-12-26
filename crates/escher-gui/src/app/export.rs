@@ -324,7 +324,7 @@ impl ExportPanel {
             Err(problem) => (String::new(), problem),
         };
         state.set_waiting(session.awaits_arrangement());
-        let open_ring = session.open_ring().and(session.ring_hint());
+        let open_ring = session.open_ring_hint();
         state.set_image_refusal(open_ring.unwrap_or_default().into());
         state.set_size(text.into());
         state.set_size_problem(problem.into());

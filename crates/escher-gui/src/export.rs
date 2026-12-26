@@ -185,6 +185,7 @@ impl Export {
 
 #[cfg(test)]
 mod tests {
+
     use std::collections::BTreeSet;
     use std::path::{Path, PathBuf};
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -203,6 +204,7 @@ mod tests {
     use crate::look::Look;
     use crate::mailbox::Delivery;
     use crate::news::NewsSender;
+    use crate::ring::AUTOMATIC;
     use crate::save::{Agreement, Destination, PathKind, Stop};
     use crate::session::Request;
     use crate::symmetry::Symmetry;
@@ -310,6 +312,25 @@ mod tests {
         let written: Vec<[u8; 3]> = texels.iter().map(|&[r, g, b, _]| [r, g, b]).collect();
         assert!(written.iter().collect::<BTreeSet<_>>().len() > 100);
         assert_eq!(written, expected.as_chunks::<3>().0);
+    }
+
+    #[test]
+    fn ring_that_does_not_close_stops_the_export_with_the_hint() {
+        let folder = folder("ring");
+        let mut export = export(&folder, 30, 20);
+        let signature = "*(100)(100)(100)".parse();
+        let symmetry = Symmetry::build(signature.expect("the signature is valid"));
+        let request = &mut export.request;
+        request.symmetry = Arc::new(symmetry.expect("the signature is supported"));
+        request.model = AUTOMATIC;
+        request.view = View::HOME;
+        request.paints = vec![Paint::Solid(Colour::WHITE); 2];
+        let result = export.run(&pool(1), &Cancel::default(), |_| {});
+        let written = export.destination.path.exists();
+        std::fs::remove_dir_all(&folder).expect("the folder is removed");
+        let hint = "This tiling repeats too rarely to close into a ring. Try another model";
+        assert_eq!(result, Err(Stop::Failed(hint.to_owned())));
+        assert!(!written);
     }
 
     #[test]

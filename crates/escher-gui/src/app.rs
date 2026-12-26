@@ -624,7 +624,7 @@ impl Controller {
             built,
             frame,
             trace,
-            lines,
+            layouts,
             pictures,
             finding,
             thumbnails,
@@ -658,8 +658,8 @@ impl Controller {
             }),
             None => {}
         }
-        if let Some(lines) = lines {
-            self.change(|session| session.receive_lines(lines));
+        if let Some(layouts) = layouts {
+            self.change(|session| session.receive_layouts(layouts));
         }
         if let Some(trace) = trace {
             self.change(|session| session.receive_trace(trace));

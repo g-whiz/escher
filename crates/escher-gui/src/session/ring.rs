@@ -4,12 +4,12 @@ use escher_render::HyperbolicModel;
 use glam::DVec2;
 
 use super::{FrameProblem, Session, Shown, TURN_STEP};
-use crate::ring::{AUTOMATIC, Lines, Refusal, is_ring};
+use crate::ring::{AUTOMATIC, Layouts, Refusal, is_ring};
 
 #[derive(Debug)]
 pub(super) struct RingMemory {
     last: HyperbolicModel,
-    lines: Option<Lines>,
+    layouts: Option<Layouts>,
     pub(super) is_wanted: bool,
 }
 
@@ -17,7 +17,7 @@ impl Default for RingMemory {
     fn default() -> Self {
         Self {
             last: AUTOMATIC,
-            lines: None,
+            layouts: None,
             is_wanted: false,
         }
     }
@@ -40,15 +40,15 @@ impl Session {
         if is_ring(self.model) {
             return;
         }
+        self.at_pan_limit = false;
         if self.refused_ring().is_some() {
             self.ring.is_wanted = true;
             return;
         }
-        self.at_pan_limit = false;
         self.choose_model(self.ring.last);
     }
 
-    pub(crate) fn choose_line(&mut self, side: Option<u32>) {
+    pub(crate) fn choose_layout(&mut self, side: Option<u32>) {
         if let HyperbolicModel::Ring { repeats, .. } = self.model {
             self.choose_model(HyperbolicModel::Ring { side, repeats });
         }
@@ -60,25 +60,25 @@ impl Session {
         }
     }
 
-    pub(crate) fn receive_lines(&mut self, lines: Lines) {
-        self.ring.lines = Some(lines);
+    pub(crate) fn receive_layouts(&mut self, layouts: Layouts) {
+        self.ring.layouts = Some(layouts);
     }
 
-    fn present_lines(&self) -> Option<&Lines> {
+    fn present_layouts(&self) -> Option<&Layouts> {
         self.ring
-            .lines
+            .layouts
             .as_ref()
-            .filter(|lines| (lines.number, lines.formed) == (self.laid, self.formed))
+            .filter(|layouts| (layouts.number, layouts.formed) == (self.laid, self.formed))
     }
 
-    pub(crate) fn closing_lines(&self) -> &[u32] {
-        let lines = self.ring.lines.as_ref();
-        lines.map_or(&[], |lines| lines.sides.as_deref().unwrap_or(&[]))
+    pub(crate) fn closing_layouts(&self) -> &[u32] {
+        let layouts = self.ring.layouts.as_ref();
+        layouts.map_or(&[], |layouts| layouts.sides.as_deref().unwrap_or(&[]))
     }
 
     pub(crate) fn refused_ring(&self) -> Option<Refusal> {
-        let lines = self.present_lines().filter(|_| !is_ring(self.model))?;
-        lines.sides.as_ref().err().copied()
+        let layouts = self.present_layouts().filter(|_| !is_ring(self.model))?;
+        layouts.sides.as_ref().err().copied()
     }
 
     pub(crate) fn open_ring(&self) -> Option<Refusal> {
@@ -89,11 +89,13 @@ impl Session {
     }
 
     pub(crate) fn ring_hint(&self) -> Option<&'static str> {
-        let tiles = &self.artwork.tiles;
         let wanted = || self.refused_ring().filter(|_| self.ring.is_wanted);
-        self.open_ring()
-            .map(|refusal| refusal.hint(tiles))
-            .or_else(|| Some(wanted()?.reason(tiles)))
+        self.open_ring_hint()
+            .or_else(|| Some(wanted()?.reason(&self.artwork.tiles)))
+    }
+
+    pub(crate) fn open_ring_hint(&self) -> Option<&'static str> {
+        Some(self.open_ring()?.hint(&self.artwork.tiles))
     }
 
     pub(crate) fn drawn_ring(&self) -> Option<escher_render::Ring> {
@@ -103,7 +105,7 @@ impl Session {
         self.shown_tiles()?.renderer.ring()
     }
 
-    pub(super) fn follow_line(&mut self, shown: &Shown) {
+    pub(super) fn follow_layout(&mut self, shown: &Shown) {
         if !self.has_unsaved_work() {
             return;
         }
@@ -170,12 +172,12 @@ mod tests {
     use escher_scene::{ChosenColouring, colourings_with, default_colours};
     use glam::DVec2;
 
-    use super::super::tests::{MIDDLE, apply, session, shown, symmetry};
+    use super::super::tests::{MIDDLE, apply, search, session, shown, symmetry};
     use super::super::{
         Action, Command, DragPath, Failure, FrameProblem, Grip, Message, Session, Shown,
     };
     use crate::look::Look;
-    use crate::ring::{AUTOMATIC, Lines, Refusal, is_ring};
+    use crate::ring::{AUTOMATIC, Layouts, Refusal, is_ring};
     use crate::tiles::{ColouredTiles, Tiles};
 
     fn draw(session: &mut Session) {
@@ -203,8 +205,8 @@ mod tests {
         turns
     }
 
-    fn lines(session: &Session, sides: Result<Vec<u32>, Refusal>) -> Lines {
-        Lines {
+    fn layouts(session: &Session, sides: Result<Vec<u32>, Refusal>) -> Layouts {
+        Layouts {
             number: session.laid,
             formed: session.formed,
             sides,
@@ -246,14 +248,19 @@ mod tests {
     #[test]
     fn drag_that_leaves_the_ring_outwards_goes_on_where_it_returns() {
         let mut session = ring("*732");
-        session.grab(Grip::Slide, on_the_ring(0.0));
-        let outside = MIDDLE + DVec2::new(190.0, 40.0);
-        let places = [on_the_ring(10.0), outside, on_the_ring(30.0)];
+        session.act(Action::Drag, |session| {
+            session.grab(Grip::Slide, on_the_ring(0.0));
+        });
+        let [first, second] = [40.0, 60.0].map(|y| MIDDLE + DVec2::new(190.0, y));
+        let places = [on_the_ring(10.0), first, second, on_the_ring(30.0)];
         let turns = drag_through(&mut session, &places);
-        assert_eq!(turns[0], turns[1]);
-        assert!((turns[2] - 3.0 * turns[0]).abs() < 1.0e-9, "{turns:?}");
+        assert_eq!([turns[1], turns[2]], [turns[0]; 2]);
+        assert!((turns[3] - 3.0 * turns[0]).abs() < 1.0e-9, "{turns:?}");
         assert_eq!(session.message(), Message::None);
         session.command(Command::Cancel);
+        assert_eq!(session.view(), View::HOME);
+        drag_through(&mut session, &[on_the_ring(50.0)]);
+        assert_eq!(session.view(), View::HOME);
     }
 
     #[test]
@@ -291,16 +298,17 @@ mod tests {
             side: Some(1),
             repeats: NonZeroU8::new(3),
         };
-        session.act(Action::Single, |session| session.choose_line(Some(1)));
+        session.act(Action::Single, |session| session.choose_layout(Some(1)));
         session.act(Action::Single, |session| {
             session.choose_repeats(NonZeroU8::new(3));
         });
+        session.act(Action::Single, Session::choose_ring);
         assert_eq!(session.model(), chosen);
         session.act(Action::Single, |session| {
             session.choose_model(HyperbolicModel::Band);
         });
         session.choose_repeats(None);
-        session.choose_line(None);
+        session.choose_layout(None);
         assert_eq!(session.model(), HyperbolicModel::Band);
         session.act(Action::Single, Session::choose_ring);
         assert_eq!(session.model(), chosen);
@@ -308,18 +316,18 @@ mod tests {
     }
 
     #[test]
-    fn line_that_the_picture_does_not_use_returns_to_automatic() {
+    fn layout_that_the_picture_does_not_use_returns_to_automatic() {
         let mut session = ring("*732");
         let saved = session.document().expect("a symmetry is applied");
         session.mark_saved(saved);
         let other = shown(&session, session.laid, 1.0);
         let used = session.drawn_ring().expect("a ring is shown").side();
-        session.choose_line(Some(used));
+        session.choose_layout(Some(used));
         draw(&mut session);
         assert!(
             matches!(session.model(), HyperbolicModel::Ring { side: Some(side), .. } if side == used)
         );
-        session.choose_line(Some(used + 1));
+        session.choose_layout(Some(used + 1));
         let present = session.model();
         assert!(session.show(shown_again(&other, session.place - 1)));
         assert_eq!(session.model(), present);
@@ -328,11 +336,11 @@ mod tests {
     }
 
     #[test]
-    fn stored_line_stays_until_a_change_when_the_picture_does_not_use_it() {
+    fn stored_layout_stays_until_a_change_when_the_picture_does_not_use_it() {
         let mut session = ring("*732");
         let other = shown(&session, session.laid, 1.0);
         let used = session.drawn_ring().expect("a ring is shown").side();
-        session.choose_line(Some(used + 1));
+        session.choose_layout(Some(used + 1));
         let stored = session.model();
         let saved = session.document().expect("a symmetry is applied");
         session.mark_saved(saved);
@@ -375,6 +383,54 @@ mod tests {
     }
 
     #[test]
+    fn hint_for_pictures_on_polygons_names_the_arrangement() {
+        let mut session = session("*732");
+        session.choose_tiles(Some(0));
+        search(&mut session);
+        let problem = FrameProblem::OpenRing(Refusal::Unmatched);
+        let number = session.laid;
+        session.report(Failure { number, problem });
+        let hint = "The pictures do not match where the ring closes. Try another arrangement.";
+        assert_eq!(session.message(), Message::Problem(hint.to_owned()));
+    }
+
+    #[test]
+    fn reason_for_a_refused_ring_takes_the_place_of_the_pan_limit() {
+        let mut session = session("*642");
+        let refused = layouts(&session, Err(Refusal::TooLong));
+        session.receive_layouts(refused);
+        for _ in 0..100 {
+            session.command(Command::GoLeft);
+        }
+        assert_eq!(session.message(), Message::PanLimit);
+        session.choose_ring();
+        let reason = "This tiling repeats too rarely to close into a ring.";
+        assert_eq!(session.message(), Message::Problem(reason.to_owned()));
+    }
+
+    #[test]
+    fn answers_for_an_old_shape_change_neither_the_layout_nor_the_ring() {
+        let mut session = ring("*22222");
+        let saved = session.document().expect("a symmetry is applied");
+        session.mark_saved(saved);
+        let old = shown(&session, session.laid, 1.0);
+        let other = session.drawn_ring().expect("a ring is shown").side() + 1;
+        let refused = layouts(&session, Err(Refusal::Unmatched));
+        session.choose_layout(Some(other));
+        let present = session.model();
+        let value = session.shape().expect("it has a shape").values()[0];
+        session.set_shape_value(0, value + 0.1);
+        assert_ne!(old.formed, session.formed);
+        assert!(session.show(shown_again(&old, session.place)));
+        assert_eq!(session.model(), present);
+        session.choose_model(HyperbolicModel::Disk);
+        session.receive_layouts(refused);
+        assert_eq!(session.refused_ring(), None);
+        session.choose_ring();
+        assert_eq!(session.model(), present);
+    }
+
+    #[test]
     fn ring_that_cannot_close_is_not_chosen_and_says_why() {
         for (refusal, reason) in [
             (
@@ -387,8 +443,8 @@ mod tests {
             ),
         ] {
             let mut session = session("*732");
-            let refused = lines(&session, Err(refusal));
-            session.receive_lines(refused);
+            let refused = layouts(&session, Err(refusal));
+            session.receive_layouts(refused);
             assert_eq!(session.message(), Message::None);
             session.choose_ring();
             assert_eq!(session.model(), HyperbolicModel::Disk);
@@ -402,10 +458,10 @@ mod tests {
     }
 
     #[test]
-    fn lines_name_the_sides_that_close_in_the_present_colours() {
+    fn layouts_name_the_sides_that_close_in_the_present_colours() {
         let sides = |session: &mut Session| {
             let request = session.take_request().expect("the tiling changed");
-            Lines::of(&request).map(|lines| lines.sides)
+            Layouts::of(&request).map(|layouts| layouts.sides)
         };
         let mut session = session("*732");
         session.command(Command::ZoomIn);
@@ -436,6 +492,6 @@ mod tests {
         assert_eq!(sides(&mut session), Some(Err(Refusal::TooLong)));
         apply(&mut session, "*442");
         session.command(Command::ZoomIn);
-        assert_eq!(sides(&mut session), None);
+        assert_eq!(sides(&mut session), Some(Ok(Vec::new())));
     }
 }

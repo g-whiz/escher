@@ -1,9 +1,6 @@
 use core::num::NonZeroU8;
 
-use escher_render::{
-    ErrorKind, HyperbolicModel, PictureMap, RenderOptions, Renderer, Ring as DrawnRing,
-};
-use escher_signature::Geometry;
+use escher_render::{ErrorKind, HyperbolicModel, Ring as DrawnRing};
 
 use crate::session::Request;
 use crate::tiles::Tiles;
@@ -16,19 +13,6 @@ const MOST_LISTED_REPEATS: u8 = 24;
 
 pub(crate) fn is_ring(model: HyperbolicModel) -> bool {
     matches!(model, HyperbolicModel::Ring { .. })
-}
-
-pub(crate) fn around_any_side(model: HyperbolicModel) -> Option<HyperbolicModel> {
-    match model {
-        HyperbolicModel::Ring {
-            side: Some(_),
-            repeats,
-        } => Some(HyperbolicModel::Ring {
-            side: None,
-            repeats,
-        }),
-        _ => None,
-    }
 }
 
 pub(crate) fn disk_for_a_ring(model: HyperbolicModel) -> HyperbolicModel {
@@ -77,49 +61,23 @@ impl Refusal {
 }
 
 #[derive(Debug)]
-pub(crate) struct Lines {
+pub(crate) struct Layouts {
     pub(crate) number: u64,
     pub(crate) formed: u64,
     pub(crate) sides: Result<Vec<u32>, Refusal>,
 }
 
-impl Lines {
+impl Layouts {
     pub(crate) fn of(request: &Request) -> Option<Self> {
-        let domain = &request.symmetry.domain;
-        if domain.geometry() != Geometry::Hyperbolic {
-            return None;
-        }
         let fill = request.fill().ok()?;
-        let map = PictureMap::new(domain);
-        let refusal = |side| {
-            let model = HyperbolicModel::Ring {
-                side: Some(side),
-                repeats: None,
-            };
-            let options = RenderOptions::builder(fill.clone())
-                .size(1, 1)
-                .model(model)
-                .build();
-            let renderer =
-                options.and_then(|options| Renderer::with_picture_map(domain, options, &map));
-            renderer.map_or_else(|error| Refusal::of(&error), |_| None)
+        let sides = match DrawnRing::closing_sides(&request.symmetry.domain, &fill) {
+            Ok(sides) => Ok(sides),
+            Err(error) => Err(Refusal::of(&error)?),
         };
-        let count = u32::try_from(domain.sides().len()).ok()?;
-        let refusals: Vec<_> = (0..count).map(|side| (side, refusal(side))).collect();
-        let closing = refusals.iter().filter(|(_, refusal)| refusal.is_none());
-        let closing: Vec<u32> = closing.map(|&(side, _)| side).collect();
-        let is_unmatched =
-            |(_, refusal): &(u32, Option<Refusal>)| *refusal == Some(Refusal::Unmatched);
         Some(Self {
             number: request.number,
             formed: request.formed,
-            sides: if !closing.is_empty() {
-                Ok(closing)
-            } else if refusals.iter().any(is_unmatched) {
-                Err(Refusal::Unmatched)
-            } else {
-                Err(Refusal::TooLong)
-            },
+            sides,
         })
     }
 }
@@ -158,7 +116,7 @@ pub(crate) fn repeats(
     )
 }
 
-pub(crate) fn lines(chosen: Option<u32>, closing: &[u32]) -> Choice<Option<u32>> {
+pub(crate) fn layouts(chosen: Option<u32>, closing: &[u32]) -> Choice<Option<u32>> {
     let items = closing
         .iter()
         .map(|&side| (Some(side), format!("Layout {}", side.saturating_add(1))));

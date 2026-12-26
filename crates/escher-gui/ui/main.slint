@@ -177,12 +177,12 @@ export component MainWindow inherits Window {
     in property <bool> ring;
     in property <string> ring-hint;
     in property <[string]> repeats;
-    in property <[string]> lines;
+    in property <[string]> layouts;
     in property <bool> away-from-home;
     in-out property <FieldText> signature;
     in-out property <int> model;
     in-out property <int> repeat;
-    in-out property <int> line;
+    in-out property <int> layout;
     out property <bool> panels-shown: true;
     out property <string> project-title: ProjectState.title;
     out property <bool> project-shown: self.panels-shown && PanelState.open == Panel.project;
@@ -233,7 +233,7 @@ export component MainWindow inherits Window {
     private property <Panel> open-panel: PanelState.open;
     private property <bool> ball: LookState.ball;
     private property <bool> ring-shown: root.hyperbolic && root.ring;
-    private property <bool> layouts-shown: root.ring-shown && root.lines.length > 2;
+    private property <bool> layouts-shown: root.ring-shown && root.layouts.length > 2;
     out property <float> canvas-opacity: root.ring-hint == "" ? 1 : 0.3;
     private property <bool> shape-offered: ShapeState.rows.length > 0;
     private property <int> shape-layouts: ShapeState.layouts;
@@ -245,7 +245,7 @@ export component MainWindow inherits Window {
     callback signature-entered(text: string);
     callback model-chosen(index: int);
     callback repeats-chosen(index: int);
-    callback line-chosen(index: int);
+    callback layout-chosen(index: int);
     callback command(command: Command);
     callback grabbed(grip: Grip, x: length, y: length);
     callback dragged(x: length, y: length, straight: bool);
@@ -560,10 +560,10 @@ export component MainWindow inherits Window {
                 if root.layouts-shown: ToolList {
                     name: "Layout";
                     width: 150px;
-                    model: root.lines;
-                    current-index <=> root.line;
+                    model: root.layouts;
+                    current-index <=> root.layout;
                     selected => {
-                        root.line-chosen(self.current-index);
+                        root.layout-chosen(self.current-index);
                     }
                 }
             }

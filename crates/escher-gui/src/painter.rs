@@ -2,7 +2,7 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use escher_render::{Fill, Paint, RenderOptions, Renderer, View};
+use escher_render::{Fill, HyperbolicModel, Paint, RenderOptions, Renderer, View};
 use glam::DVec2;
 use rayon::iter::{IndexedParallelIterator as _, IntoParallelIterator as _, ParallelIterator as _};
 use rayon::slice::ParallelSliceMut as _;
@@ -16,7 +16,7 @@ use crate::mailbox::{Delivery, Mailbox};
 use crate::news::NewsSender;
 use crate::outline::{Outline, Seen, Spot, Target, Trace, middle_pixel};
 use crate::preview::{self, Event, Outcome, Pass, Stage};
-use crate::ring::{Lines, Refusal, around_any_side};
+use crate::ring::{Layouts, Refusal};
 use crate::session::{Failure, FrameProblem, Request, Shown};
 use crate::symmetry::{Symmetry, explained};
 use crate::threads::spawn;
@@ -72,7 +72,7 @@ impl Painter {
             pool,
             drawn: None,
             traced: None,
-            lined: None,
+            laid_out: None,
             gallery: None,
             previews: None,
         };
@@ -97,7 +97,7 @@ struct RenderWorker {
     pool: ThreadPool,
     drawn: Option<Drawn>,
     traced: Option<(u64, u64)>,
-    lined: Option<(u64, u64)>,
+    laid_out: Option<(u64, u64)>,
     gallery: Option<Gallery>,
     previews: Option<Previews>,
 }
@@ -209,12 +209,12 @@ impl RenderWorker {
         true
     }
 
-    fn tell_lines(&mut self, request: &Request) {
+    fn tell_layouts(&mut self, request: &Request) {
         let place = (request.number, request.formed);
-        if self.lined != Some(place) {
-            self.lined = Some(place);
-            if let Some(lines) = Lines::of(&without_pictures(request)) {
-                self.sender.tell(|news| news.lines = Some(lines));
+        if self.laid_out != Some(place) {
+            self.laid_out = Some(place);
+            if let Some(layouts) = Layouts::of(request) {
+                self.sender.tell(|news| news.layouts = Some(layouts));
             }
         }
     }
@@ -343,7 +343,7 @@ impl Stage for RenderWorker {
             }
             return outcome;
         }
-        self.tell_lines(request);
+        self.tell_layouts(request);
         let settled = self.drawn.is_some_and(|drawn| drawn.place == request.place);
         let outcome = self.show(request, pass);
         if settled {
@@ -451,12 +451,21 @@ pub(crate) fn renderer(
         let symmetry = &request.symmetry;
         Renderer::with_picture_map(&symmetry.domain, options, &symmetry.picture_map)
     };
-    let (renderer, model) = match (
-        build(request.view, request.model),
-        around_any_side(request.model),
-    ) {
-        (Err(_), Some(model)) => (build(request.view, model)?, model),
-        (renderer, _) => (renderer?, request.model),
+    let (renderer, model) = match (build(request.view, request.model), request.model) {
+        (
+            Err(_),
+            HyperbolicModel::Ring {
+                side: Some(_),
+                repeats,
+            },
+        ) => {
+            let model = HyperbolicModel::Ring {
+                side: None,
+                repeats,
+            };
+            (build(request.view, model)?, model)
+        }
+        (renderer, model) => (renderer?, model),
     };
     match renderer.within_pan_limit(request.view) {
         Some(view) if view != request.view => Ok((build(view, model)?, view)),
@@ -503,7 +512,7 @@ mod tests {
                 .expect("the threads start"),
             drawn: None,
             traced: None,
-            lined: None,
+            laid_out: None,
             gallery: None,
             previews: None,
         }
