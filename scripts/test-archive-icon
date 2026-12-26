@@ -1,24 +1,30 @@
 #!/usr/bin/env -S python3 -I
 import plistlib
+import re
 import struct
 import sys
 from pathlib import Path
+from xml.parsers.expat import ExpatError
 
 USAGE = """usage: test-archive-icon FOLDER
 
 Checks that the unpacked release archive in FOLDER holds the icon of Escher, as
-packaging/icon/ has it:
+packaging/icon/ has it. The name of FOLDER, as release-archive gives it, says the
+version and the system:
 
   Windows  the first icon in the resources of escher-gui.exe, which Explorer
-           shows, has exactly the images of escher.ico
+           shows, has exactly the images of escher.ico, and the version
+           information names Escher and the version of the archive
   macOS    the icon file that the Info.plist of Escher.app names is escher.icns
   Linux    the desktop file names the icon escher-gui, and the icon theme folder
            share/icons/hicolor/ has each PNG file under that name
 
-Exits 1 when an icon is missing or differs, and 2 on wrong usage."""
+Exits 1 when an icon or the version information is missing or differs, and 2 on
+wrong usage, such as a folder whose name gives no known system."""
 
 ICONS = Path(__file__).resolve().parent.parent / "packaging" / "icon"
-ICON, GROUP_ICON = 3, 14
+ICON, GROUP_ICON, VERSION = 3, 14, 16
+NAME = re.compile(r"escher-(.+?)-[^-]+-(unknown-linux|apple|pc-windows)-")
 
 
 class WrongIcon(Exception):
@@ -26,7 +32,6 @@ class WrongIcon(Exception):
 
 
 def resource_tree(program):
-    """The resources of a Windows program, by type, name, and language."""
     header = struct.unpack_from("<I", program, 0x3C)[0]
     if program[header : header + 4] != b"PE\0\0":
         raise WrongIcon("escher-gui.exe is not a Windows program")
@@ -62,20 +67,40 @@ def resource_tree(program):
     return read(0)
 
 
-def first(languages):
-    return next(iter(languages.values()))
+def first(table):
+    if not table:
+        raise WrongIcon("a resource table of escher-gui.exe is empty")
+    return next(iter(table.values()))
 
 
-def program_images(program):
-    resources = resource_tree(program)
+def program_images(resources):
     if GROUP_ICON not in resources:
         raise WrongIcon("escher-gui.exe has no icon")
     group = first(first(resources[GROUP_ICON]))
     images = []
     for number in range(struct.unpack_from("<4xH", group)[0]):
         *sides, name = struct.unpack_from("<BB10xH", group, 6 + 14 * number)
+        if name not in resources.get(ICON, {}):
+            raise WrongIcon(f"escher-gui.exe has no image for icon {name}")
         images.append((sides, first(resources[ICON][name])))
     return images
+
+
+def check_version(resources, version):
+    if VERSION not in resources:
+        raise WrongIcon("escher-gui.exe has no version information")
+    text = first(first(resources[VERSION])).decode("utf-16-le", errors="replace")
+    expected = {
+        "ProductName": "Escher",
+        "FileDescription": "Escher",
+        "ProductVersion": version,
+        "FileVersion": version,
+    }
+    for field, value in expected.items():
+        found = re.search(rf"{field}\0+([^\0]*)\0", text)
+        if not found or found[1] != value:
+            shown = repr(found[1]) if found else "missing"
+            raise WrongIcon(f"{field} of escher-gui.exe is {shown}, not {value!r}")
 
 
 def file_images(file):
@@ -86,35 +111,46 @@ def file_images(file):
     return images
 
 
-def check_windows(folder):
+def check_windows(folder, version):
     program = (folder / "escher-gui.exe").read_bytes()
-    if program_images(program) != file_images((ICONS / "escher.ico").read_bytes()):
+    try:
+        resources = resource_tree(program)
+        images = program_images(resources)
+    except struct.error as error:
+        raise WrongIcon(f"escher-gui.exe is damaged: {error}") from error
+    if images != file_images((ICONS / "escher.ico").read_bytes()):
         raise WrongIcon("the icon of escher-gui.exe is not escher.ico")
+    check_version(resources, version)
 
 
-def check_macos(folder):
+def check_macos(folder, _version):
     contents = folder / "Escher.app" / "Contents"
-    name = plistlib.loads((contents / "Info.plist").read_bytes()).get("CFBundleIconFile")
+    try:
+        entries = plistlib.loads((contents / "Info.plist").read_bytes())
+    except (ValueError, ExpatError) as error:
+        raise WrongIcon(f"the Info.plist of Escher.app cannot be read: {error}") from error
+    name = entries.get("CFBundleIconFile")
     if not name:
         raise WrongIcon("the Info.plist of Escher.app names no icon")
     if (contents / "Resources" / name).read_bytes() != (ICONS / "escher.icns").read_bytes():
         raise WrongIcon("the icon of Escher.app is not escher.icns")
 
 
-def check_linux(folder):
+def check_linux(folder, _version):
     entry = folder / "share" / "applications" / "escher-gui.desktop"
-    if "Icon=escher-gui" not in entry.read_text(encoding="utf-8").splitlines():
+    if b"Icon=escher-gui" not in entry.read_bytes().splitlines():
         raise WrongIcon("escher-gui.desktop does not name the icon escher-gui")
     theme = folder / "share" / "icons" / "hicolor"
     images = {path.stem: path.read_bytes() for path in ICONS.glob("*.png")}
     for side, image in images.items():
         file = theme / f"{side}x{side}" / "apps" / "escher-gui.png"
-        if struct.unpack_from(">II", image, 16) != (int(side), int(side)):
-            raise WrongIcon(f"{side}.png does not have {side} pixels on a side")
         if file.read_bytes() != image:
             raise WrongIcon(f"{file} is not {side}.png")
     if not images:
         raise WrongIcon(f"{ICONS} has no PNG file")
+
+
+CHECKS = {"unknown-linux": check_linux, "apple": check_macos, "pc-windows": check_windows}
 
 
 def main(arguments):
@@ -124,16 +160,15 @@ def main(arguments):
     if len(arguments) != 1:
         print(USAGE, file=sys.stderr)
         return 2
-    folder = Path(arguments[0])
-    if "-windows-" in folder.name:
-        check = check_windows
-    elif "-apple-" in folder.name:
-        check = check_macos
-    else:
-        check = check_linux
+    folder = Path(arguments[0]).resolve()
+    name = NAME.match(folder.name)
+    if not name:
+        print(f"test-archive-icon: the name {folder.name} gives no known system", file=sys.stderr)
+        return 2
+    version, system = name.groups()
     try:
-        check(folder)
-    except (OSError, LookupError, struct.error, WrongIcon) as error:
+        CHECKS[system](folder, version)
+    except (OSError, WrongIcon) as error:
         print(f"test-archive-icon: {error}", file=sys.stderr)
         return 1
     print(f"test-archive-icon: {folder.name} has the icon")

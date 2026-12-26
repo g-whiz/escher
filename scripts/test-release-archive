@@ -99,7 +99,9 @@ cat "${log}"
 if grep -Eq '^error: |panicked at' "${log}"; then
     die "escher-gui reported an error or a panic"
 fi
-if [[ "${file}" == *-linux-* && -n "${DISPLAY:-}" && -z "${WAYLAND_DISPLAY:-}" ]]; then
+if [[ "${file}" == *-linux-* && -n "${WAYLAND_DISPLAY:-}" ]]; then
+    printf 'test-release-archive: the name and the icon of the window were not checked, because Wayland does not show them to other programs\n'
+elif [[ "${file}" == *-linux-* ]]; then
     windows="$(xwininfo -root -tree)"
     class='(0x[0-9a-f]+) "[^"]*": \("" "escher-gui"\)'
     if [[ ! "${windows}" =~ ${class} ]]; then
