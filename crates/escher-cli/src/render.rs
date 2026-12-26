@@ -90,7 +90,7 @@ pub(crate) fn render(args: &RenderArgs, stdout: &mut dyn Write) -> anyhow::Resul
     let options_with =
         |fill| render_options(args, fill, border_colour, background).with_context(|| task.failed());
     Renderer::new(&domain, options_with(Fill::One(border_colour))?)
-        .map_err(|error| renderer_error(task, args, error))?;
+        .map_err(|error| renderer_error(task, args, &domain, error))?;
     let fill = match painting {
         Painting::Tiles { colouring, paints } => {
             colouring.fill(&domain, paints, SearchBudget::DEFAULT)
@@ -108,8 +108,8 @@ pub(crate) fn render(args: &RenderArgs, stdout: &mut dyn Write) -> anyhow::Resul
         .build()
         .map_err(|error| thread_pool_error(task, &error))?;
     let (width, height) = (options.width(), options.height());
-    let renderer =
-        Renderer::new(&domain, options).map_err(|error| renderer_error(task, args, error))?;
+    let renderer = Renderer::new(&domain, options)
+        .map_err(|error| renderer_error(task, args, &domain, error))?;
     let start = Instant::now();
     let (pixels, stats) = pool
         .install(|| render_bands(&renderer, width, height))
@@ -293,7 +293,20 @@ fn refuse_ring_options(task: Task<'_>, args: &RenderArgs) -> anyhow::Result<()> 
     Ok(())
 }
 
-fn renderer_error(task: Task<'_>, args: &RenderArgs, error: escher_render::Error) -> anyhow::Error {
+fn has_ring_around_a_side(domain: &FundamentalDomain) -> bool {
+    RenderOptions::builder(Fill::One(Colour::BLACK))
+        .model(ModelChoice::Ring.model(None, None))
+        .build()
+        .and_then(|options| Renderer::new(domain, options))
+        .is_ok()
+}
+
+fn renderer_error(
+    task: Task<'_>,
+    args: &RenderArgs,
+    domain: &FundamentalDomain,
+    error: escher_render::Error,
+) -> anyhow::Error {
     let side_given = args.ring_side.is_some();
     match error.kind() {
         escher_render::ErrorKind::RingNotClosed => {
@@ -309,10 +322,12 @@ fn renderer_error(task: Task<'_>, args: &RenderArgs, error: escher_render::Error
                 ),
             )
         }
-        escher_render::ErrorKind::RingTooLong if side_given => cannot_render(
-            task,
-            "the tiling repeats along this side only after a length that is too long for a ring, so try another --ring-side",
-        ),
+        escher_render::ErrorKind::RingTooLong if side_given && has_ring_around_a_side(domain) => {
+            cannot_render(
+                task,
+                "the tiling repeats along this side only after a length that is too long for a ring, so try another --ring-side",
+            )
+        }
         escher_render::ErrorKind::RingTooLong => cannot_render(
             task,
             "the tiling repeats only after a length that is too long for a ring, so try another --model",

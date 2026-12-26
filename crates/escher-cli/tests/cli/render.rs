@@ -1462,6 +1462,8 @@ fn render_in_the_ring_uses_the_side_and_the_repeats() {
     for (test, options) in [
         ("ring_side", ["--ring-side", "1"]),
         ("ring_repeats", ["--ring-repeats", "5"]),
+        ("ring_one_repeat", ["--ring-repeats", "1"]),
+        ("ring_most_repeats", ["--ring-repeats", "255"]),
     ] {
         let mut args = vec!["*642", "--model", "ring"];
         args.extend(options);
@@ -1510,6 +1512,10 @@ fn render_says_why_a_ring_is_refused_and_what_can_help() {
         ),
         (
             &["*(100)(100)(100)", "--ring-side", "1"][..],
+            ": the tiling repeats only after a length that is too long for a ring, so try another --model",
+        ),
+        (
+            &["*(100)(100)2", "--ring-side", "1"][..],
             ": the tiling repeats along this side only after a length that is too long for a ring, so try another --ring-side",
         ),
         (
