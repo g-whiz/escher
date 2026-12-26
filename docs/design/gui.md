@@ -402,6 +402,8 @@ The window has the canvas in the middle and these parts around it:
 
 The side panels have a fixed width. The window is at least 960 by 600 logical pixels.
 
+The window sets its own icon, which X11 and Windows show. winit 0.30 ignores it on Wayland and macOS. On macOS, the icon comes from the application bundle. On Wayland, a desktop finds it through the desktop file whose name is the application id of the window, `escher-gui`, so the desktop file has to be installed there (Section 14.10 of `docs/design/tooling.md`).
+
 At the start, the canvas shows the default symmetry in its default colours, and slot A is selected. Slot A is selected again when a new symmetry or new tiles have too few slots for the selected one, or when the artist removes the picture of a slot beyond the number of slots, so the right panel always has a slot to act on. Below the slot list, a hint names the next step, such as "Click a tile to choose it, then open a picture." while no slot has a picture.
 
 ### 7.1. Controls of the Core
@@ -723,6 +725,7 @@ On a domain without a mask polygon, for the basic tiles of a shape without a mas
 | --- | --- | --- | --- |
 | `slint` | `~1.19` | Defaults off, with `std`, `compat-1-18`, `backend-winit`, `renderer-femtovg-wgpu`, and `renderer-software` | The user interface |
 | `slint-build` | `~1.19` | Default | Compiles the `.slint` files in the build script |
+| `winresource` | As in the workspace | Defaults off | Build script, only when both the host and the target are Windows. Puts the icon and the version into the program, where Explorer and the taskbar read them. It calls the resource compiler of the Windows SDK |
 | `rfd` | As in the workspace | Defaults off, with `xdg-portal`, which loads `libdbus-1` at run time | The open and save dialogs, and the message box of Section 4 |
 | `rayon` | As in the workspace | Default | The render pool and the export pool |
 | `glam` | As in the workspace | As in the workspace | Positions and the view of `escher-render` |

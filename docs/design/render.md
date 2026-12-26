@@ -341,6 +341,13 @@ impl Fold {
 pub fn fold(domain: &FundamentalDomain, point: DVec3, max_folds: u32, visit: impl FnMut(usize)) -> Fold;
 
 pub fn encode_png(width: u32, height: u32, pixels: &[u8]) -> Result<Vec<u8>>;
+pub fn encode_compact_png(width: u32, height: u32, pixels: &[u8], layout: PixelLayout, chunk: SrgbChunk) -> Result<Vec<u8>>;
+
+#[non_exhaustive]
+pub enum PixelLayout { Rgb, Rgba }
+
+#[non_exhaustive]
+pub enum SrgbChunk { Written, Omitted }
 
 pub struct Error;
 impl Error {
@@ -433,7 +440,7 @@ The crate has these private modules, each a file under `src/`:
 - `screen.rs`: The private screen map, the movements of a view, and the pan limits.
 - `ring.rs`: `Ring`, and the search for the repeat of a ring.
 - `renderer.rs`: `Renderer`, `RenderStats`, the marked points of the tiles, the border tests, the shading, and the colour of a sample and of a pixel.
-- `encode.rs`: `encode_png`.
+- `encode.rs`: `encode_png`, `encode_compact_png`, `PixelLayout`, and `SrgbChunk`.
 
 ### 3.4. Items Outside This Surface
 
@@ -597,6 +604,8 @@ A `Renderer` holds a table that replaces most calls of the power function, which
 RND-90. The table MUST give the byte of `encode` for every input, because another byte would change a committed image.
 
 RND-12. `encode_png` MUST write an RGB image of bit depth 8 with the sRGB chunk and no gAMA or cHRM chunk, and MUST return the file as bytes in memory, because a viewer that lacks the sRGB chunk may show the pixels in another colour space, and the library leaves every file to the command line. The sRGB chunk names the perceptual rendering intent. The PNG specification recommends a gAMA chunk beside the sRGB chunk, and leaving it out is a choice of this design.
+
+`encode_compact_png` compresses more and filters no row, for images with flat colours. It takes RGB or RGBA pixels. Only two examples use it: `app_icon` of `escher-scene` for the icon, with the sRGB chunk, and `window_image` of `escher-gui` for the image of the window, without it. The caller chooses the chunk, so that the committed image of the window, which has none, keeps its bytes.
 
 ### 5.8. Euclidean Domains
 

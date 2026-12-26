@@ -7,7 +7,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use escher_gui::{App, MainWindow};
-use escher_render::encode_png;
+use escher_render::{PixelLayout, SrgbChunk, encode_compact_png, encode_png};
 use i_slint_backend_testing::{AccessibleRole, ElementHandle};
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
 use slint::platform::{
@@ -103,15 +103,13 @@ fn draw(window: &MainWindow) -> Result<Vec<u8>> {
         .iter()
         .flat_map(|pixel| [pixel.r, pixel.g, pixel.b]);
     let pixels: Vec<u8> = bytes.collect();
-    let mut file = Vec::new();
-    let mut encoder = png::Encoder::new(&mut file, drawn.width(), drawn.height());
-    encoder.set_color(png::ColorType::Rgb);
-    encoder.set_compression(png::Compression::High);
-    encoder.set_filter(png::Filter::NoFilter);
-    let mut writer = encoder.write_header()?;
-    writer.write_image_data(&pixels)?;
-    writer.finish()?;
-    Ok(file)
+    Ok(encode_compact_png(
+        drawn.width(),
+        drawn.height(),
+        &pixels,
+        PixelLayout::Rgb,
+        SrgbChunk::Omitted,
+    )?)
 }
 
 fn settle(window: &MainWindow) -> Result<()> {
