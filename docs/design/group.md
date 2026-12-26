@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Status | Living document |
-| Date | 2026-12-22 |
+| Date | 2026-12-26 |
 | Applies to | `crates/escher-group` |
 
 ## 1. Scope
@@ -164,6 +164,7 @@ impl CosetTable {
     #[must_use] pub fn generator_count(&self) -> usize;
     #[must_use] pub fn image(&self, coset: u32, letter: Letter) -> Option<u32>;
     #[must_use] pub fn trace(&self, coset: u32, word: &Word) -> Option<u32>;
+    #[must_use] pub fn image_by_sides(&self, coset: u32, sides: &[u8]) -> Option<u32>;
     #[must_use] pub fn row(&self, coset: u32) -> Option<&[u32]>;
     #[must_use] pub fn permutation(&self, letter: Letter) -> Option<Vec<u32>>;
 }
@@ -294,6 +295,7 @@ Each item guarantees its invariant by construction, so no caller checks it. This
 | `Colouring` | Its table is complete, compressed, and standard. Coset 0 is the subgroup |
 | `Colouring::class` | The id of the colouring of its class that the relabelling from the least base coset kept (GRP-43). With `ValidClasses` and from `free_classes_of_index`, equal to `id()` |
 | `colour_of` | The rule of GRP-38. `None` when a side has no generator in the table |
+| `image_by_sides` | The rule of GRP-38 from a given start coset. `None` when the coset is not below the index or a side has no generator in the table |
 | `contained_generator` | The least generator that lies in the subgroup, and `None` exactly for a valid colouring (GRP-42) |
 | `ColouringId` | Colour count from 1 to 84, from 1 to 64 when `FromStr` read it, and ordinal from 1 to 475254. `Ord` orders by colour count, then by ordinal |
 
@@ -630,7 +632,7 @@ The id depends on the order of the generators, and so for a side presentation on
 
 ### 7.16. Colour of a Sample
 
-GRP-38. `Colouring::colour_of` MUST start at coset 0 of the colouring's own table, MUST then apply, for each side index of the slice in reverse order, the column of the inverse of the generator of that side, and MUST return the coset reached, or `None` when a side index names no generator of the table, because the fold finds the sides of a tile in the order in which their generators multiply, and the first of them acts last on the cosets. It is the one implementation of the rule in the workspace, and `escher-render` calls it (RND-37 of `docs/design/render.md`).
+GRP-38. `Colouring::colour_of` MUST start at coset 0 of the colouring's own table, MUST then apply, for each side index of the slice in reverse order, the column of the inverse of the generator of that side, and MUST return the coset reached, or `None` when a side index names no generator of the table, because the fold finds the sides of a tile in the order in which their generators multiply, and the first of them acts last on the cosets. `CosetTable::image_by_sides` is the one implementation of the rule in the workspace and takes the start coset. `colour_of` calls it with coset 0, and `escher-render` calls it for each coset when it closes a ring (Section 5.41 of `docs/design/render.md`).
 
 For a fold that applies the sides $i_1, \ldots, i_n$ in that order, the sample lies in the tile $gF$ with $g = s_{i_1} s_{i_2} \cdots s_{i_n}$, where $s_i$ is the generator of side $i$, which stands for $P_i^{-1}$ (Section 5.3 of the architecture). `colour_of` returns the number of the right coset $S g^{-1}$ of the subgroup $S$ of the table, which the trace of $g^{-1} = s_{i_n}^{-1} \cdots s_{i_1}^{-1}$ from coset 0 reaches under the right action of GRP-9. The empty slice gives coset 0, the colour of the fundamental domain itself.
 
@@ -753,7 +755,7 @@ PLAN-3 of the plan requires this list. Each row names an unverified statement of
 | Label | What the code relies on | Relied on in | What the code does |
 | --- | --- | --- | --- |
 | `UNV-19` | The steps that only this design, SymPy, or SymmHub states, which the columns "Code-only part" of Sections 7.3 and 7.11 list (item 23 of Section 14.1 of the colouring reference). It also covers four statements that the sources make without a proof for this crate's code: that the coincidence processing keeps (R1), that the code terminates for a finite index, the bijection between subgroups and lenlex standard tables (item 26), and that pruning a partial table by the first-in-class test loses no class (item 22). It covers the indices of the worked examples that no source states (item 25) | 6.2, 7.1 to 7.7, 7.10 to 7.15, 10.2 | Ends every run of `enumerate` with the closing pass of GRP-14, and passes on a table of the search only after the leaf check of GRP-33, so a returned table rests on the closed-table statements of the sources. Bounds every run by a limit, so termination never depends on the statement. The tests of GRP-24 and GRP-41 check the steps, the bijection, and the pruning on their inputs |
-| `UNV-17` | The rule of GRP-38: that the product of the generators of a fold's sides in fold order maps the domain onto the tile of the sample, that the right coset $S g^{-1}$ numbers the left coset $gS$ of Section 5.4 of the architecture, and that the coset colouring is perfect for a group that Lemma 2.1 of [FRETTLOH2008] does not cover. Also how conjugate subgroups relate to colourings (Section 3.4 and items 1 to 3 of Section 14.1 of the colouring reference) | 6.1, 7.10, 7.16 | Implements the rule once, in `colour_of`. "Colour rule" pins the code to the rule, and the assertion of GRP-41 on the samples of `escher-render` checks the rule on rotation domains. With `All`, lists every subgroup of finite index as its own colouring (`DEC-37`), whatever the relation of the conjugates |
+| `UNV-17` | The rule of GRP-38: that the product of the generators of a fold's sides in fold order maps the domain onto the tile of the sample, that the right coset $S g^{-1}$ numbers the left coset $gS$ of Section 5.4 of the architecture, and that the coset colouring is perfect for a group that Lemma 2.1 of [FRETTLOH2008] does not cover. Also how conjugate subgroups relate to colourings (Section 3.4 and items 1 to 3 of Section 14.1 of the colouring reference) | 6.1, 7.10, 7.16 | Implements the rule once, in `image_by_sides`. "Colour rule" pins the code to the rule, and the assertion of GRP-41 on the samples of `escher-render` checks the rule on rotation domains. With `All`, lists every subgroup of finite index as its own colouring (`DEC-37`), whatever the relation of the conjugates |
 | `UNV-35` | That a colouring is valid under the owner's criterion of `DEC-65` exactly when no side generator fixes coset 0 of its table | 7.13, 7.18 | Tests the condition of GRP-42 on row 0 of each table, in `contained_generator` only. "Valid neighbours" of `escher-render` checks the equivalence on samples |
 | `UNV-36` | That a domain has at most one valid colouring with 2 colours | 7.18 | No code of the crate depends on it. "One valid 2-colouring" checks the statement on its inputs |
 | `UNV-22` | The Conway presentation of a boundary without corners in general | 5.2 | Implements the reading of GRP-7. The enumeration of the spherical signatures checks `*`, `n*`, and `2*n` against $2/\chi$ |

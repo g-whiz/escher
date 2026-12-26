@@ -539,6 +539,8 @@ GUI-45. While another model is chosen and no side of the present tiling closes i
 
 GUI-46. When a change of the symmetry, the tiles, or the shape leaves a chosen ring without a line that closes, the window MUST keep the change, the model, and the last picture, and MUST show the reason of GUI-45 as a hint until a picture of the present state appears, because the artist may be on the way to a colouring or a shape that closes, and a model must not block a change of the artwork. The controls stay usable, so the artist can choose another model or colouring at once. When only the chosen line no longer closes, "Line" returns to "Automatic".
 
+GUI-49. The window MUST refuse an export of the tiling while the chosen ring does not close, and MUST show the hint of GUI-46, because there is no picture of the present state to write.
+
 A drag of the ring gives no new view while the pointer is in the hole or outside the ring. The ring then stays as it is, without a message. When the pointer reaches the ring again, the ring turns by the angle from the start of the drag, so a drag straight across the hole ends with half a turn at once.
 
 When the artist chooses "Bent band" or "Star", or another number of arms, the view becomes the start view of `View::start` (Section 5.42 of `docs/design/render.md`). In these two models, "Home" returns to that view, and a view that is the start view stays so when the shape of the tiles changes. A new arm length keeps the view.

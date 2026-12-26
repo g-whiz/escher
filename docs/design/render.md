@@ -690,7 +690,7 @@ Condition 3 traces the base of each relator once from each coset and requires th
 
 RND-41. `Renderer::new` MUST return `InvalidOption` for a coset fill built for another side presentation than that of the domain, and for a coset fill with an image fill on a domain without a mask polygon (RND-63), because the colouring does not colour the tiles of that domain, and an image fill takes its value through the mask polygon. Apart from the centre corner (RND-80), the centre of the view (RND-88), the fills of another domain (RND-68, RND-76), and a mask map that cannot be computed (RND-63), it MUST give no other error, because every other combination of options is valid (Section 3.2). It compares side presentations and not domains, so `*2222` with another `aspect` shares every colouring.
 
-RND-37. For `Fill::Cosets`, the renderer MUST give a converged sample that is not a border sample the paint at the index that `colour_of` returns for the side sequence of its fold, and MUST compute the coset colour through `colour_of` only, because a second trace in this crate could read the sequence in another order. RND-36 and RND-41 ensure that every side sequence has a coset colour, so the renderer has no fallback colour and states the invariant as an `expect` whose message starts with `internal error:`.
+RND-37. For `Fill::Cosets`, the renderer MUST give a converged sample that is not a border sample the paint of its coset colour, MUST compute the coset colour of the fold through `colour_of` only, and for a ring MUST then apply only the coset permutation of the repeat, which `CosetTable::image_by_sides` gives (Section 5.41), because a second trace in this crate could read the sequence in another order. RND-36 and RND-41 ensure that every side sequence has a coset colour, so the renderer has no fallback colour and states the invariant as an `expect` whose message starts with `internal error:`.
 
 The domain itself takes coset colour 0. The first side of the sequence acts last in the element of the tile, so the coset cannot be carried forward through the fold as one number, and the renderer traces the sequence after the fold and the border test. A border sample runs no trace.
 
@@ -1133,7 +1133,7 @@ The projection takes geodesics to straight lines (Sections 3.1 and 11.7 of the g
 
 The value of a converged sample that is not a border sample comes from these steps:
 
-1. Compute the coset $a$ = `trace(0, w)` for the side sequence as the word $w = s_{i_1} \cdots s_{i_k}$. This is the forward trace, and not the reversed trace of inverse columns of `colour_of`.
+1. Compute the coset $a$ = `trace(c, w)` for the side sequence as the word $w = s_{i_1} \cdots s_{i_k}$. The start coset $c$ is 0, except in a ring (Section 5.41). This is the forward trace, and not the reversed trace of inverse columns of `colour_of`.
 2. Take the stabilizer element of $a$, the picture $X$ and the word $w_a$, with its flat matrix, which `WholeFaceFill::new` computes once for each coset.
 3. Compute $M_F(x)$. Its fallback, or a whole face without a face mask map, gives the backing colour $b$ of Section 5.20 here, and the background for a solid paint.
 4. The picture point is $q = R_X A_{w_a} M_F(x)$, a point of $Q_X$.
@@ -1141,7 +1141,7 @@ The value of a converged sample that is not a border sample comes from these ste
 
 RND-59 and RND-60 hold for this value. The picture is whole on each face: it neither splits, doubles, nor bends at the mirrors through the centre of the face. It also continues across an edge as the masks laid edge to edge show, for which the two faces must read their common edge alike (`UNV-58`). That the steps give the right point of the picture is `UNV-46` for one picture and `UNV-53` for several.
 
-RND-73. With `Fill::WholeFace`, the renderer MUST compute the value of each sample by the steps of this section, or of Section 5.37, from the folded point, the side sequence, and the fill only, through one private function of `whole_face.rs`, because a picture that the render read through another map would not continue across the edges as the face mask shows.
+RND-73. With `Fill::WholeFace`, the renderer MUST compute the value of each sample by the steps of this section, or of Section 5.37, from the folded point, the side sequence, the start coset, and the fill only, through one private function of `whole_face.rs`, because a picture that the render read through another map would not continue across the edges as the face mask shows.
 
 RND-78. `WholeFaceFill::new` and `WholeFace::render_mask` MUST compute $\psi_X$ from the base word of the picture and from the geometry, the vertices, and the pairings that `WholeFace::new` copied from the domain, reading no render option, and the fill MUST read the image of picture $X$ only through the placement of $Q_X$ of Section 5.32, because the mask and the render must turn a picture by one angle for it to appear the same way up on both.
 
@@ -1369,7 +1369,7 @@ Two methods of `WholeFaceFill` need no renderer, so that a caller can place a pi
 
 RND-92. `locate` and `tile_rows` MUST use the screen map, placement, fold, and mask map or face mask map of a rendered sample, and MUST ignore the borders, because a second path could select another tile than the one that the user sees, and a position on a border needs the tile below it.
 
-A `Tile` holds the place in the tiling of one marked point $m$: the centre $C$ of Section 5.23 for a copy of the domain, and the face corner for a face, so all parts of one face give one `Tile`. For the side sequence $i_1, \ldots, i_k$, that place is $g_{i_1}^{-1} \cdots g_{i_k}^{-1} m$, with the pairing of the partner side as each inverse. It does not depend on the view, the model, or the image size, so a `Tile` stays valid when they change.
+A `Tile` holds the place in the tiling of one marked point $m$: the centre $C$ of Section 5.23 for a copy of the domain, and the face corner for a face, so all parts of one face give one `Tile`. For the side sequence $i_1, \ldots, i_k$, that place is $g_{i_1}^{-1} \cdots g_{i_k}^{-1} m$, with the pairing of the partner side as each inverse. It does not depend on the view or the image size, nor on the model unless that is a ring, so a `Tile` stays valid when they change.
 
 A ring shows each tile once in every repeat. The renderer of a ring therefore moves the marked point by whole closing lengths along the line of the ring to the repeat around the first axis. Tiles that lie a closing length apart then count as one tile, and `tile_rows` marks it in all $k$ repeats, also for a tile that another model gave.
 
@@ -1455,7 +1455,7 @@ RND-98. When no side gives a ring, or the given one does not, `Renderer::new` MU
 | Kind | When | What can help |
 | --- | --- | --- |
 | `RingNotClosed` | The tiling repeats along at least one of the sides tried within the limits of RND-97, but its colours or pictures do not | Another colouring or arrangement, or another side when one was given |
-| `RingTooLong` | The tiling itself does not repeat within the limits along any side tried, whatever its colours are | Another side when one was given, or another model |
+| `RingTooLong` | The tiling itself does not repeat within the limits along any side tried, whatever its colours are | Another side when one was given and the tiling repeats within the limits along some side, and otherwise another model |
 | `InvalidOption` | The domain does not have the given side | A side of the domain |
 
 A signature can have a ring in one colouring and none in another.
@@ -1468,7 +1468,7 @@ The ring has the scale and the margin of the disk. A sample is mapped in these s
 2. Call `hyperbolic::disk_from_ring` with the plain period $p$ and $kj$ repeats (Section 7.8 of the geometry design), which also returns the number $r$ of the plain repeat. On `None` the sample is an outside sample.
 3. Follow steps 4 and 5 of Section 5.16.
 4. Apply the orientation-preserving isometry that takes the first axis of the disk to the line of the side and the centre of the disk to the point of the line nearest to the origin, with the domain toward the outer circle. The samples then stay as near the origin as the line allows. An isometry that reverses the orientation would mirror the tiling.
-5. For a coset fill or a whole-face fill, put the word of $T$ before the side sequence of the fold, $r \bmod j$ times. The colours of the plain repeats then follow each other as in the unbroken tiling.
+5. With $m = r \bmod j$, a coset fill takes the coset colour of the fold through the permutation of $T^m$, and a whole-face fill starts the trace of Section 5.31 at the coset `trace(0, T^m)`. The result is that of the word of $T$ put $m$ times before the side sequence, so the colours of the plain repeats follow each other as in the unbroken tiling. `Renderer::new` computes the permutations once.
 
 RND-99. For a ring, the renderer MUST ignore the centre of the `View` and MUST NOT apply the placement of Section 5.34, because any other place of the tiling opens the ring. A centre corner has no effect either. The centre stays in the `View`, so the disk shows the same place again.
 

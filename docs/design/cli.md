@@ -282,7 +282,7 @@ CLI-81. When `escher-render` refuses a ring (RND-98 of `docs/design/render.md`),
 | Error kind | Suggestion |
 | --- | --- |
 | `RingNotClosed` | Another `--colouring`, or another `--arrangement` when one was given. With `--ring-side`, also another side |
-| `RingTooLong` | With `--ring-side`, another side, and otherwise another `--model`. Never another colouring |
+| `RingTooLong` | With `--ring-side`, another side when some side gives a ring with one colour, and otherwise another `--model`. Never another colouring |
 
 CLI-82. With `bent-band` and `star` on a hyperbolic signature, `render` MUST pass the view of `View::start` for the corner of `--centre`, or for no corner without that option, because the arms otherwise cut the tiling at an arbitrary place. When the result is `None`, it passes the position of `--centre` as CLI-72 states, so that `escher-render` refuses a corner that the domain does not have. A ring ignores `--centre`.
 
