@@ -105,7 +105,7 @@ pub fn wall_meet(first: DVec3, second: DVec3) -> Result<DVec3>;
 #[must_use] pub fn disk_from_half_plane(position: DVec2) -> Option<(DVec2, DMat2)>;
 #[must_use] pub fn disk_from_band(position: DVec2) -> Option<(DVec2, DMat2)>;
 #[must_use] pub fn disk_from_klein(position: DVec2) -> Option<(DVec2, DMat2)>;
-#[must_use] pub fn disk_from_ring(position: DVec2, period: f64, repeats: NonZeroU32) -> Option<(DVec2, DMat2, i32)>;
+#[must_use] pub fn disk_from_ring(position: DVec2, period: f64, repeats: NonZeroU32) -> Option<(DVec2, DMat2, u32)>;
 
 // escher_geometry::euclidean
 use glam::{DMat3, DVec3};
@@ -485,10 +485,10 @@ which this design states (Section 12). Near the unit circle, $d$ cancels as in `
 
 ### 7.8. Ring to Disk
 
-The function `disk_from_ring(position, period, repeats)` takes a ring position $\zeta$, the period $p$ of a repeat along the band, and the number $n$ of repeats around the ring. It returns the disk position, the Jacobian, and the number $r$ of the repeat that contains $\zeta$, counted counterclockwise from the one around the positive first axis. The renderer passes the plain repeat of the tiling, which can be shorter than the repeat of its colours, and uses $r$ to tell the colours apart (Section 5.41 of `docs/design/render.md`). The map is `RingToBand` of Nelson's code (Section 8.4 of `docs/research/rendering.md`), followed by the band map of Section 7.6. The function computes it in these steps:
+The function `disk_from_ring(position, period, repeats)` takes a ring position $\zeta$, the period $p$ of a repeat along the band, and the number $n$ of repeats around the ring. It returns the disk position, the Jacobian, and the number $r$ of the repeat that contains $\zeta$, from 0 for the one around the positive first axis, counterclockwise to $n - 1$. The renderer passes the plain repeat of the tiling, which can be shorter than the repeat of its colours, and uses $r$ to tell the colours apart (Section 5.41 of `docs/design/render.md`). The map is `RingToBand` of Nelson's code (Section 8.4 of `docs/research/rendering.md`), followed by the band map of Section 7.6. The function computes it in these steps:
 
 1. Return `None` when a coordinate is not finite or $\zeta$ is 0.
-2. $t = n \arg(\zeta) / (2\pi)$, $r = \operatorname{round}(t)$, and $w_1 = p (t - r)$.
+2. $t = n \arg(\zeta) / (2\pi)$, $r = \operatorname{round}(t) \bmod n$, and $w_1 = p (t - \operatorname{round}(t))$.
 3. $w_2 = -\frac{np}{2\pi} \ln \lvert \zeta \rvert - 1$.
 4. Pass $w$ to `disk_from_band`, which returns `None` outside the ring.
 5. Multiply the Jacobian by that of the complex derivative $-\frac{inp}{2\pi \zeta}$.
