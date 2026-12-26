@@ -4,7 +4,6 @@ use core::str::FromStr;
 use crate::error::{Detail, Error, Result};
 use crate::search::{MAX_ARRANGEMENT_INDEX, MAX_INDEX};
 use crate::table::{CosetTable, index};
-use crate::word::Letter;
 
 const LETTERS: u32 = 26;
 const MAX_LETTERS: usize = 4;
@@ -251,10 +250,8 @@ impl Colouring {
     /// `sides` lists the sides that the fold of a point crossed on its way to
     /// the fundamental domain, in the order of crossing. Side `i` is generator
     /// `i` of the presentation. The colour is the coset that the table reaches
-    /// from coset 0 by applying, for each side from the last to the first, the
-    /// inverse of its generator. The first side of the fold therefore acts
-    /// last, and the empty slice gives colour 0, the colour of the
-    /// fundamental domain itself.
+    /// from coset 0 by [`CosetTable::image_by_sides`], so the empty slice gives
+    /// colour 0, the colour of the fundamental domain itself.
     ///
     /// # Examples
     ///
@@ -274,9 +271,7 @@ impl Colouring {
     /// ```
     #[must_use]
     pub fn colour_of(&self, sides: &[u8]) -> Option<u32> {
-        sides.iter().rev().try_fold(0, |coset, &side| {
-            self.table.image(coset, Letter::inverse_of(side))
-        })
+        self.table.image_by_sides(0, sides)
     }
 
     /// Returns the least generator that lies in the subgroup, or `None` when

@@ -189,7 +189,7 @@ pub fn fold(
     max_folds: u32,
     visit: impl FnMut(usize),
 ) -> Fold {
-    let walls: Vec<Wall> = domain.sides().iter().map(|&side| Wall::new(side)).collect();
+    let walls = Wall::all(domain);
     let size = PointSize::of(domain.geometry());
     fold_carrying(&walls, size, point, [DVec3::ZERO; 2], max_folds, visit).0
 }
@@ -216,6 +216,14 @@ impl PointSize {
     }
 }
 
+#[expect(
+    clippy::expect_used,
+    reason = "a domain is a polygon of at most eight corners or two copies of one, so it has far fewer than 256 sides"
+)]
+pub(crate) fn side_byte(side: usize) -> u8 {
+    u8::try_from(side).expect("internal error: a side number of a domain fits a byte")
+}
+
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Wall {
     covector: DVec3,
@@ -225,6 +233,10 @@ pub(crate) struct Wall {
 }
 
 impl Wall {
+    pub(crate) fn all(domain: &FundamentalDomain) -> Vec<Self> {
+        domain.sides().iter().map(|&side| Self::new(side)).collect()
+    }
+
     pub(crate) fn new(side: Side) -> Self {
         Self::from_parts(side.covector(), side.pairing(), side.orientation())
     }

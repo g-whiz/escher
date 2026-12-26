@@ -163,6 +163,10 @@ impl PlacedView {
         self.zoom
     }
 
+    pub(crate) fn turn(&self) -> f64 {
+        self.turn
+    }
+
     pub(crate) fn distance(&self) -> f64 {
         self.distance
     }
@@ -412,7 +416,10 @@ mod tests {
     fn pixel_bound(model: HyperbolicModel) -> f64 {
         match model {
             HyperbolicModel::Band => 1.0e-2,
-            HyperbolicModel::Disk | HyperbolicModel::HalfPlane | HyperbolicModel::Klein => 1.0e-4,
+            HyperbolicModel::Disk
+            | HyperbolicModel::HalfPlane
+            | HyperbolicModel::Klein
+            | HyperbolicModel::Ring { .. } => 1.0e-4,
         }
     }
 
@@ -853,6 +860,82 @@ mod tests {
         }
     }
 
+    const RING: HyperbolicModel = HyperbolicModel::Ring {
+        side: None,
+        repeats: None,
+    };
+
+    #[test]
+    fn drag_turns_the_ring_by_the_angle_of_the_pointer_about_the_middle() {
+        let renderer = Setting::only("*732", RING).renderer();
+        let middle = DVec2::new(600.0, 400.0);
+        for index in 0..256 {
+            let start = view(
+                polar(Geometry::Hyperbolic, 6.0 * unit(index, 1), 1.0),
+                unit(index, 2),
+                1.0,
+            );
+            let [first, second] = [3, 5].map(|axis| {
+                let radius = 375.0 * (0.45 + 0.5 * unit(index, axis));
+                let angle = TAU * unit(index, axis + 1);
+                (middle + DVec2::from_angle(-angle) * radius, angle)
+            });
+            let Some(dragged) = renderer.dragged(start, first.0, second.0) else {
+                panic!("the drag from {} to {} gives no view", first.0, second.0);
+            };
+            let expected = DVec2::from_angle(start.turn() + second.1 - first.1);
+            assert!((DVec2::from_angle(dragged.turn()) - expected).length() < 1.0e-12);
+            assert_eq!(dragged.centre(), start.centre());
+            assert_eq!(dragged.zoom(), start.zoom());
+        }
+        let hole = middle + DVec2::X * 20.0;
+        let ring = middle + DVec2::X * 300.0;
+        for (from, to) in [(hole, ring), (ring, hole), (ring, DVec2::ZERO)] {
+            assert_eq!(renderer.dragged(View::HOME, from, to), None, "{from} {to}");
+        }
+    }
+
+    #[test]
+    fn drag_of_the_ring_keeps_the_grabbed_tile_under_the_pointer() {
+        let setting = Setting::only("*732", RING);
+        let renderer = setting.renderer();
+        let from = DVec2::new(600.0 + 260.0, 400.0);
+        let to = DVec2::new(600.0, 400.0 - 260.0);
+        let Some(dragged) = renderer.dragged(View::HOME, from, to) else {
+            panic!("the drag gives no view");
+        };
+        let after = build(
+            &setting.domain(),
+            setting.builder(WIDTH, HEIGHT).view(dragged),
+        );
+        let [grabbed, shown] = [renderer.locate(from, 100, 100), after.locate(to, 100, 100)]
+            .map(|location| location.and_then(crate::Location::picture));
+        let (Some(grabbed), Some(shown)) = (grabbed, shown) else {
+            panic!("the ring shows no picture");
+        };
+        assert!((grabbed - shown).length() < 1.0e-9, "{grabbed} {shown}");
+    }
+
+    #[test]
+    fn ring_keeps_every_centre_and_draws_the_same_image_for_each() {
+        let setting = Setting::only("*642", RING);
+        let domain = setting.domain();
+        let renderer = setting.renderer();
+        let home = build(&domain, setting.builder(90, 60));
+        let expected = home.render();
+        for distance in [0.0, 3.0, 6.9] {
+            let at = view(polar(Geometry::Hyperbolic, distance, 2.0), 0.0, 1.0);
+            let moved = build(&domain, setting.builder(90, 60).view(at));
+            assert_eq!(moved.render(), expected);
+            assert_eq!(renderer.within_pan_limit(at), Some(at));
+            let magnified = view(at.centre(), 0.0, 2.0);
+            let pixels = DVec2::new(850.0, 390.0);
+            assert_eq!(renderer.zoomed(at, pixels, 2.0), Some(magnified));
+        }
+        let cornered = build(&domain, setting.builder(90, 60).centre(1));
+        assert_eq!(cornered.render(), expected);
+    }
+
     #[test]
     fn movements_return_none_when_they_are_not_possible() {
         let middle = DVec2::new(600.0, 400.0);
@@ -862,7 +945,9 @@ mod tests {
             let euclidean = renderer.home_screen().geometry() == Geometry::Euclidean;
             let outside = match setting.model {
                 HyperbolicModel::HalfPlane | HyperbolicModel::Band => DVec2::new(600.0, 801.0),
-                HyperbolicModel::Disk | HyperbolicModel::Klein => DVec2::new(1.0, 1.0),
+                HyperbolicModel::Disk | HyperbolicModel::Klein | HyperbolicModel::Ring { .. } => {
+                    DVec2::new(1.0, 1.0)
+                }
             };
             assert!(renderer.shows(View::HOME, middle), "{setting:?}");
             for other in [outside, nowhere] {

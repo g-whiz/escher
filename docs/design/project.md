@@ -124,7 +124,7 @@ PRJ-12. The reader MUST accept a file of version 1, which release 1.0.0 writes, 
 
 Release 1.0.0 refuses a file of version 2 or 3 with the message of PRJ-6, also when the project uses none of the new models, because the writer writes the newest version only.
 
-A stored ring that no longer closes opens as the artist would see it after such a change in the window (GUI-46 of `docs/design/gui.md`), and does not make the reader refuse the project.
+A stored ring that no longer closes does not make the reader refuse the project. The project opens with the ring still chosen, the hint of GUI-46 of `docs/design/gui.md`, and an empty canvas, because the last picture belongs to another project.
 
 ## 7. Reading
 

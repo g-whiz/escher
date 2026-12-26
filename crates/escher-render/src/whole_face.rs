@@ -1299,6 +1299,10 @@ impl WholeFaceFill {
             .mask(&self.arrangement, picture, width, height, fitted)
     }
 
+    pub(crate) fn table(&self) -> &CosetTable {
+        self.arrangement.table()
+    }
+
     pub(crate) fn wythoff(&self) -> &Wythoff {
         &self.face.wythoff
     }
@@ -1309,6 +1313,7 @@ impl WholeFaceFill {
     )]
     pub(crate) fn picture(
         &self,
+        first_coset: u32,
         face: usize,
         sides: &[u8],
         point: DVec3,
@@ -1316,7 +1321,9 @@ impl WholeFaceFill {
         let table = self.arrangement.table();
         let &(picture, matrix) = sides
             .iter()
-            .try_fold(0, |coset, &side| table.image(coset, Letter::generator(side)))
+            .try_fold(first_coset, |coset, &side| {
+                table.image(coset, Letter::generator(side))
+            })
             .and_then(|coset| usize::try_from(coset).ok())
             .and_then(|coset| self.elements.get(face)?.get(coset))
             .expect("internal error: every side sequence of the domain of a whole-face fill reaches a coset");
@@ -1329,13 +1336,14 @@ impl WholeFaceFill {
 
     pub(crate) fn position(
         &self,
+        first_coset: u32,
         face: usize,
         sides: &[u8],
         point: DVec3,
         width: u32,
         height: u32,
     ) -> (usize, Option<DVec2>) {
-        let (picture, flat) = self.picture(face, sides, point);
+        let (picture, flat) = self.picture(first_coset, face, sides, point);
         let position = flat.and_then(|flat| {
             Placement::arrangement(&self.polygons, width, height)[picture].relative(flat)
         });
@@ -1344,12 +1352,13 @@ impl WholeFaceFill {
 
     pub(crate) fn value(
         &self,
+        first_coset: u32,
         face: usize,
         sides: &[u8],
         point: DVec3,
         background: Colour,
     ) -> Colour {
-        let (picture, flat) = self.picture(face, sides, point);
+        let (picture, flat) = self.picture(first_coset, face, sides, point);
         match &self.shown[picture] {
             Shown::Solid(colour) => flat.map_or(background, |_| *colour),
             Shown::Texture(texture) => texture.value(flat, background, &self.linear),
@@ -2104,7 +2113,7 @@ mod tests {
 
     fn folded_value(fill: &WholeFaceFill, domain: &FundamentalDomain, point: DVec3) -> [f64; 3] {
         let (sides, folded) = folded(domain, point);
-        fill.value(0, &sides, folded, Colour::WHITE).linear()
+        fill.value(0, 0, &sides, folded, Colour::WHITE).linear()
     }
 
     fn stated_marks(edges: &[EdgeMeeting], order: usize) -> Vec<[bool; 2]> {
@@ -2486,8 +2495,8 @@ mod tests {
         ] {
             let mut fill = whole_face_fill(face.clone(), arrangement.clone(), vec![paint]);
             fill.face.kinds[0].map = None;
-            assert_eq!(fill.value(0, &[], domain.centre(), background), expected);
-            assert_eq!(fill.position(0, &[], domain.centre(), 4, 3), (0, None));
+            assert_eq!(fill.value(0, 0, &[], domain.centre(), background), expected);
+            assert_eq!(fill.position(0, 0, &[], domain.centre(), 4, 3), (0, None));
         }
     }
 
@@ -3233,7 +3242,7 @@ mod tests {
                     let moved = apply(&matrix, &centre);
                     let point = DVec3::from_array(moved.map(|value| reference.approximate(&value)));
                     let (sides, folded) = folded(&scene.domain, point);
-                    let (shown, at) = fill.picture(0, &sides, folded);
+                    let (shown, at) = fill.picture(0, 0, &sides, folded);
                     let at = at.unwrap_or_else(|| panic!("{name}: picture {picture} has no point"));
                     assert_eq!(shown, picture, "{name}");
                     let direction = picture_direction(&scene.domain, scene.corner, &matrix);
@@ -4730,7 +4739,7 @@ mod several_tests {
                     let [inside, outside] = [step(SEAM_STEP), step(-SEAM_STEP)].map(|point| {
                         let (sides, folded) = folded(&domain, point);
                         let face_type = fill.wythoff().face_of(folded);
-                        fill.value(face_type, &sides, folded, Colour::WHITE)
+                        fill.value(0, face_type, &sides, folded, Colour::WHITE)
                             .linear()
                     });
                     let wanted_inside = expectations[picture].at(edge, quarter, true);

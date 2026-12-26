@@ -196,6 +196,27 @@ impl Error {
         }
     }
 
+    pub(crate) fn side_outside(side: u32, sides: usize) -> Self {
+        Self {
+            operation: RENDERER,
+            detail: Detail::SideOutside { side, sides },
+        }
+    }
+
+    pub(crate) fn ring_not_closed() -> Self {
+        Self {
+            operation: RENDERER,
+            detail: Detail::RingNotClosed,
+        }
+    }
+
+    pub(crate) fn ring_too_long() -> Self {
+        Self {
+            operation: RENDERER,
+            detail: Detail::RingTooLong,
+        }
+    }
+
     pub(crate) fn no_mask_polygon() -> Self {
         Self {
             operation: RENDERER,
@@ -425,6 +446,7 @@ impl Error {
             | Detail::OtherPresentation
             | Detail::CornerOutside { .. }
             | Detail::NoCorner
+            | Detail::SideOutside { .. }
             | Detail::NoMaskPolygon
             | Detail::OtherMap
             | Detail::MaskColour { .. }
@@ -448,6 +470,8 @@ impl Error {
             Detail::PartialRows { .. } | Detail::RowsOutside { .. } | Detail::WrongImage { .. } => {
                 ErrorKind::InvalidBuffer
             }
+            Detail::RingNotClosed => ErrorKind::RingNotClosed,
+            Detail::RingTooLong => ErrorKind::RingTooLong,
             Detail::Encoding(_) => ErrorKind::Encoding,
             Detail::SixteenBits
             | Detail::Unreadable(_)
@@ -502,6 +526,9 @@ impl core::error::Error for Error {
             | Detail::OtherPresentation
             | Detail::CornerOutside { .. }
             | Detail::NoCorner
+            | Detail::SideOutside { .. }
+            | Detail::RingNotClosed
+            | Detail::RingTooLong
             | Detail::NoMaskPolygon
             | Detail::NoPictureMap(MapFault::NotFinite | MapFault::Unjoined)
             | Detail::OtherMap
@@ -547,7 +574,8 @@ pub enum ErrorKind {
     /// An option has a value that means nothing, such as an empty image, an
     /// empty sample grid, a negative or non-finite border width, a rotation
     /// angle that is not finite, a light direction that is zero or not
-    /// finite, a centre corner that the domain does not have, a view with a
+    /// finite, a centre corner or a side of a ring that the domain does not
+    /// have, a view with a
     /// turn, a zoom, or a centre outside its limits, a picture placement with
     /// a value outside its limits, a view together with a
     /// centre corner or a rotation, a coset fill or
@@ -569,6 +597,17 @@ pub enum ErrorKind {
     /// memory and the time of a render, or the PNG decoder reached its memory
     /// limit.
     LimitExceeded,
+    /// A [ring](crate::HyperbolicModel::Ring) would show a seam, because its
+    /// colours or its pictures match only after a length that is too long for
+    /// accurate arithmetic. The tiling itself repeats after a shorter length,
+    /// so another colouring or arrangement can give a ring, and so can another
+    /// side when the options name one.
+    RingNotClosed,
+    /// The tiling has no [ring](crate::HyperbolicModel::Ring), because it
+    /// repeats along the side only after a length that is too long for
+    /// accurate arithmetic, or along every side when the options name none.
+    /// This holds for every colouring, so another one does not help.
+    RingTooLong,
     /// A buffer does not fit the image: its length does not hold whole rows
     /// or the whole image, or its rows lie outside the image.
     InvalidBuffer,
@@ -667,6 +706,15 @@ enum Detail {
     CornerOutside { corner: u32, corners: usize },
     #[error("the domain has no corner")]
     NoCorner,
+    #[error(
+        "the side {side} is not below the {} of the domain",
+        counted(*sides, "side", "sides")
+    )]
+    SideOutside { side: u32, sides: usize },
+    #[error("the colours or the pictures do not match where the ring closes")]
+    RingNotClosed,
+    #[error("the tiling repeats only after a length that is too long for a ring")]
+    RingTooLong,
     #[error("the domain has no mask polygon")]
     NoMaskPolygon,
     #[error("the map of the pictures onto the tiles cannot be computed, because {0}")]
@@ -769,6 +817,7 @@ mod tests {
     fn errors() -> Vec<(Error, ErrorKind, &'static str)> {
         let mut errors = option_errors();
         errors.extend(centre_errors());
+        errors.extend(ring_errors());
         errors.extend(view_errors());
         errors.extend(picture_placement_errors());
         errors.extend(coset_errors());
@@ -778,6 +827,26 @@ mod tests {
         errors.extend(wythoff_errors());
         errors.extend(whole_face_errors());
         errors
+    }
+
+    fn ring_errors() -> Vec<(Error, ErrorKind, &'static str)> {
+        vec![
+            (
+                Error::side_outside(3, 3),
+                ErrorKind::InvalidOption,
+                "cannot build renderer: the side 3 is not below the 3 sides of the domain",
+            ),
+            (
+                Error::ring_not_closed(),
+                ErrorKind::RingNotClosed,
+                "cannot build renderer: the colours or the pictures do not match where the ring closes",
+            ),
+            (
+                Error::ring_too_long(),
+                ErrorKind::RingTooLong,
+                "cannot build renderer: the tiling repeats only after a length that is too long for a ring",
+            ),
+        ]
     }
 
     fn whole_face_errors() -> Vec<(Error, ErrorKind, &'static str)> {

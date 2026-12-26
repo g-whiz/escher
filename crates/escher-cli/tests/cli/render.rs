@@ -1444,6 +1444,100 @@ fn render_with_a_model_writes_the_bytes_of_the_default_for_a_euclidean_or_spheri
 }
 
 #[test]
+fn render_in_the_ring_uses_the_side_and_the_repeats() {
+    let ring = small_png("ring_default", &["*642", "--model", "ring"]);
+    let given = small_png(
+        "ring_given",
+        &[
+            "*642",
+            "--model",
+            "ring",
+            "--ring-side",
+            "2",
+            "--ring-repeats",
+            "14",
+        ],
+    );
+    assert_eq!(given, ring);
+    for (test, options) in [
+        ("ring_side", ["--ring-side", "1"]),
+        ("ring_repeats", ["--ring-repeats", "5"]),
+        ("ring_one_repeat", ["--ring-repeats", "1"]),
+        ("ring_most_repeats", ["--ring-repeats", "255"]),
+    ] {
+        let mut args = vec!["*642", "--model", "ring"];
+        args.extend(options);
+        assert_ne!(small_png(test, &args), ring, "{options:?}");
+    }
+    let centred = small_png("ring_centre", &["*642", "--model", "ring", "--centre", "1"]);
+    assert_eq!(centred, ring);
+}
+
+#[test]
+fn render_refuses_an_option_of_the_ring_without_the_ring() {
+    for signature in ["*732", "*632", "*532"] {
+        for (option, model) in [("--ring-side", "disk"), ("--ring-repeats", "band")] {
+            let stderr = failure_with_no_file_change(
+                "render",
+                "ring_option_alone",
+                &[signature, "--model", model, option, "1"],
+            );
+            let expected =
+                format!("error: cannot render {signature}: {option} needs --model ring\n");
+            assert_eq!(stderr, expected);
+        }
+    }
+}
+
+#[test]
+fn render_says_why_a_ring_is_refused_and_what_can_help() {
+    let colours = vec!["#fff"; 41].join(",");
+    let faces = [
+        "*732",
+        "--wythoff",
+        "111",
+        "--arrangement",
+        "84a",
+        "--colours",
+        &colours,
+    ];
+    for (args, detail) in [
+        (
+            &["*732", "--colouring", "7a", "--ring-side", "3"][..],
+            "\n  caused by: cannot build renderer: the side 3 is not below the 3 sides of the domain",
+        ),
+        (
+            &["*(100)(100)(100)"][..],
+            ": the tiling repeats only after a length that is too long for a ring, so try another --model",
+        ),
+        (
+            &["*(100)(100)(100)", "--ring-side", "1"][..],
+            ": the tiling repeats only after a length that is too long for a ring, so try another --model",
+        ),
+        (
+            &["*(100)(100)2", "--ring-side", "1"][..],
+            ": the tiling repeats along this side only after a length that is too long for a ring, so try another --ring-side",
+        ),
+        (
+            &["*(50)43", "--colouring", "4a", "--ring-side", "1"][..],
+            ": the tiling does not close to a ring in this colouring, so try another --colouring or --ring-side",
+        ),
+        (
+            &faces[..],
+            ": the tiling does not close to a ring in this arrangement, so try another --arrangement",
+        ),
+    ] {
+        let mut all = args.to_vec();
+        all.extend(["--model", "ring"]);
+        let stderr = failure_with_no_file_change("render", "ring_refused", &all);
+        assert_eq!(
+            stderr,
+            format!("error: cannot render {}{detail}\n", args[0])
+        );
+    }
+}
+
+#[test]
 fn render_with_the_pixel_border_unit_writes_the_bytes_of_the_default() {
     let default = small_png("border_unit_pixels_default", &["*732"]);
     let pixels = small_png(

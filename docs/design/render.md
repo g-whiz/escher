@@ -8,7 +8,7 @@
 
 ## 1. Scope
 
-This document specifies the crate `escher-render`, which turns every `FundamentalDomain` that `escher-domain` builds into 8-bit sRGB pixels. It draws a hyperbolic domain in the Poincare disk, the half-plane, the band, or the Klein disk, a Euclidean domain in the plane, and a spherical domain as a lit ball. It also draws the polygon masks and face masks on which a user paints, decodes PNG and JPEG images for fills, and encodes PNG files in memory. Section 4 of the domain design lists the domains with their limits.
+This document specifies the crate `escher-render`, which turns every `FundamentalDomain` that `escher-domain` builds into 8-bit sRGB pixels. It draws a hyperbolic domain in the Poincare disk, the half-plane, the band, the Klein disk, or the ring, a Euclidean domain in the plane, and a spherical domain as a lit ball. It also draws the polygon masks and face masks on which a user paints, decodes PNG and JPEG images for fills, and encodes PNG files in memory. Section 4 of the domain design lists the domains with their limits.
 
 A caller that renders, such as a user interface, needs Section 3.1 for the public interface, Section 3.2 for the bands of rows, Section 4.1 for the options, Sections 5.1, 5.8, 5.9, and 5.16 for the projections, Sections 5.34 and 5.38 for the view and its movements, Section 5.20 for the placement of an image, and Section 5.39 for what lies at a position.
 
@@ -241,7 +241,20 @@ impl Mask {
 pub enum Shading { Phong, Flat }
 
 #[non_exhaustive]
-pub enum HyperbolicModel { Disk, HalfPlane, Band, Klein }
+pub enum HyperbolicModel {
+    Disk,
+    HalfPlane,
+    Band,
+    Klein,
+    Ring { side: Option<u32>, repeats: Option<NonZeroU8> },
+}
+
+pub struct Ring;
+impl Ring {
+    pub fn side(self) -> u32;
+    pub fn repeats(self) -> NonZeroU8;
+    pub fn closing_length(self) -> f64;
+}
 
 #[non_exhaustive]
 pub enum BorderUnit { Pixels, Intrinsic }
@@ -291,6 +304,7 @@ impl Renderer {
     pub fn turned(&self, view: View, angle: f64) -> Option<View>;
     pub fn within_pan_limit(&self, view: View) -> Option<View>;
     pub fn shows(&self, view: View, at: DVec2) -> bool;
+    pub fn ring(&self) -> Option<Ring>;
     pub fn locate(&self, position: DVec2, width: u32, height: u32) -> Option<Location>;
     pub fn picture_outline(&self, colour: u32, width: u32, height: u32) -> Option<Vec<DVec2>>;
     pub fn is_picture_map_ready(&self) -> bool;
@@ -334,7 +348,7 @@ impl Error {
 }
 
 #[non_exhaustive]
-pub enum ErrorKind { InvalidOption, LimitExceeded, InvalidBuffer, Encoding, Decoding, Numerical }
+pub enum ErrorKind { InvalidOption, LimitExceeded, RingNotClosed, RingTooLong, InvalidBuffer, Encoding, Decoding, Numerical }
 
 pub type Result<T> = core::result::Result<T, Error>;
 ```
@@ -362,7 +376,7 @@ RND-94. A change made for another caller, such as the GUI, MUST NOT change any b
 
 A `Renderer` keeps no reference to its domain. Every public type is `Send`, `Sync`, and `'static` (CONC-1 of the coding standard). Every constructor checks its input and never panics, so no caller checks an invariant of a built value.
 
-`Renderer::new` checks the centre corner first (RND-80), then the centre of the view (RND-88), and then the fill against the domain (RND-41, RND-68, RND-76). `Renderer::with_picture_map` also checks that the map was built for an equal domain, before the mask polygon of an image fill. Every other combination of options and domain is valid.
+`Renderer::new` checks the centre corner first (RND-80), then the centre of the view (RND-88), and then the fill against the domain (RND-41, RND-68, RND-76). `Renderer::with_picture_map` also checks that the map was built for an equal domain, before the mask polygon of an image fill. A ring is checked last (RND-98). Every other combination of options and domain is valid.
 
 This table states what the signatures do not show:
 
@@ -417,6 +431,7 @@ The crate has these private modules, each a file under `src/`:
 - `fold.rs`: `Fold`, `fold`, and the one private fold.
 - `view.rs`: `View`, its limits, and its placement isometry.
 - `screen.rs`: The private screen map, the movements of a view, and the pan limits.
+- `ring.rs`: `Ring`, and the search for the repeat of a ring.
 - `renderer.rs`: `Renderer`, `RenderStats`, the marked points of the tiles, the border tests, the shading, and the colour of a sample and of a pixel.
 - `encode.rs`: `encode_png`.
 
@@ -476,7 +491,8 @@ The screen map takes each sample to a point of the linear model with two screen 
 | --- | --- |
 | The Poincare disk | 5.1 and 5.2 |
 | The half-plane, the band, and the Klein disk | 5.16 |
-| The ring, the bent band, and the star, which are planned | 5.41 to 5.43 |
+| The ring | 5.41 |
+| The bent band and the star, which are planned | 5.42 and 5.43 |
 | The Euclidean plane | 5.8 |
 | The ball | 5.9, with the shading of Section 5.10 |
 
@@ -674,7 +690,7 @@ Condition 3 traces the base of each relator once from each coset and requires th
 
 RND-41. `Renderer::new` MUST return `InvalidOption` for a coset fill built for another side presentation than that of the domain, and for a coset fill with an image fill on a domain without a mask polygon (RND-63), because the colouring does not colour the tiles of that domain, and an image fill takes its value through the mask polygon. Apart from the centre corner (RND-80), the centre of the view (RND-88), the fills of another domain (RND-68, RND-76), and a mask map that cannot be computed (RND-63), it MUST give no other error, because every other combination of options is valid (Section 3.2). It compares side presentations and not domains, so `*2222` with another `aspect` shares every colouring.
 
-RND-37. For `Fill::Cosets`, the renderer MUST give a converged sample that is not a border sample the paint at the index that `colour_of` returns for the side sequence of its fold, and MUST compute the coset colour through `colour_of` only, because a second trace in this crate could read the sequence in another order. RND-36 and RND-41 ensure that every side sequence has a coset colour, so the renderer has no fallback colour and states the invariant as an `expect` whose message starts with `internal error:`.
+RND-37. For `Fill::Cosets`, the renderer MUST give a converged sample that is not a border sample the paint of its coset colour, MUST compute the coset colour of the fold through `colour_of` only, and for a ring MUST then apply only the coset permutation of the repeat, which `CosetTable::image_by_sides` gives (Section 5.41), because a second trace in this crate could read the sequence in another order. RND-36 and RND-41 ensure that every side sequence has a coset colour, so the renderer has no fallback colour and states the invariant as an `expect` whose message starts with `internal error:`.
 
 The domain itself takes coset colour 0. The first side of the sequence acts last in the element of the tile, so the coset cannot be carried forward through the fold as one number, and the renderer traces the sequence after the fold and the border test. A border sample runs no trace.
 
@@ -755,7 +771,7 @@ The canonical view of each model is the owner's decision `DEC-76`:
 | Band | $2/H$ | $w = v$ | The band position 0 | The lines $w_2 = \pm 1$ lie on the bottom and top edges |
 | Klein | Section 5.1 | $w = v$ | The centre of the Klein disk | A margin $m$ on the shorter side |
 
-The centre of the image is then the image of the centre of the disk in every model. At another zoom, the position $v$ is magnified about the centre of the image, so the edges of the model no longer lie on those of the image. A wider image shows more of the half-plane or the band along the first axis.
+The centre of the image is then the image of the centre of the disk in each of these models. At another zoom, the position $v$ is magnified about the centre of the image, so the edges of the model no longer lie on those of the image. A wider image shows more of the half-plane or the band along the first axis.
 
 RND-51. For the half-plane, the band, and the Klein model, the renderer MUST compute each sample by the steps of this section, and MUST take the disk position and the model Jacobian from `escher-geometry` only, because a second copy of a model map could differ from the one that the tests of `escher-geometry` check.
 
@@ -1117,7 +1133,7 @@ The projection takes geodesics to straight lines (Sections 3.1 and 11.7 of the g
 
 The value of a converged sample that is not a border sample comes from these steps:
 
-1. Compute the coset $a$ = `trace(0, w)` for the side sequence as the word $w = s_{i_1} \cdots s_{i_k}$. This is the forward trace, and not the reversed trace of inverse columns of `colour_of`.
+1. Compute the coset $a$ = `trace(c, w)` for the side sequence as the word $w = s_{i_1} \cdots s_{i_k}$. The start coset $c$ is 0, except in a ring (Section 5.41). This is the forward trace, and not the reversed trace of inverse columns of `colour_of`.
 2. Take the stabilizer element of $a$, the picture $X$ and the word $w_a$, with its flat matrix, which `WholeFaceFill::new` computes once for each coset.
 3. Compute $M_F(x)$. Its fallback, or a whole face without a face mask map, gives the backing colour $b$ of Section 5.20 here, and the background for a solid paint.
 4. The picture point is $q = R_X A_{w_a} M_F(x)$, a point of $Q_X$.
@@ -1125,7 +1141,7 @@ The value of a converged sample that is not a border sample comes from these ste
 
 RND-59 and RND-60 hold for this value. The picture is whole on each face: it neither splits, doubles, nor bends at the mirrors through the centre of the face. It also continues across an edge as the masks laid edge to edge show, for which the two faces must read their common edge alike (`UNV-58`). That the steps give the right point of the picture is `UNV-46` for one picture and `UNV-53` for several.
 
-RND-73. With `Fill::WholeFace`, the renderer MUST compute the value of each sample by the steps of this section, or of Section 5.37, from the folded point, the side sequence, and the fill only, through one private function of `whole_face.rs`, because a picture that the render read through another map would not continue across the edges as the face mask shows.
+RND-73. With `Fill::WholeFace`, the renderer MUST compute the value of each sample by the steps of this section, or of Section 5.37, from the folded point, the side sequence, the start coset, and the fill only, through one private function of `whole_face.rs`, because a picture that the render read through another map would not continue across the edges as the face mask shows.
 
 RND-78. `WholeFaceFill::new` and `WholeFace::render_mask` MUST compute $\psi_X$ from the base word of the picture and from the geometry, the vertices, and the pairings that `WholeFace::new` copied from the domain, reading no render option, and the fill MUST read the image of picture $X$ only through the placement of $Q_X$ of Section 5.32, because the mask and the render must turn a picture by one angle for it to appear the same way up on both.
 
@@ -1175,7 +1191,7 @@ $$P = T(c) \, R(-\theta)$$
 
 | Geometry | Where the renderer applies $P$ |
 | --- | --- |
-| Hyperbolic, in every model | $P x$, $P T_1$, and $P T_2$, after the lift of Section 5.2 or step 5 of Section 5.16 |
+| Hyperbolic, in every model except the ring (RND-99) | $P x$, $P T_1$, and $P T_2$, after the lift of Section 5.2 or step 5 of Section 5.16 |
 | Euclidean | $P x$, $P T_1$, and $P T_2$, after Section 5.8 |
 | Spherical | In Section 5.9, $P V^{\mathsf{T}}$, computed once, takes the place of $V^{\mathsf{T}}$ for a centre corner, and $P$ alone for a `View` |
 
@@ -1315,7 +1331,7 @@ The pan limits keep the samples inside the range of accuracy of Section 6.4. The
 
 | Geometry or model | Pan limit |
 | --- | --- |
-| Hyperbolic, every model | 7. Samples within distance 7.5 of the centre then stay accurate, and in the disk the rest is a ring about a thousandth of the radius wide |
+| Hyperbolic, every model except the ring, which has none (Section 5.41) | 7. Samples within distance 7.5 of the centre then stay accurate, and in the disk the rest is a ring about a thousandth of the radius wide |
 | Band, in addition | $14.5 - \pi W / (2 H z)$ |
 | Euclidean | 65 less half the diagonal of the visible part of the plane |
 | Spherical | None |
@@ -1353,7 +1369,9 @@ Two methods of `WholeFaceFill` need no renderer, so that a caller can place a pi
 
 RND-92. `locate` and `tile_rows` MUST use the screen map, placement, fold, and mask map or face mask map of a rendered sample, and MUST ignore the borders, because a second path could select another tile than the one that the user sees, and a position on a border needs the tile below it.
 
-A `Tile` holds the place in the tiling of one marked point $m$: the centre $C$ of Section 5.23 for a copy of the domain, and the face corner for a face, so all parts of one face give one `Tile`. For the side sequence $i_1, \ldots, i_k$, that place is $g_{i_1}^{-1} \cdots g_{i_k}^{-1} m$, with the pairing of the partner side as each inverse. It does not depend on the view, the model, or the image size, so a `Tile` stays valid when they change.
+A `Tile` holds the place in the tiling of one marked point $m$: the centre $C$ of Section 5.23 for a copy of the domain, and the face corner for a face, so all parts of one face give one `Tile`. For the side sequence $i_1, \ldots, i_k$, that place is $g_{i_1}^{-1} \cdots g_{i_k}^{-1} m$, with the pairing of the partner side as each inverse. It does not depend on the view or the image size, nor on the model unless that is a ring, so a `Tile` stays valid when they change.
+
+A ring shows each tile once in every repeat. The renderer of a ring therefore moves the marked point by whole closing lengths along the line of the ring to the repeat around the first axis. Tiles that lie a closing length apart then count as one tile, and `tile_rows` marks it in all $k$ repeats, also for a tile that another model gave.
 
 Two tiles are equal when their marked points $x$ and $y$ are less than $10^{-3}$ apart. With $d = x - y$, the distance is $\lvert d \rvert$ in the plane and on the sphere, and in the hyperbolic plane
 
@@ -1409,7 +1427,7 @@ A folded point with $x_3 \le 0$ or a coordinate that is not finite also gives th
 
 ### 5.41. Ring
 
-This section is planned for the milestone `H1` of Section 3.2 of `docs/design/roadmap.md`. `HyperbolicModel::Ring` bends the band into a ring, whose outer and inner circles are the edges of the band. It has two parameters, `side` of the type `Option<u32>` and `repeats` of the type `Option<NonZeroU8>`, and `None` means automatic:
+`HyperbolicModel::Ring` bends the band into a ring, whose outer and inner circles are the edges of the band. It has two parameters, `side` of the type `Option<u32>` and `repeats` of the type `Option<NonZeroU8>`, and `None` means automatic:
 
 | Parameter | Meaning | Accepted | Default |
 | --- | --- | --- | --- |
@@ -1418,35 +1436,51 @@ This section is planned for the milestone `H1` of Section 3.2 of `docs/design/ro
 
 The ring closes only when its repeat is a translation along that line that preserves the tiling, the colours, and the pictures. `Renderer::new` looks for it in these steps for the given side, or for every side:
 
-1. Start beside the middle of the side, and move a frame along a curve beside the line, at a small fixed distance inside the domain, in steps shorter than the side. After each step, fold the frame back into the domain and append the applied sides to a word.
-2. When the frame returns to the curve in its first direction, the word names a candidate $T$. Compute $T$ again as the product of the pairings, and its length $L$ from $\operatorname{tr} T = 1 + 2 \cosh L$ for the 3 by 3 matrix. Stop without a result beyond a length of 14.
+1. Start at the middle of the side with the normal of its line and the point on the line, and move the point along the line in steps of a quarter of the side. After each step, fold a point that lies slightly inside the domain beside the line, carry the normal and the point along, and append the applied sides to a word. Put the point back onto the line of the normal, so that rounding does not collect.
+2. When the normal is again that of the side and the direction is the first one, with an even number of reversals, the word names a candidate $T$. Compute $T$ as the product of the pairings, and its length $L$ from $\operatorname{tr} T = 1 + 2 \cosh L$ for the 3 by 3 matrix. Stop without a result beyond a length of 14.
 3. For a coset fill or a whole-face fill, trace the word of $T^{-1}$ from every coset of the table. $j$ is the least power that returns every coset to itself. For every other fill, $j = 1$, because a translation preserves the parity and the face types.
-4. The closing length is $jL$, and the period is $P = 2jL/\pi$.
+4. The closing length is $jL$, and its period along the band is $P = 2jL/\pi$. The plain repeat $L$ has the period $p = 2L/\pi$, so the ring holds $kj$ plain repeats.
 
-RND-97. `Renderer::new` MUST accept a ring only when $T$ preserves orientation and carries the line of the side onto itself in the same direction, each to within $10^{-8}$, when $T^j$ fixes every coset, and when $jL/2$ plus the distance of the first corner of the side from the origin is at most 14.5. Otherwise the ring would show a seam, or its samples would lie outside the range of accuracy.
+RND-97. `Renderer::new` MUST accept a ring only when all of these hold, because the ring would otherwise show a seam, or its samples would lie outside the range of accuracy:
 
-RND-98. When no side gives a ring, or the given one does not, `Renderer::new` MUST return the error kind `RingNotClosed`, which `H1` adds, and MUST NOT draw a ring with a seam (`DEC-147`), because the artist could find the seam only in the finished picture. The kind is separate from `LimitExceeded`, so that a front end can suggest another colouring. A side that the domain does not have gives `InvalidOption`.
+- $T$ preserves orientation and carries the line of the side onto itself in the same direction. Each coordinate of the carried normal in the frame of the side differs from the exact one by at most $\min(64 \varepsilon e^{L + 2d}, 10^{-3})$, with $d$ the distance of the farthest vertex from the origin.
+- The length that the walk covered agrees with $L$ within the same bound.
+- $T^j$ fixes every coset.
+- $jL/2$ plus the distance of the first corner of the side from the origin is at most 14.5.
 
-The first corner of side $i$ is vertex $i - 1$, as `sides()` numbers them. A signature can have a ring in one colouring and none in another. `Renderer::ring` returns the side, the number of repeats, and the closing length in use, and `None` when the renderer draws no ring.
+The first bound grows with the rounding of the walk, which a fixed bound such as $10^{-8}$ would not. Its largest value stays far below the difference between the lines of two different sides. The tests check that with a factor of 8, and that an eighth of the first term gives the same repeats.
+
+RND-98. When no side gives a ring, or the given one does not, `Renderer::new` MUST NOT draw a ring with a seam (`DEC-147`), because the artist could find the seam only in the finished picture. It MUST return one of these kinds, so that a front end suggests only what can help:
+
+| Kind | When | What can help |
+| --- | --- | --- |
+| `RingNotClosed` | The tiling repeats along at least one of the sides tried within the limits of RND-97, but its colours or pictures do not | Another colouring or arrangement, or another side when one was given |
+| `RingTooLong` | The tiling itself does not repeat within the limits along any side tried, whatever its colours are | Another side when one was given and the tiling repeats within the limits along some side, and otherwise another model |
+| `InvalidOption` | The domain does not have the given side | A side of the domain |
+
+A signature can have a ring in one colouring and none in another.
+
+The first corner of side $i$ is vertex $i - 1$, as `sides()` numbers them. `Renderer::ring` returns the side, the number of repeats, and the closing length in use, and `None` when the renderer draws no ring.
 
 The ring has the scale and the margin of the disk. A sample is mapped in these steps:
 
-1. Turn the screen point $v$ of Section 5.16 by $-(\pi/2 + \theta)$, with the turn $\theta$ of the `View`, so that the first corner of the side is at the top of the ring at the turn 0.
-2. Call `hyperbolic::disk_from_ring` with $P$ and $k$ (Section 7.8 of the geometry design). On `None` the sample is an outside sample.
+1. Turn the screen point $v$ of Section 5.16 by $2\pi s/(kjL) - \pi/2 - \theta$, with the turn $\theta$ of the `View` and the signed distance $s$ along the line from its point nearest to the origin to the first corner of the side. The first corner is then at the top of the ring at the turn 0.
+2. Call `hyperbolic::disk_from_ring` with the plain period $p$ and $kj$ repeats (Section 7.8 of the geometry design), which also returns the number $r$ of the plain repeat. On `None` the sample is an outside sample.
 3. Follow steps 4 and 5 of Section 5.16.
-4. Apply the orientation-preserving isometry that takes the first axis of the disk to the line of the side and the centre of the disk to its first corner, with the domain toward the outer circle. An isometry that reverses the orientation would mirror the tiling.
+4. Apply the orientation-preserving isometry that takes the first axis of the disk to the line of the side and the centre of the disk to the point of the line nearest to the origin, with the domain toward the outer circle. The samples then stay as near the origin as the line allows. An isometry that reverses the orientation would mirror the tiling.
+5. With $m = r \bmod j$, a coset fill takes the coset colour of the fold through the permutation of $T^m$, and a whole-face fill starts the trace of Section 5.31 at the coset `trace(0, T^m)`. The result is that of the word of $T$ put $m$ times before the side sequence, so the colours of the plain repeats follow each other as in the unbroken tiling. `Renderer::new` computes the permutations once.
 
-RND-99. For a ring, the renderer MUST ignore the centre of the `View` and MUST NOT apply the placement of Section 5.34, because any other place of the tiling opens the ring. The centre stays in the `View`, so the disk shows the same place again.
+RND-99. For a ring, the renderer MUST ignore the centre of the `View` and MUST NOT apply the placement of Section 5.34, because any other place of the tiling opens the ring. A centre corner has no effect either. The centre stays in the `View`, so the disk shows the same place again.
 
 A movement of Section 5.38 changes only the turn and the zoom of a ring:
 
-- `dragged` adds the angle that the pointer sweeps about the centre of the image. The point under the pointer follows only around the ring.
+- `dragged` adds the angle that the pointer sweeps about the centre of the image. The point under the pointer follows only around the ring. It returns `None` when either position lies in the hole or outside the ring.
 - `zoomed` magnifies about the centre of the image and does not hold the point at `at`.
 - `within_pan_limit` returns the given view.
 
 The model Jacobian carries the scale factor of the ring into the screen tangents, as in Section 5.16, so borders and antialiasing need no rule of their own. RND-52 and RND-53 hold for this model too.
 
-The tests compare each pixel with the reference, as the layer "Models and intrinsic borders" does. They also compare the ring with itself turned by $2\pi/k$, check the colours on both sides of the cut, and check that a colouring that does not close is refused.
+The tests compare the colours with the unbroken line in the reference, the ring with itself turned by one repeat, and the tiles and pictures on both sides of every cut between plain repeats. They also move the cut, check the repeats of every side against the reference, and check both refusals.
 
 ### 5.42. Bent Band and Star
 
@@ -1674,7 +1708,8 @@ RND-18. `Display` for `Error` MUST be `cannot `, the operation, `: `, and the te
 | `InvalidOption`, `LimitExceeded` | `build render options` | A value outside the accepted values of Section 4.1 |
 | `InvalidOption` | `build view` | A turn or a zoom outside the table of Section 5.34 (RND-88) |
 | `InvalidOption` | `build coset fill` | A condition of Section 5.12 fails |
-| `InvalidOption` | `build renderer` | A centre corner that the domain does not have (RND-80), a centre of the view outside the table of Section 5.34 (RND-88), a fill of another domain or side presentation (RND-41, RND-68, RND-76), a `PictureMap` of another domain, or an image fill on a domain without a mask polygon (RND-41) |
+| `InvalidOption` | `build renderer` | A centre corner that the domain does not have (RND-80), a centre of the view outside the table of Section 5.34 (RND-88), a fill of another domain or side presentation (RND-41, RND-68, RND-76), a `PictureMap` of another domain, an image fill on a domain without a mask polygon (RND-41), or a side of a ring that the domain does not have (RND-98) |
+| `RingNotClosed`, `RingTooLong` | `build renderer` | The two refusals of a ring (RND-98) |
 | `Numerical` | `build renderer`, `build masks`, `compute picture map` | The mask map cannot be computed (RND-63). The text names one of three causes: a value that is not finite, a corner in no joined part of the map (Section 5.40), or corners that give no centre or no side |
 | `InvalidOption` | `compute picture map` | `PictureMap::prepare` on a domain without a mask polygon |
 | `InvalidOption` | `build picture placement` | A value outside the table of Section 5.20 |

@@ -3,13 +3,14 @@ use escher_geometry::{euclidean, hyperbolic, spherical};
 use escher_signature::Geometry;
 use glam::{DVec2, DVec3};
 
-use crate::colour::{Colour, Encoding, Fill, decode_table};
+use crate::colour::{Colour, CosetFill, Encoding, Fill, decode_table};
 use crate::error::{Error, Result, TILE_ROWS};
-use crate::fold::{Fold, PointSize, Wall, fold_carrying};
+use crate::fold::{Fold, PointSize, Wall, fold_carrying, side_byte};
 use crate::image::Placement;
 use crate::location::{Location, Tile, Tiles};
-use crate::options::{BorderUnit, RenderOptions, Shading, check_rows};
+use crate::options::{BorderUnit, HyperbolicModel, RenderOptions, Shading, check_rows};
 use crate::picture_map::PictureMap;
+use crate::ring::{Ring, RingPath};
 use crate::screen::{Lift, ScreenMap};
 use crate::texture::Shown;
 use crate::view::View;
@@ -84,6 +85,7 @@ pub struct Renderer {
     shown: Vec<Shown>,
     tiling: Tiling,
     tiles: Tiles,
+    ring: Option<RingPath>,
 }
 
 #[derive(Clone, Debug)]
@@ -170,6 +172,21 @@ fn centre_corner(domain: &FundamentalDomain, position: u32) -> Result<DVec3> {
         .ok_or_else(|| Error::corner_outside(position, vertices.len()))
 }
 
+fn ring_of(domain: &FundamentalDomain, options: &RenderOptions) -> Result<Option<RingPath>> {
+    let HyperbolicModel::Ring { side, repeats } = options.model else {
+        return Ok(None);
+    };
+    if domain.geometry() != Geometry::Hyperbolic {
+        return Ok(None);
+    }
+    let table = match &options.fill {
+        Fill::Cosets(fill) => Some(fill.table()),
+        Fill::WholeFace(fill) => Some(fill.table()),
+        Fill::One(_) | Fill::Parity(_) | Fill::Wythoff(_) => None,
+    };
+    RingPath::new(domain, table, side, repeats).map(Some)
+}
+
 const fn wall_distance(geometry: Geometry) -> fn(DVec3, DVec3) -> f64 {
     match geometry {
         Geometry::Hyperbolic => hyperbolic::wall_distance,
@@ -216,6 +233,17 @@ impl Renderer {
     /// centre of the [`View`] of the options is not a multiple of a point of
     /// the geometry of the domain, or lies farther than 7 from the centre of a
     /// hyperbolic domain or farther than 65 from that of a Euclidean one.
+    ///
+    /// For a [`HyperbolicModel::Ring`](crate::HyperbolicModel::Ring) of a
+    /// hyperbolic domain, it returns an error of kind
+    /// [`ErrorKind::InvalidOption`](crate::ErrorKind::InvalidOption) when the
+    /// domain does not have the side of the ring, of kind
+    /// [`ErrorKind::RingNotClosed`](crate::ErrorKind::RingNotClosed) when a
+    /// ring of the fill would show a seam, and of kind
+    /// [`ErrorKind::RingTooLong`](crate::ErrorKind::RingTooLong) when the
+    /// tiling repeats along the given side, or along every side when the
+    /// options name none, only after a length that is too long for accurate
+    /// arithmetic.
     ///
     /// For a coset fill with an image, it returns an error of kind
     /// [`ErrorKind::Numerical`](crate::ErrorKind::Numerical) when the
@@ -283,23 +311,23 @@ impl Renderer {
                 .collect::<Result<_>>()?,
             Fill::One(_) | Fill::Parity(_) | Fill::Wythoff(_) | Fill::WholeFace(_) => Vec::new(),
         };
-        let walls = domain.sides().iter().map(|&side| Wall::new(side)).collect();
-        let mut renderer = Self::with_walls(walls, domain.geometry(), options);
-        if let Some(corner) = corner {
-            renderer.screen = renderer.screen.centred(corner);
-        }
-        if let Some(view) = view {
-            renderer.screen = renderer.screen.magnified(view.zoom());
-            if let Some(placement) = view.placement() {
-                renderer.screen = renderer.screen.with_placement(placement);
-            }
-        }
-        Ok(Self {
+        let walls = Wall::all(domain);
+        let ring = ring_of(domain, &options)?;
+        let renderer = Self {
             shown,
             tiling,
             tiles: Tiles::new(domain),
-            ..renderer
-        })
+            ring,
+            ..Self::with_walls(walls, domain.geometry(), options)
+        };
+        let mut screen = renderer.home_screen();
+        if let Some(corner) = corner {
+            screen = screen.centred(corner);
+        }
+        if let Some(view) = view {
+            screen = screen.viewed(&view);
+        }
+        Ok(Self { screen, ..renderer })
     }
 
     fn with_walls(walls: Vec<Wall>, geometry: Geometry, options: RenderOptions) -> Self {
@@ -315,6 +343,7 @@ impl Renderer {
             shown: Vec::new(),
             tiling: Tiling::Copies { map: None },
             tiles: Tiles::none(geometry),
+            ring: None,
         }
     }
 
@@ -363,7 +392,9 @@ impl Renderer {
     /// The drag slides the picture without a turn in the Euclidean plane, and
     /// slides and scales it in the half-plane. In the Poincare disk and the
     /// Klein disk it is a translation along a line through the middle of the
-    /// image. The ball turns by the smallest angle. A drag along a loop can
+    /// image. A drag turns the ring by the angle that the pointer sweeps about
+    /// the middle of the image, so the point follows the pointer only around
+    /// the ring. The ball turns by the smallest angle. A drag along a loop can
     /// leave the picture of a hyperbolic or spherical tiling turned.
     ///
     /// Returns `None` when `from` or `to` lies outside the model or the ball,
@@ -374,7 +405,8 @@ impl Renderer {
     /// colour of a wrong tile. The limit is the distance 7 from the centre of
     /// the domain in the hyperbolic plane, and less for a wide or a small
     /// picture of the band. In the Euclidean plane it is 65 less half the
-    /// diagonal of the part that the image shows. The sphere has none.
+    /// diagonal of the part that the image shows. The ring and the sphere have
+    /// none.
     ///
     /// # Examples
     ///
@@ -403,7 +435,8 @@ impl Renderer {
     /// the view of the options has no effect. A zoom outside the range from
     /// 0.25 to 64 becomes the nearest value in it. When `at` lies outside the
     /// model or the ball at the old or the new zoom, the view is magnified
-    /// about the middle of the image instead.
+    /// about the middle of the image instead. A ring is always magnified about
+    /// the middle of the image.
     ///
     /// A centre beyond the pan limit of [`dragged`](Renderer::dragged) at the
     /// new zoom moves straight toward the centre of the domain until it lies
@@ -468,7 +501,8 @@ impl Renderer {
     /// The limit depends on the size of the image and the hyperbolic model, so
     /// a view that one renderer accepts can lie beyond the limit of another.
     /// Use this after a change of either. The view of the options has no
-    /// effect.
+    /// effect. A ring ignores the centre of a view, so it keeps every view as
+    /// it is.
     ///
     /// Returns `None` when [`Renderer::new`] refuses `view` for the domain of
     /// the renderer.
@@ -577,7 +611,7 @@ impl Renderer {
     #[must_use]
     pub fn locate(&self, position: DVec2, width: u32, height: u32) -> Option<Location> {
         let mut sides = Vec::new();
-        let result = self.folded(position, &mut sides)?;
+        let (result, lengths) = self.folded(position, &mut sides)?;
         let point = result.point();
         let (colour, picture) = match &self.options.fill {
             Fill::One(_) => (0, self.mask_position(point, width, height)),
@@ -585,18 +619,54 @@ impl Renderer {
                 usize::from(!result.reversals().is_multiple_of(2)),
                 self.mask_position(point, width, height),
             ),
-            Fill::Cosets(fill) => (fill.coset(&sides), self.mask_position(point, width, height)),
+            Fill::Cosets(fill) => (
+                self.coset(fill, &sides, lengths),
+                self.mask_position(point, width, height),
+            ),
             Fill::Wythoff(fill) => (fill.wythoff().face_of(point), None),
             Fill::WholeFace(fill) => {
                 let face = fill.wythoff().face_of(point);
-                fill.position(face, &sides, point, width, height)
+                fill.position(
+                    self.first_coset(lengths),
+                    face,
+                    &sides,
+                    point,
+                    width,
+                    height,
+                )
             }
         };
         Some(Location::new(
             u32::try_from(colour).unwrap_or(u32::MAX),
             picture,
-            self.tile(point, &sides),
+            self.tile(point, &sides, lengths),
         ))
+    }
+
+    /// Returns the ring that the image shows, with the values that the renderer
+    /// chose where [`HyperbolicModel::Ring`](crate::HyperbolicModel::Ring)
+    /// left them open.
+    ///
+    /// Returns `None` when the options name another model and for a Euclidean
+    /// or spherical domain, which has no hyperbolic model.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use escher_domain::FundamentalDomain;
+    /// use escher_render::{Colour, Fill, HyperbolicModel, RenderOptions, Renderer};
+    /// use escher_signature::Signature;
+    ///
+    /// let domain = FundamentalDomain::build(&"*732".parse::<Signature>()?)?;
+    /// let model = HyperbolicModel::Ring { side: Some(1), repeats: None };
+    /// let options = RenderOptions::builder(Fill::One(Colour::WHITE)).model(model).build()?;
+    /// let ring = Renderer::new(&domain, options)?.ring().ok_or("no ring")?;
+    /// assert_eq!((ring.side(), ring.repeats().get()), (1, 7));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[must_use]
+    pub fn ring(&self) -> Option<Ring> {
+        self.ring.as_ref().map(RingPath::ring)
     }
 
     /// Returns whether [`locate`](Renderer::locate) and
@@ -699,29 +769,51 @@ impl Renderer {
         let width = length(u64::from(self.options.width));
         check_rows(first_row, coverage.len(), width, self.options.height)
             .map_err(|error| error.during(TILE_ROWS))?;
+        let tile = self.on_ring(tile, 0);
         let mut sides = Vec::new();
         for (row, bytes) in (first_row..).zip(coverage.chunks_exact_mut(width)) {
             for (column, byte) in (0..).zip(bytes) {
                 let centre = DVec2::new(f64::from(column) + 0.5, f64::from(row) + 0.5);
                 let shown = self
                     .folded(centre, &mut sides)
-                    .and_then(|result| self.tile(result.point(), &sides));
+                    .and_then(|(result, lengths)| self.tile(result.point(), &sides, lengths));
                 *byte = u8::from(shown == Some(tile));
             }
         }
         Ok(())
     }
 
-    fn folded(&self, position: DVec2, sides: &mut Vec<u8>) -> Option<Fold> {
+    fn folded(&self, position: DVec2, sides: &mut Vec<u8>) -> Option<(Fold, u32)> {
         let lift = self.screen.point_at_pixel(position)?;
         sides.clear();
         let (result, _) = self.fold(&lift, |side| sides.push(side_byte(side)));
-        result.converged().then_some(result)
+        result.converged().then_some((result, lift.lengths))
     }
 
-    fn tile(&self, point: DVec3, sides: &[u8]) -> Option<Tile> {
+    fn coset(&self, fill: &CosetFill, sides: &[u8], lengths: u32) -> usize {
+        let coset = fill.coset(sides);
+        match &self.ring {
+            Some(path) => path.moved(lengths, coset),
+            None => coset,
+        }
+    }
+
+    fn first_coset(&self, lengths: u32) -> u32 {
+        self.ring
+            .as_ref()
+            .map_or(0, |path| path.first_coset(lengths))
+    }
+
+    fn tile(&self, point: DVec3, sides: &[u8], lengths: u32) -> Option<Tile> {
         let mark = self.tiling.mark(point)?;
-        Some(self.tiles.tile(mark, sides))
+        Some(self.on_ring(self.tiles.tile(mark, sides), lengths))
+    }
+
+    fn on_ring(&self, tile: Tile, lengths: u32) -> Tile {
+        match self.ring() {
+            Some(ring) => tile.within_one_repeat(ring, lengths),
+            None => tile,
+        }
     }
 
     fn mask_position(&self, point: DVec3, width: u32, height: u32) -> Option<DVec2> {
@@ -733,7 +825,10 @@ impl Renderer {
     }
 
     pub(crate) fn home_screen(&self) -> ScreenMap {
-        ScreenMap::canonical(&self.options, self.screen.geometry())
+        match self.ring() {
+            Some(ring) => ScreenMap::around(&self.options, ring),
+            None => ScreenMap::canonical(&self.options, self.screen.geometry()),
+        }
     }
 
     fn fill(&self, first_row: u32, pixels: &mut [u8]) -> RenderStats {
@@ -777,7 +872,7 @@ impl Renderer {
         stats.folds = stats.folds.saturating_add(u64::from(result.steps()));
         stats.largest_fold = stats.largest_fold.max(result.steps());
         let colour = if result.converged() {
-            self.converged_colour(result, tangents, sides)
+            self.converged_colour(result, tangents, sides, lift.lengths)
         } else {
             stats.unconverged = stats.unconverged.saturating_add(1);
             self.options.border_colour
@@ -799,14 +894,26 @@ impl Renderer {
         )
     }
 
-    fn converged_colour(&self, result: Fold, tangents: [DVec3; 2], sides: &[u8]) -> Colour {
+    fn converged_colour(
+        &self,
+        result: Fold,
+        tangents: [DVec3; 2],
+        sides: &[u8],
+        lengths: u32,
+    ) -> Colour {
         match &self.options.fill {
             Fill::Wythoff(fill) => match self.face(fill.wythoff(), result.point(), tangents) {
                 Some(face) => fill.colour(face),
                 None => self.options.border_colour,
             },
             Fill::WholeFace(fill) => match self.face(fill.wythoff(), result.point(), tangents) {
-                Some(face) => fill.value(face, sides, result.point(), self.options.background),
+                Some(face) => fill.value(
+                    self.first_coset(lengths),
+                    face,
+                    sides,
+                    result.point(),
+                    self.options.background,
+                ),
                 None => self.options.border_colour,
             },
             Fill::One(_) | Fill::Parity(_) | Fill::Cosets(_)
@@ -822,7 +929,9 @@ impl Renderer {
                     *odd
                 }
             }
-            Fill::Cosets(fill) => self.coset_colour(fill.coset(sides), result.point()),
+            Fill::Cosets(fill) => {
+                self.coset_colour(self.coset(fill, sides, lengths), result.point())
+            }
         }
     }
 
@@ -863,14 +972,6 @@ impl Renderer {
             } => on_intrinsic_border(covectors, point, half_width, distance),
         }
     }
-}
-
-#[expect(
-    clippy::expect_used,
-    reason = "a domain is a polygon of at most eight corners or two copies of one, so it has far fewer than 256 sides"
-)]
-fn side_byte(side: usize) -> u8 {
-    u8::try_from(side).expect("internal error: a side number of a domain fits a byte")
 }
 
 const AMBIENT: f64 = 0.25;
@@ -1015,6 +1116,12 @@ impl RenderStats {
 impl Renderer {
     pub(crate) fn with_screen(mut self, screen: ScreenMap) -> Self {
         self.screen = screen;
+        self
+    }
+
+    pub(crate) fn with_ring_path(mut self, change: impl FnOnce(RingPath) -> RingPath) -> Self {
+        self.ring = self.ring.map(change);
+        self.screen = self.home_screen();
         self
     }
 
@@ -1521,7 +1628,7 @@ mod tests {
             let mut worst = String::new();
             for (domain_index, (text, domain)) in domains.iter().enumerate() {
                 let before = differing;
-                let walls: Vec<Wall> = domain.sides().iter().map(|&side| Wall::new(side)).collect();
+                let walls = Wall::all(domain);
                 let covectors: Vec<_> = walls
                     .iter()
                     .map(|wall| vector(wall.covector().to_array()))
@@ -1648,7 +1755,7 @@ mod tests {
     ) -> PlaneBorders {
         let pixel = screen_map.pixel();
         let mut borders = PlaneBorders::default();
-        let walls: Vec<Wall> = domain.sides().iter().map(|&side| Wall::new(side)).collect();
+        let walls = Wall::all(domain);
         let covectors: Vec<_> = walls
             .iter()
             .map(|wall| vector(wall.covector().to_array()))
@@ -2100,7 +2207,7 @@ mod tests {
             .iter()
             .map(|&text| {
                 let domain = domain(text);
-                let walls: Vec<Wall> = domain.sides().iter().map(|&side| Wall::new(side)).collect();
+                let walls = Wall::all(&domain);
                 let pairings: Vec<_> = domain.sides().iter().map(|side| side.pairing()).collect();
                 (text, walls, pairings, domain.centre())
             })
@@ -2532,7 +2639,7 @@ mod tests {
                 let Fill::WholeFace(fill) = &renderer.options.fill else {
                     panic!("the fill is not a whole-face fill");
                 };
-                fill.value(0, sides, point, renderer.options.background)
+                fill.value(0, 0, sides, point, renderer.options.background)
                     .linear()
             },
         );
