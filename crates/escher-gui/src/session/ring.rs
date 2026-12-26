@@ -72,7 +72,7 @@ impl Session {
     }
 
     pub(crate) fn closing_lines(&self) -> &[u32] {
-        let lines = self.present_lines();
+        let lines = self.ring.lines.as_ref();
         lines.map_or(&[], |lines| lines.sides.as_deref().unwrap_or(&[]))
     }
 
@@ -104,6 +104,9 @@ impl Session {
     }
 
     pub(super) fn follow_line(&mut self, shown: &Shown) {
+        if !self.has_unsaved_work() {
+            return;
+        }
         if let HyperbolicModel::Ring {
             side: side @ Some(_),
             ..
@@ -171,6 +174,7 @@ mod tests {
     use super::super::{
         Action, Command, DragPath, Failure, FrameProblem, Grip, Message, Session, Shown,
     };
+    use crate::look::Look;
     use crate::ring::{AUTOMATIC, Lines, Refusal, is_ring};
     use crate::tiles::{ColouredTiles, Tiles};
 
@@ -306,6 +310,8 @@ mod tests {
     #[test]
     fn line_that_the_picture_does_not_use_returns_to_automatic() {
         let mut session = ring("*732");
+        let saved = session.document().expect("a symmetry is applied");
+        session.mark_saved(saved);
         let other = shown(&session, session.laid, 1.0);
         let used = session.drawn_ring().expect("a ring is shown").side();
         session.choose_line(Some(used));
@@ -317,6 +323,24 @@ mod tests {
         let present = session.model();
         assert!(session.show(shown_again(&other, session.place - 1)));
         assert_eq!(session.model(), present);
+        assert!(session.show(shown_again(&other, session.place)));
+        assert_eq!(session.model(), AUTOMATIC);
+    }
+
+    #[test]
+    fn stored_line_stays_until_a_change_when_the_picture_does_not_use_it() {
+        let mut session = ring("*732");
+        let other = shown(&session, session.laid, 1.0);
+        let used = session.drawn_ring().expect("a ring is shown").side();
+        session.choose_line(Some(used + 1));
+        let stored = session.model();
+        let saved = session.document().expect("a symmetry is applied");
+        session.mark_saved(saved);
+        session.command(Command::TurnLeft);
+        assert!(session.show(shown_again(&other, session.place)));
+        assert_eq!(session.model(), stored);
+        assert!(!session.has_unsaved_work());
+        session.set_look(Look::DEFAULT.with_border(0.0));
         assert!(session.show(shown_again(&other, session.place)));
         assert_eq!(session.model(), AUTOMATIC);
     }
