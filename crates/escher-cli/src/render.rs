@@ -8,8 +8,8 @@ use anyhow::Context as _;
 use escher_domain::{FundamentalDomain, ParameterSpec, ShapeParameters, parameters};
 use escher_group::{ColouringId, SearchBudget};
 use escher_render::{
-    Colour, Fill, Image, Paint, RenderOptions, RenderStats, Renderer, Shading, WholeFace, Wythoff,
-    encode_png,
+    Colour, Fill, Image, Paint, RenderOptions, RenderStats, Renderer, Ring, Shading, WholeFace,
+    Wythoff, encode_png,
 };
 use escher_scene::{
     ChosenColouring, ColouringChoice, ErrorKind, default_colours, parse_colour, picture_count,
@@ -294,11 +294,7 @@ fn refuse_ring_options(task: Task<'_>, args: &RenderArgs) -> anyhow::Result<()> 
 }
 
 fn has_ring_around_a_side(domain: &FundamentalDomain) -> bool {
-    RenderOptions::builder(Fill::One(Colour::BLACK))
-        .model(ModelChoice::Ring.model(None, None))
-        .build()
-        .and_then(|options| Renderer::new(domain, options))
-        .is_ok()
+    Ring::closing_sides(domain, &Fill::One(Colour::BLACK)).is_ok()
 }
 
 fn renderer_error(
