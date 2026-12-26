@@ -8,3 +8,5 @@ mod formulas;
 mod properties;
 #[cfg(test)]
 mod reference;
+#[cfg(test)]
+mod star;
