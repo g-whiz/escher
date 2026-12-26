@@ -1,9 +1,12 @@
+use core::num::NonZeroU8;
+
 use escher_domain::parameters;
 use escher_group::ColouringId;
 use escher_render::{Colour, HyperbolicModel, PicturePlacement, Shading, View};
 use escher_scene::{colour_text, parse_colour};
 use escher_signature::Signature;
 use glam::{DVec2, DVec3};
+use serde::de::Error as _;
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 
@@ -16,7 +19,8 @@ use crate::project::{
 };
 
 const FORMAT: &str = "escher-project";
-const VERSION: u64 = 1;
+const VERSION: u64 = 2;
+const FIRST_VERSION_WITH_RINGS: u64 = 2;
 
 const QUOTED_START: usize = 80;
 const QUOTED_END: usize = 120;
@@ -25,6 +29,7 @@ const ONE: &str = "one";
 const PARITY: &str = "parity";
 const PLAIN: &str = "plain";
 const DEFAULT: &str = "default";
+const RING: &str = "ring";
 const WINDOW: &str = "window";
 const TYPED: &str = "typed";
 const SHADINGS: [(Shading, &str); 2] = [(Shading::Phong, "phong"), (Shading::Flat, "flat")];
@@ -180,6 +185,29 @@ struct ViewText {
     turn: f64,
     zoom: f64,
     model: String,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    ring: Option<Object<RingText>>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RingText {
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    side: Option<u32>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    repeats: Option<NonZeroU8>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -212,6 +240,7 @@ impl Text {
     pub(crate) fn of(project: &Project, entries: &[Option<PictureEntry>]) -> Result<Self> {
         let (look, view, page) = (project.look(), project.view(), project.page());
         let slots = project.slots().iter().zip(entries);
+        let (model, ring) = model_text(project.model())?;
         Ok(Self {
             format: FORMAT.to_owned(),
             version: VERSION,
@@ -230,7 +259,8 @@ impl Text {
                 centre: view.centre().to_array(),
                 turn: view.turn(),
                 zoom: view.zoom(),
-                model: name_of(&MODELS, project.model())?,
+                model,
+                ring,
             }),
             page: Object(page_text(page)),
         })
@@ -268,9 +298,27 @@ impl Text {
             }
             Some(_) => {}
         }
-        serde_json::from_slice::<Object<Self>>(bytes)
-            .map(|Object(text)| text)
-            .map_err(foreign)
+        let Object(text) = serde_json::from_slice::<Object<Self>>(bytes).map_err(foreign)?;
+        match text.problem_of_the_ring() {
+            Some(problem) => Err(foreign(serde_json::Error::custom(problem))),
+            None => Ok(text),
+        }
+    }
+
+    fn has_rings(&self) -> bool {
+        self.version >= FIRST_VERSION_WITH_RINGS
+    }
+
+    fn problem_of_the_ring(&self) -> Option<&'static str> {
+        let Object(view) = &self.view;
+        match (view.model == RING, view.ring.is_some()) {
+            (_, true) if !self.has_rings() => Some("unknown field `ring`"),
+            (true, false) if self.has_rings() => {
+                Some("missing field `ring` beside the model `ring`")
+            }
+            (false, true) => Some("surplus field `ring` beside a model other than `ring`"),
+            _ => None,
+        }
     }
 
     pub(crate) fn pictures(&self) -> impl ExactSizeIterator<Item = Option<&PictureText>> {
@@ -297,7 +345,13 @@ impl Text {
             ),
             view: View::new(DVec3::from_array(view.centre), view.turn, view.zoom)
                 .map_err(|error| Error::invalid("the view is not valid").because(error))?,
-            model: value_of(&MODELS, &view.model, "hyperbolic model")?,
+            model: match &view.ring {
+                Some(Object(RingText { side, repeats })) => HyperbolicModel::Ring {
+                    side: *side,
+                    repeats: *repeats,
+                },
+                None => value_of(&MODELS, &view.model, "hyperbolic model")?,
+            },
             page: Page::new(
                 match &page.shape {
                     NameOr::Name(name) if name == WINDOW => PageShape::Window,
@@ -351,6 +405,15 @@ fn symmetry(text: &SymmetryText) -> Result<Symmetry> {
         )));
     }
     Symmetry::new(signature, shape)
+}
+
+fn model_text(model: HyperbolicModel) -> Result<(String, Option<Object<RingText>>)> {
+    match model {
+        HyperbolicModel::Ring { side, repeats } => {
+            Ok((RING.to_owned(), Some(Object(RingText { side, repeats }))))
+        }
+        _ => Ok((name_of(&MODELS, model)?, None)),
+    }
 }
 
 fn found_text(found: &FoundResult) -> FoundText {

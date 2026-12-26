@@ -51,6 +51,7 @@ mod panel;
 mod preview;
 mod project;
 mod recovery;
+mod ring;
 mod save;
 mod search;
 mod session;

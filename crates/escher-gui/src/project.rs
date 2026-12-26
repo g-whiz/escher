@@ -22,6 +22,7 @@ use crate::mailbox::{Delivery, Mailbox};
 use crate::news::NewsSender;
 use crate::page::Page;
 use crate::recovery::Offer;
+use crate::ring::disk_for_a_ring;
 use crate::save::{Destination, PathKind, Stamp, Stop};
 use crate::setup::Setup;
 use crate::shape::TileShape;
@@ -509,7 +510,7 @@ fn loaded(slots: &[escher_project::Slot], cancel: &Cancel) -> Halting<Vec<Loaded
 fn drawable(symmetry: &Symmetry, view: View, model: HyperbolicModel) -> View {
     let options = RenderOptions::builder(Fill::One(Colour::BLACK))
         .size(1, 1)
-        .model(model)
+        .model(disk_for_a_ring(model))
         .view(view)
         .build();
     let drawn = options.and_then(|options| Renderer::new(&symmetry.domain, options));

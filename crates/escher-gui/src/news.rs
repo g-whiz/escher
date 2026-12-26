@@ -9,6 +9,7 @@ use crate::outline::Trace;
 use crate::painter::Frame;
 use crate::project::{Opened, Saved};
 use crate::recovery::Told;
+use crate::ring::Layouts;
 use crate::search::Finding;
 use crate::session::Failure;
 use crate::symmetry::Symmetry;
@@ -19,6 +20,7 @@ pub(crate) struct News {
     pub(crate) built: Option<(u64, Result<Symmetry, String>)>,
     pub(crate) frame: Option<Result<Frame, Failure>>,
     pub(crate) trace: Option<Trace>,
+    pub(crate) layouts: Option<Layouts>,
     pub(crate) pictures: Vec<files::Opened>,
     pub(crate) finding: Option<Finding>,
     pub(crate) thumbnails: Vec<Thumbnail>,
