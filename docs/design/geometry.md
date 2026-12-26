@@ -524,10 +524,10 @@ GEO-36. `StarMap::locate` MUST return $i$ and $u$, and MUST NOT return $z$ in th
 The factor 64 of GEO-35 is a starting value. The milestone `H3` measures these points for the bent band at 30, 90, and 180 degrees and for every number of arms, and settles the factor and the bounds from the results:
 
 - The largest residual $\lvert f(z) - w \rvert$ of a correct result, and the smallest one of a wrong root.
-- Whether any position is `Undecided` within the distance 8 of the centre, which Section 5.42 of `docs/design/render.md` draws.
+- Whether any position is `Undecided` within the distance 11 of the centre, the greatest length of an arm in Section 5.42 of `docs/design/render.md`.
 - The error of the point of the hyperboloid up to that distance.
 - The time for each call, separately for `Inside` and `Outside`, and from it the time of a half-size grid and of a full pass of the window (GUI-47 of `docs/design/gui.md`).
-- The same times when the search starts from the result of the neighbouring sample. The function gets this start only when the times without it are too long for the window. GEO-35 checks its results in the same way.
+- The same times when the search starts from the result of the previous sample of the same pixel. A start from another pixel would break RND-3 of `docs/design/render.md`. The function gets this start only when the times without it are too long for the window. GEO-35 checks its results in the same way.
 
 The limit on the steps of the path makes every call end. The caller gets the point of the hyperboloid from `StarMap::point`, which computes $1 - \lvert z \rvert^2$ as $2 \operatorname{Re} u - \lvert u \rvert^2$ in the formula of Section 7.2.
 

@@ -116,8 +116,9 @@ This section is planned for the milestones `H2` and `H5` of Section 3.2 of `docs
 | 2 | `H2` | `ring` | `ring`, an object with the optional whole numbers `side` and `repeats`. An absent one is automatic |
 | 3 | `H5` | `bent-band` | `angle`, in whole degrees |
 | 3 | `H5` | `star` | `arms`, a whole number |
+| 3 | `H5` | `bent-band` and `star` | `arm_length`, a whole number |
 
-A field is present exactly when `model` has the name in its row. The ranges are those of Sections 5.41 and 5.42 of `docs/design/render.md`.
+A field is present exactly when `model` has a name in its row. The ranges are those of Sections 5.41 and 5.42 of `docs/design/render.md`. The longer arms of the milestone `H6` widen the range of `arm_length`, so they raise the version again (PRJ-5).
 
 PRJ-12. The reader MUST accept a file of version 1, which release 1.0.0 writes, with exactly the names and fields of that version, and every value MUST keep its meaning, because artists keep their projects. Nothing has to be converted, since the new versions only add. The reader refuses `ring` in a file of version 1 as an unknown name. The committed files of version 1 stay in the tests unchanged.
 
