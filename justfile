@@ -8,7 +8,7 @@ default:
 
 # Run every check: prose, shell, the self-tests of the checkers, spelling, TOML formatting, workflows, references to project documents, and the Rust checks
 [group('checks')]
-check: check-prose check-shell check-commit-message-self-test check-prose-self-test check-rust-comments-self-test check-doc-headings-self-test check-doctest-attributes-self-test check-feature-docs-self-test check-workflow-pins-self-test check-doc-references-self-test check-typos check-toml check-workflows check-workflow-pins check-doc-references check-rust
+check: check-prose check-shell check-commit-message-self-test check-prose-self-test check-rust-comments-self-test check-doc-headings-self-test check-doctest-attributes-self-test check-feature-docs-self-test check-workflow-pins-self-test check-doc-references-self-test pack-release-archive-self-test check-typos check-toml check-workflows check-workflow-pins check-doc-references check-rust
 
 # Check the prose of Markdown files and of Rust documentation comments in the given files, or in every Markdown and Rust file when none are given
 [group('checks')]
@@ -166,9 +166,9 @@ fmt:
     cargo fmt --all -- "${files[@]}"
     taplo fmt
 
-# Run the Rust checks: comments, headings, doctest attributes, feature documentation, formatting, unused and denied dependencies, Clippy, documentation, doctests, and tests
+# Run the Rust checks: comments, headings, doctest attributes, feature documentation, formatting, unused and denied dependencies, licence texts, Clippy, documentation, doctests, and tests
 [group('checks')]
-check-rust: check-rust-comments check-doc-headings check-doctest-attributes check-feature-docs check-fmt check-unused-deps check-deny check-clippy check-doc check-doctest test
+check-rust: check-rust-comments check-doc-headings check-doctest-attributes check-feature-docs check-fmt check-unused-deps check-deny check-licences check-clippy check-doc check-doctest test
 
 # Check that the Rust code of the workspace and every Rust file that git tracks or does not ignore, which includes the files that a crate pulls in with include!, is formatted
 [group('checks')]
@@ -243,6 +243,42 @@ gui:
 check-deny:
     cargo deny check
 
+# Check that every crate in the release archives has its licence texts, for each of the three release targets, which needs network access and builds nothing
+[group('checks')]
+check-licences:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    work="$(mktemp -d)"
+    trap 'rm -rf -- "${work}"' EXIT
+    for target in x86_64-unknown-linux-gnu aarch64-apple-darwin x86_64-pc-windows-msvc; do
+        python3 -I scripts/collect-licences "${target}" "${work}/${target}.txt" escher-cli escher-gui
+    done
+
+# Check that packing a folder twice gives equal archives, and that a symbolic link is refused
+[group('checks')]
+pack-release-archive-self-test:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    work="$(mktemp -d)"
+    trap 'rm -rf -- "${work}"' EXIT
+    for name in escher-linux-test escher-windows-test; do
+        folder="${work}/${name}"
+        mkdir "${folder}"
+        printf 'Source time: 2026-01-02T03:04:05Z\n' >"${folder}/SOURCE.txt"
+        printf 'program\n' >"${folder}/escher"
+        python3 -I scripts/pack-release-archive "${folder}" >/dev/null
+        cat "${folder}".*.sha256 >"${work}/first"
+        touch -d 2001-01-01 "${folder}/escher"
+        python3 -I scripts/pack-release-archive "${folder}" >/dev/null
+        cmp "${work}/first" "${folder}".*.sha256
+        ln -s escher "${folder}/link"
+        if python3 -I scripts/pack-release-archive "${folder}" 2>/dev/null; then
+            printf 'pack-release-archive accepted a symbolic link\n' >&2
+            exit 1
+        fi
+    done
+    printf 'pack-release-archive self-test passed\n'
+
 # Check every file of the repository for spelling mistakes
 [group('checks')]
 check-typos:
@@ -272,3 +308,20 @@ check-msrv:
 [group('rust')]
 coverage:
     cargo llvm-cov nextest --workspace --exclude-from-report escher-reference --all-features --profile default --no-tests=warn --lcov --output-path target/lcov.info
+
+# Build escher and escher-gui in release mode for the present system, and pack them with every licence text into target/release-archives/, beside the SHA-256 checksum of the archive
+[group('release')]
+release-archive:
+    @scripts/release-archive
+
+# Pack a folder of target/release-archives/ into its archive again, and write its SHA-256 checksum, for example after signing a program in it
+[group('release')]
+[no-cd]
+pack-release-archive FOLDER:
+    @python3 -I "{{ justfile_directory() }}/scripts/pack-release-archive" "$1"
+
+# Check the SHA-256 checksum of a release archive, unpack it, run escher, and start escher-gui for some seconds, which needs a display
+[group('release')]
+[no-cd]
+test-release-archive ARCHIVE:
+    @"{{ justfile_directory() }}/scripts/test-release-archive" "$1"

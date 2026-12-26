@@ -1,0 +1,175 @@
+#!/usr/bin/env -S python3 -I
+import json
+import re
+import subprocess
+import sys
+import textwrap
+from pathlib import Path
+from xml.etree import ElementTree
+
+USAGE = """usage: collect-licences TARGET OUTPUT PACKAGE...
+
+Writes to OUTPUT the licence and notice files of every crate from a registry
+that Cargo links into the given workspace packages for the target triple
+TARGET, and the copyright notices inside the Wayland protocol files of these
+crates, from which code is generated.
+Equal texts appear once, under the list of the crates that use them. Files whose
+name starts with LicenseRef- are left out: they are the licences that Slint
+offers beside the GPL, and Escher does not use Slint under them.
+
+The files at the root of a crate, and in a licence folder there, are taken as
+they are. packaging/licences/packages.json holds the rest for each crate at one
+exact version:
+
+  add      texts from packaging/licences/, for a crate that ships none, or for
+           a part of its contents
+  nested   licence files deeper in the crate that are to be included
+  ignored  licence files deeper in the crate that are left out, each with the
+           reason
+
+Exits 1 when a crate has no licence text, when a licence file deeper in a crate
+is not named there or is named there and does not exist, and when packages.json
+names another version of a linked crate than the linked one. Exits 2 on wrong
+usage, when cargo fails, and when a file cannot be read."""
+
+ROOT = Path(__file__).resolve().parent.parent
+SUPPLIED = ROOT / "packaging" / "licences"
+LICENCE = re.compile(
+    r"(.*[-_.])?(licen[cs]es?|copying|unlicense|ofl)([-_.].*)?$", re.IGNORECASE
+)
+NOTICE = re.compile(r"(.*[-_.])?(copyright|notices?)([-_.].*)?$", re.IGNORECASE)
+REFUSED = "LicenseRef-"
+RULE = "=" * 78
+
+
+def cargo(*arguments):
+    return subprocess.run(
+        ["cargo", *arguments], cwd=ROOT, check=True, stdout=subprocess.PIPE, encoding="utf-8"
+    ).stdout
+
+
+def linked_crates(target, packages):
+    selection = [word for package in packages for word in ("-p", package)]
+    tree = cargo(
+        "tree", "--locked", *selection, "--target", target, "--edges", "normal,no-proc-macro",
+        "--prefix", "none", "--no-dedupe", "--format", "{p}",
+    )
+    linked = set()
+    for line in tree.splitlines():
+        if line:
+            name, version = line.split()[:2]
+            linked.add((name, version.removeprefix("v")))
+    metadata = json.loads(
+        cargo("metadata", "--locked", "--format-version", "1", "--filter-platform", target)
+    )
+    return sorted(
+        (
+            crate
+            for crate in metadata["packages"]
+            if crate["source"] and (crate["name"], crate["version"]) in linked
+        ),
+        key=lambda crate: (crate["name"], crate["version"]),
+    )
+
+
+def read(path):
+    try:
+        return path.read_bytes().decode("utf-8").replace("\r\n", "\n")
+    except UnicodeDecodeError as error:
+        raise OSError(f"{path} is not UTF-8 text") from error
+
+
+def licence_files(folder):
+    licences, notices, nested = [], [], set()
+    for path in sorted(folder.rglob("*")):
+        if not path.is_file() or path.suffix == ".rs" or path.name.startswith(REFUSED):
+            continue
+        parts = path.relative_to(folder).parts
+        if LICENCE.match(parts[0]):
+            licences.append(path)
+        elif NOTICE.match(parts[0]):
+            notices.append(path)
+        elif any(LICENCE.match(part) or NOTICE.match(part) for part in parts[1:]):
+            nested.add("/".join(parts))
+    return licences, notices, nested
+
+
+def protocol_notices(folder):
+    for path in sorted(folder.rglob("*.xml")):
+        if b"<protocol name=" not in path.read_bytes():
+            continue
+        notice = ElementTree.parse(path).findtext("copyright")
+        if notice:
+            yield textwrap.dedent(notice).strip() + "\n"
+
+
+def main(arguments):
+    if arguments and arguments[0] in ("-h", "--help"):
+        print(USAGE)
+        return 0
+    if len(arguments) < 3:
+        print(USAGE, file=sys.stderr)
+        return 2
+    target, output, *packages = arguments
+    supplied = json.loads((SUPPLIED / "packages.json").read_text(encoding="utf-8"))
+    crates = linked_crates(target, packages)
+    if not crates:
+        print(f"collect-licences: found no crate linked for {target}", file=sys.stderr)
+        return 1
+
+    problems = []
+    labels = {f"{crate['name']}@{crate['version']}" for crate in crates}
+    names = {crate["name"] for crate in crates}
+    for label in sorted(supplied):
+        name = label.partition("@")[0]
+        if name in names and label not in labels:
+            problems.append(f"packages.json names {label}, but another version is linked")
+
+    users = {}
+    for crate in crates:
+        label = f"{crate['name']}@{crate['version']}"
+        folder = Path(crate["manifest_path"]).parent
+        entry = supplied.get(label, {})
+        added = [SUPPLIED / name for name in entry.get("add", [])]
+        wanted = entry.get("nested", [])
+        named = {*wanted, *entry.get("ignored", {})}
+        licences, notices, nested = licence_files(folder)
+        if not licences and not added:
+            problems.append(f"{label} has no licence text ({crate['repository']})")
+        for name in sorted(nested - named):
+            problems.append(f"{label} holds {name}, which packages.json does not name")
+        for name in sorted(named - nested):
+            problems.append(f"packages.json names {name}, which {label} does not hold")
+        paths = licences + added + notices + [folder / name for name in wanted if name in nested]
+        for text in [*map(read, paths), *protocol_notices(folder)]:
+            crates_of_text = users.setdefault(text, [])
+            if label not in crates_of_text:
+                crates_of_text.append(label)
+    if problems:
+        for problem in problems:
+            print(f"collect-licences: {problem}", file=sys.stderr)
+        return 1
+
+    lines = [
+        "Escher contains the crates below. Each line gives the licences that the",
+        "crate offers. The texts of the licences and the notices follow the list.",
+        "",
+    ]
+    lines += [
+        f"{crate['name']} {crate['version']}: {crate['license']}" for crate in crates
+    ]
+    for text, crates_of_text in sorted(users.items(), key=lambda item: item[1]):
+        lines += ["", RULE, *(label.replace("@", " ") for label in crates_of_text), RULE, "", text]
+    Path(output).write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+    print(f"collect-licences: {len(crates)} crates, {len(users)} texts for {target}")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except subprocess.CalledProcessError as error:
+        print(f"collect-licences: {' '.join(error.cmd[:2])} failed", file=sys.stderr)
+    except (OSError, ValueError, ElementTree.ParseError) as error:
+        print(f"collect-licences: {error}", file=sys.stderr)
+    sys.exit(2)

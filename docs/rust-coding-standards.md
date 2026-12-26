@@ -708,7 +708,7 @@ impl StdError for Error {
 pub type Result<T> = std::result::Result<T, Error>;
 ```
 
-**ERR-2.** Do not return `anyhow::Error`, `Box<dyn Error>`, `String`, or `()` as the error of a public function in a library crate, and do not expose a type from a dependency in the public error. Reason: a type-erased error takes away the caller's ability to inspect it, and a foreign type in the error makes every upgrade of that dependency a breaking change. [IR-56] [IR-2] [IR-32] [IR-86] [S-10] The rule on foreign types covers external crates only, because the crates of the workspace share one version.
+**ERR-2.** Do not return `anyhow::Error`, `Box<dyn Error>`, `String`, or `()` as the error of a public function in a library crate, and do not expose a type from a dependency in the public error. Reason: a type-erased error takes away the caller's ability to inspect it, and a foreign type in the error makes every upgrade of that dependency a breaking change. [IR-56] [IR-2] [IR-32] [IR-86] [S-10] The rule on foreign types covers external crates only, because the library crates of the workspace share one version.
 
 **ERR-3.** Attach the failed operation at each fallible call site, with `map_err` or a constructor of the crate's `Error`, and implement `From<Other> for Error` only when the conversion loses nothing that the call site knows.
 

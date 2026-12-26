@@ -1,0 +1,204 @@
+{
+  "block2@0.5.1": {
+    "add": [
+      "objc2-mit.txt"
+    ]
+  },
+  "block2@0.6.2": {
+    "add": [
+      "objc2-mit.txt",
+      "objc2-notes.txt"
+    ]
+  },
+  "clipboard-win@5.5.0": {
+    "add": [
+      "clipboard-win.txt"
+    ]
+  },
+  "dispatch2@0.3.1": {
+    "add": [
+      "objc2-mit.txt",
+      "objc2-notes.txt"
+    ]
+  },
+  "dispatch@0.2.0": {
+    "add": [
+      "objc2-mit.txt"
+    ]
+  },
+  "fontdb@0.24.0": {
+    "ignored": {
+      "tests/fonts/LICENSE.txt": "Only the tests of the crate use these fonts."
+    }
+  },
+  "i-slint-common@1.19.1": {
+    "ignored": {
+      "sharedfontique/Inter-VariableFont.ttf.license": "The font is compiled in for WebAssembly and QNX only."
+    }
+  },
+  "lyon_algorithms@1.0.22": {
+    "add": [
+      "lyon.txt"
+    ]
+  },
+  "lyon_extra@1.1.0": {
+    "add": [
+      "lyon.txt"
+    ]
+  },
+  "lyon_geom@1.0.20": {
+    "add": [
+      "lyon.txt"
+    ]
+  },
+  "lyon_path@1.0.19": {
+    "add": [
+      "lyon.txt"
+    ]
+  },
+  "objc-sys@0.3.5": {
+    "add": [
+      "objc2-mit.txt"
+    ]
+  },
+  "objc2-app-kit@0.2.2": {
+    "add": [
+      "objc2-mit.txt"
+    ]
+  },
+  "objc2-app-kit@0.3.2": {
+    "add": [
+      "objc2-mit.txt",
+      "objc2-notes.txt"
+    ]
+  },
+  "objc2-core-foundation@0.3.2": {
+    "add": [
+      "objc2-mit.txt",
+      "objc2-notes.txt"
+    ]
+  },
+  "objc2-core-graphics@0.3.2": {
+    "add": [
+      "objc2-mit.txt",
+      "objc2-notes.txt"
+    ]
+  },
+  "objc2-core-text@0.3.2": {
+    "add": [
+      "objc2-mit.txt",
+      "objc2-notes.txt"
+    ]
+  },
+  "objc2-encode@4.1.0": {
+    "add": [
+      "objc2-mit.txt",
+      "objc2-notes.txt"
+    ]
+  },
+  "objc2-foundation@0.2.2": {
+    "add": [
+      "objc2-mit.txt"
+    ]
+  },
+  "objc2-foundation@0.3.2": {
+    "add": [
+      "objc2-mit.txt",
+      "objc2-notes.txt"
+    ]
+  },
+  "objc2-metal@0.3.2": {
+    "add": [
+      "objc2-mit.txt",
+      "objc2-notes.txt"
+    ]
+  },
+  "objc2-quartz-core@0.3.2": {
+    "add": [
+      "objc2-mit.txt",
+      "objc2-notes.txt"
+    ]
+  },
+  "objc2-uniform-type-identifiers@0.3.2": {
+    "add": [
+      "objc2-mit.txt",
+      "objc2-notes.txt"
+    ]
+  },
+  "objc2@0.5.3": {
+    "add": [
+      "objc2-mit.txt"
+    ]
+  },
+  "objc2@0.6.5": {
+    "add": [
+      "objc2-mit.txt",
+      "objc2-notes.txt"
+    ]
+  },
+  "profiling@1.0.18": {
+    "add": [
+      "profiling.txt"
+    ]
+  },
+  "read-fonts@0.41.0": {
+    "add": [
+      "adobe-glyph-list.txt"
+    ]
+  },
+  "read-fonts@0.47.0": {
+    "add": [
+      "adobe-glyph-list.txt"
+    ]
+  },
+  "rfd@0.18.0": {
+    "nested": [
+      "src/backend/xdg_desktop_portal/window_identifier/LICENSE"
+    ]
+  },
+  "sctk-adwaita@0.10.1": {
+    "add": [
+      "cantarell.txt"
+    ]
+  },
+  "slint@1.19.1": {
+    "add": [
+      "fluentui-system-icons.txt"
+    ]
+  },
+  "spirv@0.4.0+sdk-1.4.341.0": {
+    "add": [
+      "spirv.txt"
+    ]
+  },
+  "taffy@0.15.1": {
+    "add": [
+      "taffy.txt"
+    ]
+  },
+  "tracing-core@0.1.37": {
+    "nested": [
+      "src/spin/LICENSE"
+    ]
+  },
+  "ttf-parser@0.25.1": {
+    "ignored": {
+      "tests/fonts/colr_1_LICENSE": "Only the tests of the crate use this font."
+    }
+  },
+  "wayland-protocols-plasma@0.3.12": {
+    "nested": [
+      "plasma-wayland-protocols/COPYING.LIB",
+      "plasma-wayland-protocols/LICENSES/BSD-3-Clause.txt",
+      "plasma-wayland-protocols/LICENSES/CC0-1.0.txt",
+      "plasma-wayland-protocols/LICENSES/LGPL-2.1-or-later.txt",
+      "plasma-wayland-protocols/LICENSES/MIT-CMU.txt",
+      "plasma-wayland-protocols/LICENSES/MIT.txt"
+    ]
+  },
+  "wayland-protocols@0.32.13": {
+    "nested": [
+      "protocols/COPYING"
+    ]
+  }
+}

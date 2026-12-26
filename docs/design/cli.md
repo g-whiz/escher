@@ -149,7 +149,7 @@ The help constants in `args` and the snapshots of the help hold the help text. T
 
 The arguments that `render` and `render-masks` share come from one flattened struct, so explicit display orders keep the options of the fill together and those of the view and the ball last.
 
-CLI-4. `escher --version` and `escher -V` MUST write the package name, one space, the package version, and a newline to standard output, such as `escher-cli 0.1.0`, and return `Success`, because a script may read it.
+CLI-4. `escher --version` and `escher -V` MUST write the package name, one space, the package version, and a newline to standard output, such as `escher-cli 1.0.0`, and return `Success`, because a script may read it.
 
 ### 4.3. The `info` Command
 

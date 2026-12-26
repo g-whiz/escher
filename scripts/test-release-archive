@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+usage() {
+    cat <<'EOF'
+usage: test-release-archive ARCHIVE
+
+Checks ARCHIVE against the SHA-256 checksum in the file beside it, unpacks it
+into a temporary folder, runs escher info and a small escher render, and starts
+escher-gui, which has to keep running for some seconds and to report no error.
+On Windows, a program whose window failed keeps running behind a message box, so
+its error output counts too. The window needs a display, and it keeps its
+recovery files in the temporary folder.
+EOF
+}
+
+die() {
+    printf 'test-release-archive: %s\n' "$*" >&2
+    exit 1
+}
+
+if [[ $# -ne 1 || "$1" == "-h" || "$1" == "--help" ]]; then
+    usage
+    [[ $# -eq 1 ]] && exit 0
+    exit 2
+fi
+
+readonly SECONDS_OPEN=8
+file="$(basename "$1")"
+source_folder="$(cd "$(dirname "$1")" && pwd)"
+
+work="$(mktemp -d)"
+window=""
+cleanup() {
+    if [[ -n "${window}" ]]; then
+        kill "${window}" 2>/dev/null || true
+        for _ in {1..10}; do
+            kill -0 "${window}" 2>/dev/null || break
+            sleep 1
+        done
+        kill -KILL "${window}" 2>/dev/null || true
+    fi
+    rm -rf -- "${work}" || printf 'test-release-archive: cannot remove %s\n' "${work}" >&2
+}
+trap cleanup EXIT
+
+checksum=(sha256sum)
+command -v sha256sum >/dev/null 2>&1 || checksum=(shasum -a 256)
+(cd "${source_folder}" && "${checksum[@]}" --check "${file}.sha256")
+case "${file}" in
+    *.tar.gz)
+        tar -xzf "${source_folder}/${file}" -C "${work}"
+        folder="${work}/${file%.tar.gz}"
+        ;;
+    *.zip)
+        python3 -I -m zipfile -e "${source_folder}/${file}" "${work}"
+        folder="${work}/${file%.zip}"
+        ;;
+    *) die "${file} is neither a .tar.gz nor a .zip file" ;;
+esac
+
+for text in SOURCE.txt LICENSE.txt LICENCES-CRATES.txt LICENCES-RUST.html; do
+    [[ -s "${folder}/${text}" ]] || die "the archive has no ${text}"
+done
+"${folder}/escher" info '*642'
+"${folder}/escher" render '*642' --size 64x64 -o "${work}/tiling.png"
+[[ "$(head -c 4 "${work}/tiling.png" | tail -c 3)" == "PNG" ]] || die "escher render wrote no PNG file"
+
+mkdir "${work}/home"
+export HOME="${work}/home" XDG_STATE_HOME="${work}/home/state" LOCALAPPDATA="${work}/home/local"
+log="${work}/window.log"
+if [[ -d "${folder}/Escher.app" ]]; then
+    codesign --verify --strict --verbose=2 "${folder}/Escher.app"
+    open -n --stderr "${log}" --env "HOME=${HOME}" "${folder}/Escher.app"
+    sleep 2
+    window="$(pgrep -f "$(basename "${work}")/.*/MacOS/escher-gui" || true)"
+    [[ -n "${window}" ]] || die "Escher.app did not start: $(cat "${log}")"
+else
+    "${folder}/escher-gui" 2>"${log}" &
+    window="$!"
+fi
+sleep "${SECONDS_OPEN}"
+if ! kill -0 "${window}" 2>/dev/null; then
+    status="unknown"
+    if [[ ! -d "${folder}/Escher.app" ]]; then
+        status=0
+        wait "${window}" || status="$?"
+    fi
+    window=""
+    die "escher-gui stopped within ${SECONDS_OPEN} seconds, exit status ${status}: $(cat "${log}")"
+fi
+cat "${log}"
+if grep -Eq '^error: |panicked at' "${log}"; then
+    die "escher-gui reported an error or a panic"
+fi
+printf 'test-release-archive: %s passed\n' "${file}"

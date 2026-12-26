@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Escher
+Comment=Create symmetry-based graphics
+Exec=escher-gui
+Terminal=false
+Categories=Graphics;

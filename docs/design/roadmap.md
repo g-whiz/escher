@@ -65,16 +65,33 @@ Every release needs these before it ships, the first two by the owner's decision
 
 ### 3.1. Release 1: The Window
 
-This release has the window application of `docs/design/gui.md` and, as the planning proposes, the command-line tool. By the owner's decision, it ships as binaries for Linux, macOS, and Windows on the releases page of the repository on GitHub, and in no store for now. The owner signs the binaries with their own key, outside the workflows, which read no secret (TOOL-22 of `docs/design/tooling.md`). These parts are still missing:
+This release has the window application of `docs/design/gui.md` and, as the planning proposes, the command-line tool. By the owner's decision, it ships as binaries for Linux, macOS, and Windows on the releases page of the repository on GitHub, and in no store for now.
 
-| Missing | What the documents say |
+The owner also decided these points on 2026-12-25:
+
+- Release 1 has the version number 1.0.0, which `escher-cli` and `escher-gui` carry. By the planning, not by the owner, the library crates share the version 0.1.0, because those that expose `glam` types have to stay below 1.0 (Section 3.5 of `docs/design/architecture.md`).
+- It ships for Linux x86_64, Windows x86_64, and macOS on Apple silicon only.
+- It has an icon, which the owner chooses from suggestions.
+- The bundle identifier on macOS is `ca.0rchard.escher`, from the owner's domain `0rchard.ca`, whose first character is the digit zero.
+- The owner has a signing key and does the signing, outside the workflows, which read no secret (TOOL-22 of `docs/design/tooling.md`). Section 14.10 of that document says how to pack an archive again after signing a program in it.
+
+The archives and their licence texts exist. These parts are still missing:
+
+| Missing | What is known |
 | --- | --- |
-| Trying the window by hand on macOS and Windows | Continuous integration (CI) builds and tests Escher there (Section 14.3 of `docs/design/tooling.md`), but it shows nothing about the file dialogs, Finder and Explorer, a real mouse or trackpad, high-resolution screens, or Intel Macs |
-| The archive for each platform, and the lowest version of the platform that it supports | Nothing. TQ-4 of `docs/design/tooling.md` asks only about publishing the crates. The planning proposes a SHA-256 checksum for each archive. On Apple silicon, macOS runs only signed code, for which an ad hoc signature without a certificate is enough [APPLE-ADHOC] |
-| How a user checks a signature, and where the public key is published | Nothing |
-| The licence texts in each archive, of Escher and of its dependencies | Section 8 of `docs/design/tooling.md` lists the licences. TQ-6 covers the crates only |
+| The icon | No program, bundle, or desktop entry has one |
+| How a user checks a signature, and where the public key is published | Nothing is decided |
+| The changes to `README.md` | Listed below this table |
+| Trying the archives and the window by hand | Section 14.3 of `docs/design/tooling.md` lists what nobody has verified. On macOS and Windows, nobody has used a real mouse or trackpad or a high-resolution screen either |
 
-A signature with a key that Apple or Microsoft does not know does not stop the warnings of macOS and Windows [APPLE-OPEN] [MS-SMARTSCREEN], and Smart App Control of Windows 11 can block the program [MS-SAC]. `README.md` then has to explain how to open Escher, after a test on both systems, because none of this is verified there.
+`README.md` stays as it is until the release, which changes these statements in it:
+
+- Status: that Escher is a proof of concept, that no binary is published, and that everything can change in any commit.
+- Requirements: that Escher supports Linux only, that nobody has used the window on macOS and Windows, and what building needs, which a download does not.
+- Getting Started and Command-Line Tool: the build commands and the path of the built tool, which a download replaces, and the quoting of signatures, which is explained for POSIX shells only.
+- Saving Your Work: that a new version may refuse a project of an older one, and the recovery folder, which is given for Linux only.
+
+A signature with a key that Apple or Microsoft does not know does not stop the warnings of macOS and Windows [APPLE-OPEN] [MS-SMARTSCREEN], and Smart App Control of Windows 11 can block the program [MS-SAC]. With such a key, `README.md` also has to explain how to open Escher, after a test on both systems.
 
 The owner accepted Slint under `GPL-3.0-only`. Section 16.2 of `rust-ecosystem.md` infers from the GNU FAQ that the combined application is then effectively distributed under GPL version 3, while Escher's own source keeps its `-or-later` grant, and its Section 21 lists this as unverified.
 
@@ -148,7 +165,6 @@ The owner names other outputs as a possibility after video, with the examples of
 
 | Question | Recommendation |
 | --- | --- |
-| Which kind of key do you want to sign with: one that makes a separate signature file, such as a GPG key, or paid certificates that macOS and Windows know? | A key for separate signature files, which needs no paid certificate. The warnings of Section 3.1 then stay |
 | Should release 1 also contain the command-line tool? | Yes, because it exists and is tested |
 | Should the building blocks of Escher (the library crates) be published for other programmers with release 1? | No. Artists do not need them, and publishing them makes later changes harder |
 | When do more symmetries and smoother borders come (Section 4.1)? The first step, `M15`, changes the numbering behind saved colour patterns for some symmetries. If it comes after release 1, older projects with those symmetries need a conversion | `M15` with release 5, which needs it, and the others after that. Doing `M15` before release 1 saves the conversion, but release 1 then waits for mathematics that is still unverified |
@@ -253,7 +269,6 @@ The Lean installer verifies no checksum, and the elan release publishes no check
 
 ### 9.2. Informative References
 
-- [APPLE-ADHOC] Apple, release notes of macOS 11.0.1 on universal apps, title and date not recorded, accessed December 2026, <https://developer.apple.com/documentation/macos-release-notes/macos-big-sur-11_0_1-universal-apps-release-notes>.
 - [APPLE-OPEN] Apple, support page on opening apps safely, title not recorded, 2026-05-27, <https://support.apple.com/en-us/102445>.
 - [MS-SAC] Microsoft, overview of Smart App Control, title not recorded, 2026-10-06, <https://learn.microsoft.com/en-us/windows/apps/develop/smart-app-control/overview>.
 - [MS-SMARTSCREEN] Microsoft, page on SmartScreen reputation, title not recorded, 2026-08-17, <https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation>.

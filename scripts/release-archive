@@ -1,0 +1,95 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+usage() {
+    cat <<'EOF'
+usage: release-archive
+
+Builds escher and escher-gui in release mode for the present system and packs
+them with their licence texts into target/release-archives/, beside a file with
+the SHA-256 checksum of the archive. The folder that the archive holds stays
+there too, so that pack-release-archive can pack it again after a change. While
+it is incomplete, its name ends in .partial.
+
+Runs on Linux x86_64, macOS with Apple silicon, and Windows x86_64.
+EOF
+}
+
+die() {
+    printf 'release-archive: %s\n' "$*" >&2
+    exit 1
+}
+
+if [[ $# -gt 0 ]]; then
+    usage
+    [[ "$1" == "-h" || "$1" == "--help" ]] && exit 0
+    exit 2
+fi
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "${root}"
+
+host="$(rustc -vV)"
+host="${host#*host: }"
+target="${host%%[[:space:]]*}"
+cargo_home="${CARGO_HOME:-${HOME}/.cargo}"
+build_root="${root}"
+suffix=""
+flags=()
+case "${target}" in
+    x86_64-unknown-linux-gnu) ;;
+    aarch64-apple-darwin)
+        export MACOSX_DEPLOYMENT_TARGET=11.0
+        ;;
+    x86_64-pc-windows-msvc)
+        cargo_home="$(cygpath --windows "${cargo_home}")"
+        build_root="$(cygpath --windows "${root}")"
+        suffix=".exe"
+        flags+=("-Ctarget-feature=+crt-static" "-Clink-arg=/Brepro")
+        ;;
+    *) die "no archive is defined for ${target}" ;;
+esac
+flags+=("--remap-path-prefix=${cargo_home}=cargo" "--remap-path-prefix=${build_root}=escher")
+
+package="$(cargo pkgid --locked -p escher-gui)"
+version="${package##*[#@]}"
+library_licences="$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html"
+[[ -f "${library_licences}" ]] || die "the Rust toolchain has no ${library_licences}"
+
+output="${root}/target/release-archives"
+name="escher-${version}-${target}"
+complete="${output}/${name}"
+folder="${complete}.partial"
+rm -rf -- "${complete}" "${complete}".*
+mkdir -p "${folder}"
+
+scripts/collect-licences "${target}" "${folder}/LICENCES-CRATES.txt" escher-cli escher-gui
+cp LICENSE "${folder}/LICENSE.txt"
+source_time="$(TZ=UTC git log -1 --date='format-local:%Y-%m-%dT%H:%M:%SZ' --format=%cd)"
+printf '%s\n' \
+    "The source code of Escher ${version} is at https://github.com/g-whiz/escher." \
+    "Source time: ${source_time}" >"${folder}/SOURCE.txt"
+cp "${library_licences}" "${folder}/LICENCES-RUST.html"
+
+CARGO_ENCODED_RUSTFLAGS="$(IFS=$'\x1f' && printf '%s' "${flags[*]}")" \
+    cargo build --release --locked --target "${target}" -p escher-cli -p escher-gui
+built="${CARGO_TARGET_DIR:-target}/${target}/release"
+install -m 0755 "${built}/escher${suffix}" "${folder}/escher${suffix}"
+
+if [[ "${target}" == *-apple-darwin ]]; then
+    contents="${folder}/Escher.app/Contents"
+    mkdir -p "${contents}/MacOS"
+    install -m 0755 "${built}/escher-gui" "${contents}/MacOS/escher-gui"
+    sed -e "s/@VERSION@/${version}/" -e "s/@MINIMUM_SYSTEM@/${MACOSX_DEPLOYMENT_TARGET}/" \
+        packaging/Info.plist >"${contents}/Info.plist"
+    plutil -lint "${contents}/Info.plist"
+    codesign --force --sign - --timestamp=none "${folder}/Escher.app"
+else
+    install -m 0755 "${built}/escher-gui${suffix}" "${folder}/escher-gui${suffix}"
+fi
+if [[ "${target}" == *-linux-* ]]; then
+    install -m 0644 packaging/escher-gui.desktop "${folder}/escher-gui.desktop"
+fi
+
+mv -- "${folder}" "${complete}"
+scripts/pack-release-archive "${complete}"

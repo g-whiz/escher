@@ -67,6 +67,7 @@ impl Session {
             has_lost_pictures: true,
             ..Symmetry::clone(symmetry)
         }));
+        self.outlined = None;
         self.artwork.settle(&self.arrangements);
         self.source_hold = None;
         self.end_editing();
@@ -93,8 +94,10 @@ impl Session {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use escher_domain::{FundamentalDomain, ShapeParameters};
-    use escher_render::{Colour, RenderOptions, Renderer, View};
+    use escher_render::{Colour, Fill, PictureMap, RenderOptions, Renderer, View};
     use glam::DVec2;
 
     use super::NOT_A_NUMBER;
@@ -380,6 +383,71 @@ mod tests {
         draw(&mut session);
         click(&mut session);
         assert!(session.is_editing());
+    }
+
+    #[test]
+    fn source_stays_but_holds_nothing_until_the_outlines_of_the_shape_are_known() {
+        let mut session = with_pictures("*22222");
+        draw(&mut session);
+        let old = session.source(SIZE).expect("the outline is known");
+        slide(&mut session, 0, 1.5);
+        end_slide(&mut session);
+        let symmetry = session.symmetry().expect("a symmetry is applied").clone();
+        let map = PictureMap::new(&symmetry.domain);
+        let options = RenderOptions::builder(Fill::One(Colour::WHITE)).size(400, 300);
+        let options = options.build().expect("the options are valid");
+        let renderer = Renderer::with_picture_map(&symmetry.domain, options, &map);
+        let renderer = Arc::new(renderer.expect("the domain has a renderer"));
+        for _ in 0..2 {
+            let frame = Shown {
+                renderer: Arc::clone(&renderer),
+                ..shown(&session, session.laid, 1.0)
+            };
+            assert!(session.show(frame));
+            assert_eq!(session.source(SIZE).as_ref(), Some(&old));
+        }
+        click(&mut session);
+        assert!(session.is_editing());
+        let before = session.artwork.clone();
+        let change = |session: &mut Session| {
+            session.scale_picture(60.0);
+            session.act(Action::Drag, |session| session.grab_source(SIZE, MIDDLE));
+            session.act(Action::Drag, |session| {
+                session.drag_source(SIZE, MIDDLE + STEP);
+            });
+            session.act(Action::Drag, Session::release_source);
+        };
+        change(&mut session);
+        assert_eq!(session.artwork, before);
+        map.prepare().expect("the map is finite");
+        assert_ne!(session.source(SIZE), Some(old));
+        change(&mut session);
+        assert_ne!(session.artwork, before);
+    }
+
+    #[test]
+    fn frame_that_lost_its_pictures_hides_the_source_only_for_the_present_shape() {
+        let mut session = with_pictures("*22222");
+        draw(&mut session);
+        let known = session.source(SIZE);
+        assert!(known.is_some());
+        let lost = |session: &Session| Shown {
+            lost_pictures: true,
+            ..shown(session, session.laid, 1.0)
+        };
+        slide(&mut session, 0, 1.5);
+        let late = lost(&session);
+        slide(&mut session, 0, 2.0);
+        assert!(session.show(late));
+        assert_eq!(session.source(SIZE), known);
+        let present = lost(&session);
+        assert!(session.show(present));
+        assert_eq!(session.source(SIZE), None);
+        slide(&mut session, 0, 1.2);
+        assert_eq!(session.slots().pictures(), Pictures::Shown);
+        assert_eq!(session.source(SIZE), None);
+        draw(&mut session);
+        assert!(session.source(SIZE).is_some());
     }
 
     #[test]

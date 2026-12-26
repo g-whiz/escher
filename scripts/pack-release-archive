@@ -1,0 +1,94 @@
+#!/usr/bin/env -S python3 -I
+import gzip
+import hashlib
+import re
+import stat
+import sys
+import tarfile
+import zipfile
+from datetime import datetime
+from pathlib import Path
+
+USAGE = """usage: pack-release-archive FOLDER
+
+Packs FOLDER, which release-archive writes, into an archive beside it, and
+writes the SHA-256 checksum of the archive to a file with the added suffix
+.sha256. A folder for Windows gives a .zip file, and any other a .tar.gz file.
+
+The entries are sorted, belong to no user, and carry the source time that
+SOURCE.txt in FOLDER gives, so equal folders give equal archives, also when one
+is packed again later. An archive that exists is replaced."""
+
+SOURCE_TIME = re.compile(r"^Source time: (\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)$", re.MULTILINE)
+
+
+def mode(path):
+    return 0o755 if path.stat().st_mode & stat.S_IXUSR else 0o644
+
+
+def write_tar(archive, folder, files, moment):
+    with (
+        archive.open("wb") as raw,
+        gzip.GzipFile(filename="", mode="wb", fileobj=raw, mtime=0) as packed,
+        tarfile.open(fileobj=packed, mode="w", format=tarfile.PAX_FORMAT) as tar,
+    ):
+        for path in files:
+            entry = tarfile.TarInfo(path.relative_to(folder.parent).as_posix())
+            entry.size = path.stat().st_size
+            entry.mode = mode(path)
+            entry.mtime = int(moment.timestamp())
+            with path.open("rb") as content:
+                tar.addfile(entry, content)
+
+
+def write_zip(archive, folder, files, moment):
+    with zipfile.ZipFile(archive, "w") as packed:
+        for path in files:
+            name = path.relative_to(folder.parent).as_posix()
+            entry = zipfile.ZipInfo(name, moment.timetuple()[:6])
+            entry.compress_type = zipfile.ZIP_DEFLATED
+            entry.create_system = 3
+            entry.external_attr = (stat.S_IFREG | 0o644) << 16
+            packed.writestr(entry, path.read_bytes())
+
+
+def main(arguments):
+    if arguments and arguments[0] in ("-h", "--help"):
+        print(USAGE)
+        return 0
+    if len(arguments) != 1:
+        print(USAGE, file=sys.stderr)
+        return 2
+    folder = Path(arguments[0]).resolve()
+    if not folder.is_dir():
+        print(f"pack-release-archive: {folder} is not a folder", file=sys.stderr)
+        return 1
+    links = [path for path in folder.rglob("*") if path.is_symlink()]
+    if links:
+        print(f"pack-release-archive: {links[0]} is a symbolic link", file=sys.stderr)
+        return 1
+    source = folder / "SOURCE.txt"
+    found = SOURCE_TIME.search(source.read_text(encoding="utf-8")) if source.is_file() else None
+    if not found:
+        print(f"pack-release-archive: {source} gives no source time", file=sys.stderr)
+        return 1
+    moment = datetime.fromisoformat(found[1].replace("Z", "+00:00"))
+    files = sorted(
+        (path for path in folder.rglob("*") if path.is_file()),
+        key=lambda path: path.relative_to(folder).as_posix(),
+    )
+    if "-windows-" in folder.name:
+        archive = folder.with_name(folder.name + ".zip")
+        write_zip(archive, folder, files, moment)
+    else:
+        archive = folder.with_name(folder.name + ".tar.gz")
+        write_tar(archive, folder, files, moment)
+    digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+    checksum = archive.with_name(archive.name + ".sha256")
+    checksum.write_text(f"{digest}  {archive.name}\n", encoding="ascii", newline="\n")
+    print(f"pack-release-archive: {archive}, {archive.stat().st_size} bytes, SHA-256 {digest}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -8,7 +8,7 @@
 
 ## 1. Scope
 
-This document specifies the `just` recipes, the nextest profile, the git hooks, the custom checkers, the continuous integration (CI) workflow, the cargo-deny policy, publishing readiness, and the requirements on the container image.
+This document specifies the `just` recipes, the nextest profile, the git hooks, the custom checkers, the continuous integration (CI) workflows, the cargo-deny policy, publishing readiness, the release archives, and the requirements on the container image.
 
 Section 4 of `docs/rust-coding-standards.md` owns the lint tables, `clippy.toml`, the list of tools with what each one checks, and the exact command lines (Section 4.8). `AGENTS.md` owns the hard rules and the development workflow.
 
@@ -39,11 +39,12 @@ This document uses the terms of Section 2.2 of `docs/writing-documentation.md` (
 
 ### 3.1. Rules
 
-The `justfile` follows Hard Rule 8 of `AGENTS.md` and has three groups:
+The `justfile` follows Hard Rule 8 of `AGENTS.md` and has four groups:
 
 - `checks`: The checks, their self-tests, and `hooks-install`.
 - `rust`: The recipes that change files, run tests, or start the window application, and are not checks.
 - `git`: `merge` and `worktree-prune`.
+- `release`: The recipes that build, pack, and test a release archive (Section 14.10).
 
 TOOL-6. An agent MUST add each recipe of Section 3.2 with the name, the group, and the membership of `check` that the table gives, and MUST update the table in the same change when one of them has to differ. Agents, hooks, and CI call recipes by name, and a recipe that differs from this table breaks every caller that follows it.
 
@@ -106,6 +107,7 @@ A document that describes this configuration describes the accepted text instead
 | `readme-window` | `rust` | The example `window_image` of `escher-gui` in release mode, which writes `docs/images/window.png`. It draws the window in memory, with pictures that it paints itself, so it needs no display. The text uses the fonts of the system, so the file can differ on another machine | No |
 | `gui` | `rust` | `cargo run --release --locked -p escher-gui`, which opens the window and needs a display | No |
 | `check-deny` | `checks` | The cargo-deny command of Section 4.8 | Through `check-rust` |
+| `check-licences` | `checks` | `scripts/collect-licences` for each of the three targets of the release archives (Section 8.1). It builds nothing and keeps no output | Through `check-rust` |
 | `check-rust-comments` | `checks` | The comment checker of Section 6.2 | Through `check-rust` |
 | `check-doc-headings` | `checks` | The heading checker of Section 6.3 | Through `check-rust` |
 | `check-doctest-attributes` | `checks` | The doctest attribute checker of Section 6.4 | Through `check-rust` |
@@ -113,6 +115,7 @@ A document that describes this configuration describes the accepted text instead
 | `check-workflow-pins` | `checks` | The workflow pin checker of Section 6.8 | Yes |
 | `check-doc-references` | `checks` | The document reference checker of Section 6.9 | Yes |
 | `check-<checker>-self-test`, one for each custom checker and for `check-commit-message` | `checks` | The self-test of the checker (TOOL-15) | Yes |
+| `pack-release-archive-self-test` | `checks` | `scripts/pack-release-archive` on small folders, to check that packing a folder twice gives equal archives and that a symbolic link is refused | Yes |
 | `check-typos` | `checks` | The typos command of Section 4.8 | Yes |
 | `check-toml` | `checks` | The taplo command of Section 4.8 | Yes |
 | `check-workflows` | `checks` | The actionlint command of Section 4.8 | Yes |
@@ -120,8 +123,11 @@ A document that describes this configuration describes the accepted text instead
 | `check-features` | `checks` | The cargo hack command of Section 4.8 for the feature powerset | No, the CI job `ci-only` runs it |
 | `check-msrv` | `checks` | The command of Section 4.8 for the minimum supported Rust version (MSRV) | No, the CI job `ci-only` runs it |
 | `coverage` | `rust` | The cargo llvm-cov command of Section 4.8 with the `default` profile, which writes the LCOV report `target/lcov.info`. It prints no coverage summary, and it is not a gate | No, the CI job `coverage` runs it |
+| `release-archive` | `release` | `scripts/release-archive`, which builds `escher` and `escher-gui` in release mode for the present system and packs them (Section 14.10) | No |
+| `pack-release-archive` | `release` | `scripts/pack-release-archive`, which packs one folder of `target/release-archives/` again (Section 14.10) | No |
+| `test-release-archive` | `release` | `scripts/test-release-archive`, which checks the checksum of one archive, unpacks it, runs `escher`, and starts `escher-gui` for some seconds. It needs a display | No |
 
-`check-commit-message` requires the path of the message file. `merge` requires the branch and passes any further argument to `scripts/merge-branch`. `check-feature-docs` takes the paths of Cargo manifests, and every other custom checker takes the paths of the files to check. Without paths, a checker checks every relevant file (TOOL-14).
+`check-commit-message` requires the path of the message file, `pack-release-archive` that of the folder, and `test-release-archive` that of the archive. `merge` requires the branch and passes any further argument to `scripts/merge-branch`. `check-feature-docs` takes the paths of Cargo manifests, and every other custom checker takes the paths of the files to check. Without paths, a checker checks every relevant file (TOOL-14).
 
 ### 3.3. Aggregate Recipes
 
@@ -294,15 +300,15 @@ Wording about the history of the project is beyond what the checker reads, so it
 
 ## 7. Continuous Integration
 
-### 7.1. Workflow and Jobs
+### 7.1. Workflows and Jobs
 
-One workflow, `.github/workflows/ci.yml`, runs on every push to `main`, on every push to a branch that matches `feature/**`, and on every pull request. A push of a feature branch is how a branch is verified before it merges (Section 14.7). The `pull_request` trigger stays for pull requests from forks (Section 7.2).
+`.github/workflows/ci.yml` checks the code, and `.github/workflows/release-archives.yml` builds and tests the release archives. `ci.yml` runs on every push to `main`, on every push to a branch that matches `feature/**`, and on every pull request. A push of a feature branch is how a branch is verified before it merges (Section 14.7). The `pull_request` trigger stays for pull requests from forks (Section 7.2).
 
-Nothing cancels a run on `main`, so every commit on `main` keeps its own result. For any other git reference, a new push cancels the earlier run for that reference.
+Nothing cancels a run of `ci.yml` on `main`, so every commit on `main` keeps its own result. For any other git reference, a new push cancels the earlier run for that reference.
 
 TOOL-18. A workflow MUST run every check through a `just` recipe and MUST NOT run a check command directly. CI then runs the same commands as the development container, so a check that fails in one place has the same command to reproduce it in the other, except a failure that only macOS or Windows shows. Steps that only prepare a runner, such as installing a tool, are not checks.
 
-Every job except `platforms` runs on the hosted runner `ubuntu-latest`, Linux x86_64:
+Every job of `ci.yml` except `platforms` runs on the hosted runner `ubuntu-latest`, Linux x86_64:
 
 | Job | Runs |
 | --- | --- |
@@ -313,17 +319,24 @@ Every job except `platforms` runs on the hosted runner `ubuntu-latest`, Linux x8
 
 The job `coverage` sets no threshold, so the report informs a reviewer and does not gate a merge. The uploaded report is the only result of the job.
 
+`release-archives.yml` starts only by hand, with `workflow_dispatch`, and has two jobs:
+
+| Job | Runs |
+| --- | --- |
+| `build` | `just release-archive` on `ubuntu-22.04`, `macos-latest`, and `windows-latest`, then the upload of each archive with its checksum, which GitHub keeps for 14 days |
+| `test` | `just test-release-archive` on `ubuntu-22.04`, `ubuntu-latest`, `macos-15`, and `windows-2022`, each with the archive for its system. On Linux, it runs under Xvfb, a virtual X11 display |
+
 CI installs the tools on each runner, because no container image is published for CI to run in. Each job installs only the tools that its recipes need, by one of these routes:
 
 - The stable Rust toolchain, through rustup, which the hosted runners provide.
-- actionlint, through an inline step that verifies the release archive against the checksums file of the same release before it extracts the archive.
+- actionlint, through an inline step that verifies the downloaded archive against the checksums file of the same release before it extracts the archive.
 - Every other tool, through the action `taiki-e/install-action`, which verifies the SHA-256 checksum of each prebuilt binary against the manifest that it carries. The workflow sets `fallback: none`, so the action fails instead of installing a tool by a route that its manifest does not cover.
 
-Every job compiles `escher-gui`. Each job on Linux therefore first installs the system packages `libfontconfig1-dev` and `pkg-config` with apt, which verifies packages against the signed index of the distribution. The macOS and Windows jobs install no system package.
+Every job except `test` compiles `escher-gui`. Each of them on Linux therefore first installs the system packages `libfontconfig1-dev` and `pkg-config` with apt, which verifies packages against the signed index of the distribution. On Linux, `test` installs fontconfig, the X11 libraries that the window needs, and Xvfb in the same way. The macOS and Windows jobs install no system package.
 
 Each route installs the latest version that it provides, as the container image does. A tool in CI can therefore have a different version from the same tool in the development container, and a check can pass in one and fail in the other until both have the same version.
 
-The workflow caches nothing, so no file is restored from a cache. The checkout step sets `persist-credentials: false`, so the token is not left in the git configuration of the runner for later steps.
+The workflows cache nothing, so no file is restored from a cache. The checkout step sets `persist-credentials: false`, so the token is not left in the git configuration of the runner for later steps.
 
 ### 7.2. Workflow Security
 
@@ -391,6 +404,32 @@ cargo update -p flate2 --precise 1.1.9
 
 Section 9 of `docs/design/render.md` states why the crate keeps the pin, and its Section 12.3 keeps a `skip` entry in `deny.toml` as the alternative for the owner to decide.
 
+### 8.1. Licence Texts in the Release Archives
+
+`scripts/collect-licences` writes `LICENCES-CRATES.txt`, which lists every crate from crates.io that Cargo links into the two programs for the target, with its licence expression, and then gives their licence texts. Build dependencies and procedural macros, which only run during the build, are left out. Equal texts appear once.
+
+The script takes the licence and notice files at the root of each crate, the whole of a licence folder there, and the copyright notices inside Wayland protocol files, from which code is generated. It skips files whose name starts with `LicenseRef-`, because they are the licences that Slint offers beside the GPL, under which Escher uses it. A crate that needs anything else has an entry in `packaging/licences/packages.json` for one exact version, with these keys:
+
+| Key | Names |
+| --- | --- |
+| `add` | Texts from `packaging/licences/`, for a crate that ships none or lacks one for a part of its contents |
+| `nested` | Licence files deeper in the crate, which the script includes |
+| `ignored` | Licence files deeper in the crate, which the script leaves out, each with the reason |
+
+The script exits with status 1 in these cases:
+
+- A linked crate has no licence file at its root or in a licence folder there, and none under `add`.
+- A crate holds a nested licence file that `packages.json` does not name, or lacks one that it names.
+- `packages.json` names another version of a linked crate than the linked one.
+
+`just check-licences` runs it for all three targets, so a dependency update that causes one of these failures fails `just check`.
+
+The script cannot tell when a part of a crate, such as an embedded font, has a licence of its own but no licence file that points to it. An agent checks that by hand for each new crate.
+
+The project does not use cargo-about for this. In a trial, version 0.9.3 gave a generic text without the copyright line for crates that ship a licence file, such as `libm`, `dpi`, and the `windows` crates.
+
+An agent that has to add a text takes it from the upstream repository of the crate at the version in `Cargo.lock`, stores it in `packaging/licences/`, and names it in `packages.json`. After an update of such a crate, it compares the text with the upstream one before it changes the version there.
+
 ## 9. Publishing Readiness
 
 This section defines how the repository is kept ready to publish a crate. Whether a crate is published is outside this document.
@@ -421,12 +460,13 @@ The image is not required to provide a toolchain for the declared `rust-version`
 
 Each row is a question that this document leaves open. The design document in the third column answers it, and the change that answers it removes the row.
 
-An assumption to confirm takes a row here too, and the section that relies on it cites its identifier. An identifier is never reused, so the next question takes TQ-12 and the next assumption TA-10.
+An assumption to confirm takes a row here too, and the section that relies on it cites its identifier. An identifier is never reused, so the next question takes TQ-12 and the next assumption TA-11.
 
 | Identifier | Question | Owning design document |
 | --- | --- | --- |
 | TQ-4 | How is a release carried out: which recipe publishes, in which order the crates are published, and where the crates.io token is kept outside the repository? | This document |
 | TQ-6 | How does each published crate carry the text of its licence, which the GPL requires to accompany the work, given that Cargo does not package the root `LICENSE` when a manifest sets only the `license` field? | This document |
+| TA-10 | Windows 10 is the lowest version on which the programs run, because the Rust standard library needs it. No source was read | This document, Section 14.3 |
 | TQ-11 | Some tests are split or use small inputs for a reason that does not apply, because the owner withdrew `DEC-5` of `docs/design/architecture.md`. They are the single cases of Section 10.1 of `docs/design/group.md`, the integration test of `escher-domain` that checks the side order of `22` alone, one case of its test of the side orders of the spherical domains, and the integration tests of `escher-cli` that run one signature or one argument order of a table test on their own. They stay because they cost nothing. Should they be merged into their table tests? | `docs/design/group.md`, `docs/design/domain.md`, and `docs/design/cli.md` |
 
 ## 13. Security Considerations
@@ -456,12 +496,33 @@ This table lists every environment variable that the recipes, the hooks, or the 
 | `INSTA_WORKSPACE_ROOT` | `insta` | `insta` finds the workspace root with `cargo metadata`, through the `cargo` that `CARGO` names. |
 | `ESCHER_UPDATE_GOLDEN` | The golden image tests of `escher-render` | Unset. A golden image test compares its rendering with the committed file. Only the recipe `update-golden` sets it, to `1`, and the test then writes its rendering over the committed file (Section 14.9). |
 | `SLINT_BACKEND` | `escher-gui`, which the recipe `gui` starts | Unset. The application then takes the renderer that Section 10 of `docs/design/gui.md` names. |
-| `XDG_STATE_HOME` and `HOME`, or `LOCALAPPDATA` on Windows | `escher-gui`, which the recipe `gui` starts | They give the recovery folder, as Section 6.8.1 of `docs/design/gui.md` describes. |
+| `XDG_STATE_HOME` and `HOME`, or `LOCALAPPDATA` on Windows | `escher-gui`, which the recipe `gui` starts | They give the recovery folder, as Section 6.8.1 of `docs/design/gui.md` describes. `test-release-archive` sets them to a temporary folder. |
 | `ESCHER_TEST_RECOVERY_FOLDER` | The window tests of `escher-gui` | Unset. Only one test sets it, for the second program that it starts and kills. |
+| `CARGO_HOME` | `release-archive` | `~/.cargo`. The recipe replaces this path in the programs, so that they do not name a folder of the machine that built them. |
+| `CARGO_TARGET_DIR` | `release-archive` | `target`. The recipe takes the built programs from there. The archives always go to `target/release-archives/`. |
+| `CARGO_ENCODED_RUSTFLAGS` | Cargo, in `release-archive` | The recipe sets it for its build, so `RUSTFLAGS` has no effect there. |
+| `MACOSX_DEPLOYMENT_TARGET` | The build of `release-archive` on macOS | The recipe always sets it to `11.0`, and also writes it into `Info.plist`. |
 
 ### 14.3. Platforms and Minimum Supported Rust Version
 
 `just check` runs on Linux x86_64, in the development container and in CI. CI also runs Clippy, the doctests, and the tests on macOS with Apple silicon and on Windows (Section 7.1). Nothing runs on an Intel Mac.
+
+The release archives (Section 14.10) are meant for these systems:
+
+| Archive | Lowest system | Basis | Tested on |
+| --- | --- | --- | --- |
+| Linux x86_64 | A distribution with glibc 2.35 | The build runs on Ubuntu 22.04, which has this version | Ubuntu 22.04 and `ubuntu-latest`, under X11 only |
+| macOS on Apple silicon | macOS 11.0 | `MACOSX_DEPLOYMENT_TARGET` | macOS 15 |
+| Windows x86_64 | Windows 10 | An assumption (TA-10) | Windows Server 2022 |
+
+On Linux, the window loads fontconfig and the libraries of X11 or Wayland and of xkbcommon from the system when it starts, and `libdbus-1` for the file dialogs (Section 10 of `docs/design/gui.md`). A desktop usually has them. The Windows programs link the C runtime statically, so that they do not need the Visual C++ runtime.
+
+Nobody has verified these:
+
+- Windows 10 and 11, and a Windows system without the Visual C++ runtime.
+- macOS 11 to 14.
+- Wayland, with the program of the archive.
+- Starting the programs from Finder or Explorer, the file dialogs, and what Gatekeeper and SmartScreen do with a downloaded archive.
 
 cargo hack always uses the rustup toolchain named exactly like `rust-version` (TOOL-4), and installs it with rustup when it is missing, even when the installed stable toolchain is a later patch release. The first run of `check-msrv` on a machine therefore downloads a toolchain and needs network access.
 
@@ -478,9 +539,12 @@ A failing recipe prints what is wrong. This table lists the failures that need m
 | `check-deny` | The exit status is the sum of 1 for advisories, 2 for bans, 4 for licences, and 8 for sources | Replaces or upgrades the dependency, or records an exception that TOOL-24 or TOOL-26 permits |
 | A custom checker | Exit status 1 is a broken rule at each reported `path:line`. Exit status 2 is a file that cannot be read or a broken setup (Section 6.1) | For status 1, fixes the text as the rule that Section 6 names requires. For status 2, fixes the file or the setup that the message names |
 | `check-doc-references` | As for every custom checker. Exit status 2 can also mean that no document defines a rule identifier (Section 6.9) | For status 1, removes the citation and states what the code needs on its own terms. For status 2, restores the documents under `docs/` |
-| A self-test recipe | A case gave a different output or exit status from the expected one | Fixes the checker, or, when the change to its behaviour is intended, the expected files of the case |
+| The self-test of a checker | A case gave a different output or exit status from the expected one | Fixes the checker, or, when the change to its behaviour is intended, the expected files of the case |
 | `check-typos` | typos found a spelling mistake | Fixes the word, or accepts a correct word in `typos.toml` (TOOL-30) |
 | `check-features`, `check-msrv` | A feature combination does not compile, or the code needs a newer toolchain than `rust-version` | Fixes the code, or raises `rust-version` under TOOL-5 |
+| `check-licences` | Exit status 1 is a licence text that is missing or not accounted for in `packages.json`. Exit status 2 is a failure of cargo, such as a download without network access, or a file that cannot be read | For status 1, follows Section 8.1. For status 2, fixes what the message names |
+| `pack-release-archive-self-test` | Packing a folder twice gave different archives, or a symbolic link was packed | Fixes `scripts/pack-release-archive` |
+| `release-archive` | The build failed, the licence texts are incomplete as for `check-licences`, the toolchain lacks the licence file of the standard library, or no archive is defined for the system | For the licence texts, follows the row of `check-licences`. For the toolchain, installs the one that rustup provides |
 
 Clippy can report a `clippy::cargo_common_metadata` warning again after the manifest has been fixed, because it replays its cached result until a source file of the crate changes. The developer then updates the modification time of a source file of the crate, or cleans the build output of the crate, and runs the check again.
 
@@ -490,17 +554,17 @@ A job that GitHub cancelled before any step ran, with the annotation "The job wa
 
 ### 14.6. Network Access
 
-`just check` needs network access. `check-deny` fetches the advisory database from <https://github.com/RustSec/advisory-db> on every run, and fails with exit status 1 when it cannot. With a database already cached, `cargo deny --offline check` works without network access.
+`just check` needs network access. `check-deny` fetches the advisory database from <https://github.com/RustSec/advisory-db> on every run, and fails with exit status 1 when it cannot. With a database already cached, `cargo deny --offline check` works without network access. `check-licences` reads the crates of all three release targets, so Cargo downloads those that the machine does not have yet.
 
 ### 14.7. Verifying and Merging a Branch
 
 The project opens no pull requests, so a push of the branch is what runs CI on it. The agent follows these steps:
 
 1. It pushes the branch with a plain push, which starts one run for the last commit of the branch.
-2. It reads the run for that exact commit from the run itself, with these commands, in which `<branch>` and `<id>` are placeholders. The first prints the identifier, status, conclusion, and commit of the latest run of the branch, and the second prints each job of the run with its conclusion:
+2. It reads the run for that exact commit from the run itself, with these commands, in which `<branch>` and `<id>` are placeholders. The first prints the identifier, status, conclusion, and commit of the latest run of `ci.yml` for the branch, and the second prints each job of the run with its conclusion:
 
    ```sh
-   gh run list --branch <branch> --limit 1 --json databaseId,status,conclusion,headSha
+   gh run list --workflow ci.yml --branch <branch> --limit 1 --json databaseId,status,conclusion,headSha
    gh run view <id> --json jobs
    ```
 
@@ -529,8 +593,23 @@ A golden image test that fails under `test` writes the rendered image and an ima
 
 The developer never edits a golden file by hand and never sets `ESCHER_UPDATE_GOLDEN` in another recipe, a hook, or a workflow (TEST-14 of the coding standard).
 
+### 14.10. Release Archives
+
+A release archive holds both programs for one system and the licence texts: `LICENSE.txt` of Escher, `LICENCES-CRATES.txt` (Section 8.1), and `LICENCES-RUST.html` of the Rust standard library. `SOURCE.txt` gives the address of the source code and the time of the commit that was built, but not the commit itself. On macOS, the window application is the bundle `Escher.app`, and on Linux, a desktop entry lies beside it. The archive is a `.zip` file for Windows and a `.tar.gz` file otherwise, with its SHA-256 checksum in a file beside it.
+
+`just release-archive` leaves the folder that it packed in `target/release-archives/`. Until the folder is complete, its name ends in `.partial`. After a change in the complete folder, such as signing a program, this command packs it again and replaces the archive and its checksum. The next `just release-archive` for the same version and system deletes the folder, with everything signed in it:
+
+```sh
+just pack-release-archive target/release-archives/<folder>
+```
+
+The entries of an archive are sorted and carry the time in `SOURCE.txt`, so packing an unchanged folder again gives an equal archive. No job builds an archive twice to compare the programs in it.
+
+No program is signed with a key. `Escher.app` has only an ad hoc signature, because macOS on Apple silicon runs only signed code [APPLE-ADHOC]. Section 3.1 of `docs/design/roadmap.md` covers signing.
+
 ## 15. References
 
+- [APPLE-ADHOC] Apple, release notes of macOS 11.0.1 on universal apps, title and date not recorded, accessed December 2026, <https://developer.apple.com/documentation/macos-release-notes/macos-big-sur-11_0_1-universal-apps-release-notes>.
 - [FSF-LIST] Free Software Foundation, "Various Licenses and Comments about Them", section "GPL-Compatible Free Software Licenses", <https://www.gnu.org/licenses/license-list.html>.
 - [RFC2119] Bradner, S., "Key words for use in RFCs to Indicate Requirement Levels", BCP 14, RFC 2119, March 1997, <https://www.rfc-editor.org/info/rfc2119>.
 - [RFC8174] Leiba, B., "Ambiguity of Uppercase vs Lowercase in RFC 2119 Key Words", BCP 14, RFC 8174, May 2017, <https://www.rfc-editor.org/info/rfc8174>.

@@ -168,6 +168,7 @@ impl Session {
         self.entry_refused = false;
         self.end_editing();
         self.laid += 1;
+        self.outlined = None;
         self.change_image();
         self.select_present_number();
     }
@@ -219,11 +220,13 @@ mod tests {
     use crate::gallery::Entry;
     use crate::search::Finding;
     use crate::session::tests::{
-        MIDDLE, SIZE, failure, put_picture, search, session, symmetry, take_polygons,
+        MIDDLE, SIZE, failure, put_picture, search, session, shown, symmetry, take_polygons,
     };
     use crate::session::{Action, DragPath, Message, NextTiles, Session, Shown};
     use crate::tiles::Arrangement;
     use crate::ui::{Command, Grip};
+
+    type Act = fn(&mut Session);
 
     const STEP: DVec2 = DVec2::new(7.0, -4.0);
 
@@ -276,6 +279,44 @@ mod tests {
             .listed()
             .map(|(index, _)| slots.shown_picture(index).is_some())
             .collect()
+    }
+
+    #[test]
+    fn source_of_earlier_tiles_or_of_a_removed_picture_is_never_shown() {
+        let changes: [(&str, Act); 5] = [
+            ("another symmetry", |session| {
+                session.receive_symmetry(symmetry("*632"));
+            }),
+            ("the same symmetry", |session| {
+                session.receive_symmetry(symmetry("*442"));
+            }),
+            ("an earlier symmetry", |session| {
+                let present = session.artwork.signature().cloned();
+                while session.artwork.signature() == present.as_ref() {
+                    assert!(session.undo());
+                }
+            }),
+            ("polygons", |session| {
+                session.choose_tiles(Some(0));
+                search(session);
+                assert!(session.slots().shown_picture(0).is_some());
+            }),
+            ("a removed picture", Session::remove_picture),
+        ];
+        for (name, change) in changes {
+            let mut session = session("*732");
+            session.receive_symmetry(symmetry("*442"));
+            put_picture(&mut session, 0);
+            let frame = shown(&session, session.laid, 1.0);
+            assert!(session.show(frame.clone()));
+            assert!(session.show(frame.clone()));
+            assert!(session.outlined.is_some(), "{name}");
+            assert!(session.source(SIZE).is_some(), "{name}");
+            change(&mut session);
+            assert_eq!(session.source(SIZE), None, "{name}");
+            session.show(frame);
+            assert_eq!(session.source(SIZE), None, "{name}");
+        }
     }
 
     #[test]

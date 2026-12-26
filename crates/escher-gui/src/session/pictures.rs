@@ -255,6 +255,17 @@ impl Session {
             .filter(|shown| self.is_of_present_shape(shown))
     }
 
+    fn outlined(&self) -> Option<&Shown> {
+        self.shown_tiles()
+            .filter(|shown| shown.has_outlines())
+            .or(self.outlined.as_ref())
+    }
+
+    fn present_outlined(&self) -> Option<&Shown> {
+        self.outlined()
+            .filter(|shown| self.is_of_present_shape(shown))
+    }
+
     fn shows_the_place(&self) -> bool {
         self.shown
             .as_ref()
@@ -377,7 +388,8 @@ impl Session {
         let polygon = self
             .edited
             .as_ref()
-            .and_then(|edited| self.polygon(edited.slot));
+            .zip(self.present_outlined())
+            .and_then(|(edited, shown)| self.polygon(shown, edited.slot));
         let Some(middle) = polygon.map(|polygon| mean(&polygon)) else {
             return;
         };
@@ -387,14 +399,12 @@ impl Session {
         });
     }
 
-    fn polygon(&self, slot: usize) -> Option<Vec<DVec2>> {
+    fn polygon(&self, shown: &Shown, slot: usize) -> Option<Vec<DVec2>> {
         let picture = &self.artwork.slots.shown_picture(slot)?.image;
-        let renderer = &self.shown_tiles()?.renderer;
-        if !renderer.is_picture_map_ready() {
-            return None;
-        }
         let colour = u32::try_from(slot).ok()?;
-        let outline = renderer.picture_outline(colour, picture.width(), picture.height())?;
+        let outline = shown
+            .renderer
+            .picture_outline(colour, picture.width(), picture.height())?;
         let fit = self.fit(slot);
         Some(outline.into_iter().map(|corner| corner / fit).collect())
     }
@@ -451,13 +461,13 @@ impl Session {
     pub(crate) fn source(&self, size: DVec2) -> Option<Source> {
         let picture = &self.artwork.slots.shown_picture(self.selected)?.image;
         let [width, height] = [picture.width(), picture.height()];
-        let outline = self.polygon(self.selected)?;
+        let outline = self.polygon(self.outlined()?, self.selected)?;
         Some(Source::new(size, [width, height], outline))
     }
 
     pub(crate) fn grab_source(&mut self, size: DVec2, at: DVec2) {
         self.source_hold = self
-            .present_shape()
+            .present_outlined()
             .and_then(|_| self.source(size))
             .zip(self.artwork.slots.get(self.selected))
             .map(|(source, slot)| source.grab(slot.placement, at));
@@ -560,6 +570,7 @@ mod tests {
     fn window_thread_waits_for_no_picture_map() {
         let mut session = session("*732");
         let symmetry = session.symmetry().expect("a symmetry is applied").clone();
+        session.receive_symmetry(symmetry.clone());
         put_picture(&mut session, 0);
         let options = RenderOptions::builder(Fill::One(Colour::WHITE)).size(400, 300);
         let options = options.build().expect("the options are valid");
@@ -694,7 +705,9 @@ mod tests {
             let slot = session.selected();
             session.place_selected(Some(PicturePlacement::default()));
             session.turn_picture(60.0);
-            let middle = mean(&session.polygon(slot).expect("the tile has a polygon"));
+            let shown = session.shown_tiles().expect("the tiles are shown");
+            let polygon = session.polygon(shown, slot);
+            let middle = mean(&polygon.expect("the tile has a polygon"));
             assert!(shown_at(placement(&session, slot), middle).distance(middle) < 1.0e-6);
             session.scale_picture(-300.0);
             assert!(placement(&session, slot).scale() < 0.8);

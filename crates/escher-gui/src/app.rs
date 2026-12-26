@@ -820,11 +820,13 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use escher_group::SearchBudget;
-    use escher_render::Colour;
+    use escher_render::{Colour, Fill, PictureMap, RenderOptions, Renderer};
     use glam::DVec2;
-    use i_slint_backend_testing::{ElementHandle, init_no_event_loop, mock_elapsed_time};
+    use i_slint_backend_testing::{
+        AccessibleRole, ElementHandle, init_no_event_loop, mock_elapsed_time,
+    };
     use slint::platform::{Key, PointerEventButton, WindowEvent};
-    use slint::{ComponentHandle as _, LogicalPosition, Model as _, SharedString};
+    use slint::{ComponentHandle as _, LogicalPosition, LogicalSize, Model as _, SharedString};
 
     use super::{App, Controller, MainWindow, assemble};
     use crate::files::Chosen;
@@ -832,7 +834,7 @@ mod tests {
     use crate::project::{ProjectFile, Saved};
     use crate::save::{Destination, PathKind, Stamp, Stop};
     use crate::search::Finding;
-    use crate::session::{Action, NextTiles};
+    use crate::session::{Action, NextTiles, Shown};
     use crate::slots::Picture;
     use crate::symmetry::Symmetry;
     use crate::threads::{Cancel, PATIENCE};
@@ -1340,6 +1342,73 @@ mod tests {
         assert_eq!(window.get_message(), "");
         assert_eq!(window.global::<TilesState<'_>>().get_chosen(), 0);
         assert_eq!(window.get_summary(), "*732, hyperbolic plane, 2 colours");
+    }
+
+    #[test]
+    fn placement_field_keeps_the_focus_when_a_frame_has_no_outlines_yet() {
+        init_no_event_loop();
+        let (window, controller) = assemble(None).expect("the window opens");
+        window.show().expect("the window is shown");
+        let send = |event| window.window().dispatch_event(event);
+        send(WindowEvent::Resized {
+            size: LogicalSize::new(1240.0, 820.0),
+        });
+        window.invoke_area_changed();
+        let number = controller
+            .session
+            .borrow_mut()
+            .ask_symmetry(NextTiles::Same);
+        let built = Symmetry::build("o".parse().expect("the signature is valid"));
+        controller.receive(&window, number, built);
+        let picture = Picture::grey("grey.png");
+        controller.change(|session| {
+            let opening = session.open_picture(0).expect("the slot exists");
+            session.receive_picture(0, opening, Ok(picture));
+        });
+        let start = Instant::now();
+        while !window.get_source_shown() {
+            assert!(start.elapsed() < PATIENCE, "no outline");
+            std::thread::sleep(Duration::from_millis(1));
+            window.invoke_news_arrived();
+        }
+        let request = controller.session.borrow().image_request();
+        let request = request.expect("the size is accepted");
+        let field = ElementHandle::find_by_accessible_label(&window, "Right %")
+            .find(|element| element.accessible_role() == Some(AccessibleRole::TextInput));
+        let field = field.expect("the field is shown");
+        let (corner, size) = (field.absolute_position(), field.size());
+        let position =
+            LogicalPosition::new(corner.x + size.width / 2.0, corner.y + size.height / 2.0);
+        let button = PointerEventButton::Left;
+        send(WindowEvent::PointerPressed { position, button });
+        send(WindowEvent::PointerReleased { position, button });
+        mock_elapsed_time(Duration::from_millis(1));
+        let sevens = || window.get_placement_right().text.matches('7').count();
+        send(WindowEvent::KeyPressed { text: "7".into() });
+        assert_eq!(sevens(), 1);
+
+        let domain = &request.symmetry.domain;
+        let options = RenderOptions::builder(Fill::One(Colour::WHITE)).size(400, 300);
+        let options = options.build().expect("the options are valid");
+        let renderer = Renderer::with_picture_map(domain, options, &PictureMap::new(domain));
+        let frame = Shown {
+            number: request.number,
+            formed: request.formed,
+            place: request.place,
+            asked: request.view,
+            view: request.view,
+            renderer: Arc::new(renderer.expect("the domain has a renderer")),
+            size: DVec2::new(400.0, 300.0),
+            lost_pictures: false,
+        };
+        assert!(!frame.renderer.is_picture_map_ready());
+        controller.change(|session| {
+            session.act(Action::Single, |session| session.set_shape_value(0, 2.0));
+            assert!(session.show(frame));
+        });
+        mock_elapsed_time(Duration::from_millis(1));
+        send(WindowEvent::KeyPressed { text: "7".into() });
+        assert_eq!(sevens(), 2);
     }
 
     #[test]
