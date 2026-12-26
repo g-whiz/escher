@@ -69,7 +69,7 @@ The workspace has ten members under `crates/`. Every member inherits the workspa
 | `escher-gui` | The window application, the binary `escher-gui` | `escher-signature`, `escher-domain`, `escher-render`, `escher-group`, `escher-scene`, `escher-project` | `glam`, `rayon`, `rfd`, `slint`, and, in the build script, `slint-build` and `winresource` (Section 10 of `docs/design/gui.md`) |
 | `escher-reference` | The shared core of the reference arithmetic, the shared signature strategies, and file helpers, for tests only (Section 7.1) | None | `astro-float-num` and `proptest` |
 
-The dev-dependencies are `insta`, `proptest`, `astro-float-num`, the reference-arithmetic crate of `DEC-3`, `i-slint-backend-testing`, `escher-reference`, and, in `escher-scene` and `escher-gui`, `png`.
+The dev-dependencies are `insta`, `proptest`, `astro-float-num`, the reference-arithmetic crate of `DEC-3`, `i-slint-backend-testing`, `rawzip`, `allocation-counter`, `regex`, and `escher-reference`.
 
 `escher-domain`, `escher-render`, `escher-project`, and `escher-gui` use the `glam` types that other crates of the workspace expose, so each declares `glam` itself, from the one entry in `[workspace.dependencies]` that DEP-2 of `docs/rust-coding-standards.md` requires.
 

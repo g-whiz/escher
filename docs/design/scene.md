@@ -165,7 +165,7 @@ SCN-12. Except for the refusals for which Section 6.3 leaves out a tiling or giv
 
 ## 8. Dependencies
 
-The crate depends on `escher-domain`, `escher-group`, and `escher-render`, and on no external crate. `escher-signature` is a dev-dependency only, because the crate takes a built domain and never a signature. `png` is one too, for the example `app_icon`, which draws the icon of Escher. The crate starts no threads and opens no files.
+The crate depends on `escher-domain`, `escher-group`, and `escher-render`, and on no external crate. `escher-signature` is a dev-dependency only, because the crate takes a built domain and never a signature. The crate starts no threads and opens no files. Only its example `app_icon`, which draws the icon of Escher, writes files.
 
 ## 9. Tests
 

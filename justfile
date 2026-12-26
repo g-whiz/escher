@@ -284,7 +284,7 @@ pack-release-archive-self-test:
     done
     printf 'pack-release-archive self-test passed\n'
 
-# Check that the icon check of a release archive accepts the icon for each system and refuses a missing and a wrong one
+# Check that the archive test refuses a missing or wrong icon or version, and that the committed icon files match each other
 [group('checks')]
 test-archive-icon-self-test:
     @python3 -I scripts/test-archive-icon-self-test

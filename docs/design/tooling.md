@@ -117,7 +117,7 @@ A document that describes this configuration describes the accepted text instead
 | `check-doc-references` | `checks` | The document reference checker of Section 6.9 | Yes |
 | `check-<checker>-self-test`, one for each custom checker and for `check-commit-message` | `checks` | The self-test of the checker (TOOL-15) | Yes |
 | `pack-release-archive-self-test` | `checks` | `scripts/pack-release-archive` on small folders, to check that packing a folder twice gives equal archives and that a symbolic link is refused | Yes |
-| `test-archive-icon-self-test` | `checks` | `scripts/test-archive-icon-self-test`, which checks that the icon check of `test-release-archive` accepts the right icon for each system and refuses a missing and a wrong one | Yes |
+| `test-archive-icon-self-test` | `checks` | `scripts/test-archive-icon-self-test`, which checks that the icon check of `test-release-archive` accepts the right icon for each system and refuses a missing or wrong icon, a missing or wrong version on Windows, and a folder of an unknown system. It also compares each image in the committed `escher.ico` and `escher.icns` with the PNG file of its size, except the image of 1024 pixels, which has no PNG file, so only its size is checked | Yes |
 | `check-typos` | `checks` | The typos command of Section 4.8 | Yes |
 | `check-toml` | `checks` | The taplo command of Section 4.8 | Yes |
 | `check-workflows` | `checks` | The actionlint command of Section 4.8 | Yes |
@@ -127,7 +127,7 @@ A document that describes this configuration describes the accepted text instead
 | `coverage` | `rust` | The cargo llvm-cov command of Section 4.8 with the `default` profile, which writes the LCOV report `target/lcov.info`. It prints no coverage summary, and it is not a gate | No, the CI job `coverage` runs it |
 | `release-archive` | `release` | `scripts/release-archive`, which builds `escher` and `escher-gui` in release mode for the present system and packs them (Section 14.10) | No |
 | `pack-release-archive` | `release` | `scripts/pack-release-archive`, which packs one folder of `target/release-archives/` again (Section 14.10) | No |
-| `test-release-archive` | `release` | `scripts/test-release-archive`, which checks the checksum of one archive, unpacks it, compares its icon with the files in `packaging/icon/`, runs `escher`, and starts `escher-gui` for some seconds. It needs a display. On macOS, `iconutil` also has to read the icon file. Under X11, the window has to carry the class `escher-gui` and an icon, which needs `xwininfo` and `xprop` (Section 14.2) | No |
+| `test-release-archive` | `release` | `scripts/test-release-archive`, which checks the checksum of one archive, unpacks it, compares its icon with the files in `packaging/icon/` through `scripts/test-archive-icon`, runs `escher`, and starts `escher-gui` for some seconds. It needs a display. On Windows, the product name and the description in `escher-gui.exe` have to be `Escher`, and its version that in the name of the archive. On macOS, `iconutil` also has to read the icon file. Under X11, the window has to carry the class `escher-gui` and an icon, which needs `xwininfo` and `xprop` (Section 14.2) | No |
 
 `check-commit-message` requires the path of the message file, `pack-release-archive` that of the folder, and `test-release-archive` that of the archive. `merge` requires the branch and passes any further argument to `scripts/merge-branch`. `check-feature-docs` takes the paths of Cargo manifests, and every other custom checker takes the paths of the files to check. Without paths, a checker checks every relevant file (TOOL-14).
 
@@ -503,7 +503,7 @@ This table lists every environment variable that the recipes, the hooks, or the 
 | `CARGO_HOME` | `release-archive` | `~/.cargo`. The recipe replaces this path in the programs, so that they do not name a folder of the machine that built them. |
 | `CARGO_TARGET_DIR` | `release-archive` | `target`. The recipe takes the built programs from there. The archives always go to `target/release-archives/`. |
 | `CARGO_ENCODED_RUSTFLAGS` | Cargo, in `release-archive` | The recipe sets it for its build, so `RUSTFLAGS` has no effect there. |
-| `DISPLAY` and `WAYLAND_DISPLAY` | `test-release-archive` on Linux | They name the display of the window. The script checks the icon of the window only when `DISPLAY` is set and `WAYLAND_DISPLAY` is not. |
+| `DISPLAY` and `WAYLAND_DISPLAY` | `test-release-archive` on Linux | They name the display of the window. When `WAYLAND_DISPLAY` is set, the script says that it did not check the name and the icon of the window, because Wayland does not show them to other programs. |
 | `MACOSX_DEPLOYMENT_TARGET` | The build of `release-archive` on macOS | The recipe always sets it to `11.0`, and also writes it into `Info.plist`. |
 
 ### 14.3. Platforms and Minimum Supported Rust Version
@@ -548,7 +548,7 @@ A failing recipe prints what is wrong. This table lists the failures that need m
 | `check-features`, `check-msrv` | A feature combination does not compile, or the code needs a newer toolchain than `rust-version` | Fixes the code, or raises `rust-version` under TOOL-5 |
 | `check-licences` | Exit status 1 is a licence text that is missing or not accounted for in `packages.json`. Exit status 2 is a failure of cargo, such as a download without network access, or a file that cannot be read | For status 1, follows Section 8.1. For status 2, fixes what the message names |
 | `pack-release-archive-self-test` | Packing a folder twice gave different archives, or a symbolic link was packed | Fixes `scripts/pack-release-archive` |
-| `test-archive-icon-self-test` | The icon check accepted a wrong icon or refused a right one | Fixes `scripts/test-archive-icon` |
+| `test-archive-icon-self-test` | A line that starts with `FAIL packaging/icon` means that the committed icon files do not match each other. Any other `FAIL` line means that `scripts/test-archive-icon` crashed or gave the wrong exit status | For the icon files, runs `just app-icon`. Otherwise, fixes `scripts/test-archive-icon` |
 | `release-archive` | The build failed, the licence texts are incomplete as for `check-licences`, the toolchain lacks the licence file of the standard library, or no archive is defined for the system | For the licence texts, follows the row of `check-licences`. For the toolchain, installs the one that rustup provides |
 
 Clippy can report a `clippy::cargo_common_metadata` warning again after the manifest has been fixed, because it replays its cached result until a source file of the crate changes. The developer then updates the modification time of a source file of the crate, or cleans the build output of the crate, and runs the check again.

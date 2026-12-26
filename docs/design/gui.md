@@ -721,7 +721,7 @@ On a domain without a mask polygon, for the basic tiles of a shape without a mas
 | --- | --- | --- | --- |
 | `slint` | `~1.19` | Defaults off, with `std`, `compat-1-18`, `backend-winit`, `renderer-femtovg-wgpu`, and `renderer-software` | The user interface |
 | `slint-build` | `~1.19` | Default | Compiles the `.slint` files in the build script |
-| `winresource` | As in the workspace | Defaults off | Build script on Windows only. Puts the icon and the version into the program, where Explorer and the taskbar read them. It calls the resource compiler of the Windows SDK |
+| `winresource` | As in the workspace | Defaults off | Build script, only when both the host and the target are Windows. Puts the icon and the version into the program, where Explorer and the taskbar read them. It calls the resource compiler of the Windows SDK |
 | `rfd` | As in the workspace | Defaults off, with `xdg-portal`, which loads `libdbus-1` at run time | The open and save dialogs, and the message box of Section 4 |
 | `rayon` | As in the workspace | Default | The render pool and the export pool |
 | `glam` | As in the workspace | As in the workspace | Positions and the view of `escher-render` |
