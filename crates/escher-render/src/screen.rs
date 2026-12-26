@@ -1,27 +1,41 @@
 use core::f64::consts::FRAC_PI_2;
 
 use escher_geometry::hyperbolic::{
-    disk_from_band, disk_from_half_plane, disk_from_klein, from_disk,
+    disk_from_band, disk_from_half_plane, disk_from_klein, disk_from_ring, from_disk,
 };
 use escher_geometry::{euclidean, hyperbolic, spherical};
 use escher_signature::Geometry;
 use glam::{DMat2, DMat3, DVec2, DVec3};
 
 use crate::options::{HyperbolicModel, RenderOptions};
-use crate::view::{EUCLIDEAN_REACH, HYPERBOLIC_REACH, View};
+use crate::ring::Ring;
+use crate::view::{EUCLIDEAN_REACH, HYPERBOLIC_REACH, PlacedView, View};
 
 pub(crate) const MARGIN: f64 = 1.0 / 32.0;
 
 const PLANE_SPAN: f64 = 8.0;
 
-const ACCURATE_DISTANCE: f64 = 14.5;
+pub(crate) const ACCURATE_DISTANCE: f64 = 14.5;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Chart {
+    Disk,
+    HalfPlane,
+    Band,
+    Klein,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Model {
     Disk {
         pixel: f64,
-        model: HyperbolicModel,
+        chart: Chart,
         placement: Option<DMat3>,
+    },
+    Ring {
+        pixel: f64,
+        ring: Ring,
+        to_first_axis: DMat2,
     },
     Plane {
         pixel: f64,
@@ -38,6 +52,7 @@ pub(crate) struct Lift {
     pub(crate) point: DVec3,
     pub(crate) tangents: [DVec3; 2],
     pub(crate) normal: Option<DVec3>,
+    pub(crate) lengths: i32,
 }
 
 #[derive(Clone, Debug)]
@@ -51,18 +66,22 @@ pub(crate) struct ScreenMap {
 impl ScreenMap {
     pub(crate) fn canonical(options: &RenderOptions, geometry: Geometry) -> Self {
         let shorter = f64::from(options.width.min(options.height));
-        let disk = 2.0 / ((1.0 - 2.0 * MARGIN) * shorter);
+        let disk = disk_pixel(options);
+        let height = 2.0 / f64::from(options.height);
         let model = match geometry {
-            Geometry::Hyperbolic => Model::Disk {
-                pixel: match options.model {
-                    HyperbolicModel::Disk | HyperbolicModel::Klein => disk,
-                    HyperbolicModel::HalfPlane | HyperbolicModel::Band => {
-                        2.0 / f64::from(options.height)
-                    }
-                },
-                model: options.model,
-                placement: None,
-            },
+            Geometry::Hyperbolic => {
+                let (pixel, chart) = match options.model {
+                    HyperbolicModel::Disk | HyperbolicModel::Ring { .. } => (disk, Chart::Disk),
+                    HyperbolicModel::Klein => (disk, Chart::Klein),
+                    HyperbolicModel::HalfPlane => (height, Chart::HalfPlane),
+                    HyperbolicModel::Band => (height, Chart::Band),
+                };
+                Model::Disk {
+                    pixel,
+                    chart,
+                    placement: None,
+                }
+            }
             Geometry::Euclidean => Model::Plane {
                 pixel: PLANE_SPAN / shorter,
                 placement: None,
@@ -73,6 +92,17 @@ impl ScreenMap {
             },
         };
         Self::with_model(options, model)
+    }
+
+    pub(crate) fn around(options: &RenderOptions, ring: Ring) -> Self {
+        Self::with_model(
+            options,
+            Model::Ring {
+                pixel: disk_pixel(options),
+                ring,
+                to_first_axis: ring_turn(ring, 0.0),
+            },
+        )
     }
 
     fn with_model(options: &RenderOptions, model: Model) -> Self {
@@ -87,6 +117,7 @@ impl ScreenMap {
     pub(crate) fn centred(mut self, corner: DVec3) -> Self {
         match &mut self.model {
             Model::Disk { placement, .. } => *placement = Some(hyperbolic::translation(corner)),
+            Model::Ring { .. } => {}
             Model::Plane { placement, .. } => *placement = Some(euclidean::translation(corner)),
             Model::Ball { turn, .. } => *turn = spherical::translation(corner) * *turn,
         }
@@ -95,11 +126,31 @@ impl ScreenMap {
 
     pub(crate) fn magnified(mut self, zoom: f64) -> Self {
         match &mut self.model {
-            Model::Disk { pixel, .. } | Model::Plane { pixel, .. } | Model::Ball { pixel, .. } => {
+            Model::Disk { pixel, .. }
+            | Model::Ring { pixel, .. }
+            | Model::Plane { pixel, .. }
+            | Model::Ball { pixel, .. } => {
                 *pixel /= zoom;
             }
         }
         self
+    }
+
+    pub(crate) fn viewed(self, view: &PlacedView) -> Self {
+        let mut screen = self.magnified(view.zoom());
+        if let Model::Ring {
+            ring,
+            to_first_axis,
+            ..
+        } = &mut screen.model
+        {
+            *to_first_axis = ring_turn(*ring, view.turn());
+            return screen;
+        }
+        match view.placement() {
+            Some(placement) => screen.with_placement(placement),
+            None => screen,
+        }
     }
 
     pub(crate) fn with_placement(mut self, matrix: DMat3) -> Self {
@@ -107,6 +158,7 @@ impl ScreenMap {
             Model::Disk { placement, .. } | Model::Plane { placement, .. } => {
                 *placement = Some(matrix);
             }
+            Model::Ring { .. } => {}
             Model::Ball { turn, .. } => *turn = matrix,
         }
         self
@@ -114,7 +166,7 @@ impl ScreenMap {
 
     pub(crate) fn geometry(&self) -> Geometry {
         match self.model {
-            Model::Disk { .. } => Geometry::Hyperbolic,
+            Model::Disk { .. } | Model::Ring { .. } => Geometry::Hyperbolic,
             Model::Plane { .. } => Geometry::Euclidean,
             Model::Ball { .. } => Geometry::Spherical,
         }
@@ -123,6 +175,12 @@ impl ScreenMap {
     pub(crate) fn dragged(&self, view: View, from: DVec2, to: DVec2) -> Option<View> {
         let start = view.placed(self.geometry()).ok()?;
         let map = self.clone().magnified(view.zoom());
+        if let Model::Ring { .. } = self.model {
+            map.point_at_pixel(from)?;
+            map.point_at_pixel(to)?;
+            let [from, to] = [from, to].map(|pixels| map.at_pixel(pixels));
+            return view.turned(from.perp_dot(to).atan2(from.dot(to)));
+        }
         let movement = map.movement(map.at_pixel(from), map.at_pixel(to))?;
         let dragged = start.moved(movement)?;
         let distance = dragged.located(self.geometry())?.distance();
@@ -132,6 +190,9 @@ impl ScreenMap {
     pub(crate) fn zoomed(&self, view: View, at: DVec2, factor: f64) -> Option<View> {
         let magnified = view.magnified(factor)?;
         let start = magnified.placed(self.geometry()).ok()?;
+        if let Model::Ring { .. } = self.model {
+            return Some(magnified);
+        }
         let [before, after] =
             [view.zoom(), magnified.zoom()].map(|zoom| self.clone().magnified(zoom).at_pixel(at));
         let limit = self.pan_limit(magnified.zoom());
@@ -144,6 +205,9 @@ impl ScreenMap {
 
     pub(crate) fn within_pan_limit(&self, view: View) -> Option<View> {
         let placed = view.placed(self.geometry()).ok()?;
+        if let Model::Ring { .. } = self.model {
+            return Some(view);
+        }
         let limit = self.pan_limit(view.zoom());
         Some(if placed.distance() > limit {
             placed.within(limit)
@@ -164,15 +228,14 @@ impl ScreenMap {
 
     pub(crate) fn pan_limit(&self, zoom: f64) -> f64 {
         let limit = match self.model {
-            Model::Disk { model, .. } => match model {
-                HyperbolicModel::Disk | HyperbolicModel::HalfPlane | HyperbolicModel::Klein => {
-                    HYPERBOLIC_REACH
-                }
-                HyperbolicModel::Band => {
+            Model::Disk { chart, .. } => match chart {
+                Chart::Disk | Chart::HalfPlane | Chart::Klein => HYPERBOLIC_REACH,
+                Chart::Band => {
                     let shown = FRAC_PI_2 * self.width / (self.height * zoom);
                     HYPERBOLIC_REACH.min(ACCURATE_DISTANCE - shown)
                 }
             },
+            Model::Ring { .. } => HYPERBOLIC_REACH,
             Model::Plane { pixel, .. } => {
                 EUCLIDEAN_REACH - self.width.hypot(self.height) / 2.0 * pixel / zoom
             }
@@ -183,19 +246,18 @@ impl ScreenMap {
 
     fn movement(&self, target: DVec2, source: DVec2) -> Option<DMat3> {
         match self.model {
-            Model::Disk { model, .. } => match model {
-                HyperbolicModel::Disk => disk_movement(target, source),
-                HyperbolicModel::HalfPlane => {
-                    half_plane_movement(target + DVec2::Y, source + DVec2::Y)
-                }
-                HyperbolicModel::Band => {
+            Model::Disk { chart, .. } => match chart {
+                Chart::Disk => disk_movement(target, source),
+                Chart::HalfPlane => half_plane_movement(target + DVec2::Y, source + DVec2::Y),
+                Chart::Band => {
                     let [target, source] = [band_translation(target)?, band_translation(source)?];
                     Some(target * hyperbolic::inverse(source))
                 }
-                HyperbolicModel::Klein => {
+                Chart::Klein => {
                     disk_movement(disk_from_klein(target)?.0, disk_from_klein(source)?.0)
                 }
             },
+            Model::Ring { .. } => None,
             Model::Plane { .. } => Some(euclidean::translation((target - source).extend(1.0))),
             Model::Ball { .. } => ball_movement(target, source),
         }
@@ -210,9 +272,10 @@ impl ScreenMap {
 
     pub(crate) fn at_pixel(&self, pixels: DVec2) -> DVec2 {
         let pixel = match self.model {
-            Model::Disk { pixel, .. } | Model::Plane { pixel, .. } | Model::Ball { pixel, .. } => {
-                pixel
-            }
+            Model::Disk { pixel, .. }
+            | Model::Ring { pixel, .. }
+            | Model::Plane { pixel, .. }
+            | Model::Ball { pixel, .. } => pixel,
         };
         DVec2::new(
             (pixels.x - self.width / 2.0) * pixel,
@@ -224,22 +287,39 @@ impl ScreenMap {
         match self.model {
             Model::Disk {
                 pixel,
-                model,
+                chart,
                 placement,
             } => {
-                let (point, carried) = match model {
-                    HyperbolicModel::Disk => (from_disk(position)?, tangents(position, pixel)),
-                    HyperbolicModel::HalfPlane => {
+                let (point, carried) = match chart {
+                    Chart::Disk => (from_disk(position)?, tangents(position, pixel)),
+                    Chart::HalfPlane => {
                         through_model(disk_from_half_plane(position + DVec2::Y)?, pixel)?
                     }
-                    HyperbolicModel::Band => through_model(disk_from_band(position)?, pixel)?,
-                    HyperbolicModel::Klein => through_model(disk_from_klein(position)?, pixel)?,
+                    Chart::Band => through_model(disk_from_band(position)?, pixel)?,
+                    Chart::Klein => through_model(disk_from_klein(position)?, pixel)?,
                 };
                 let (point, tangents) = placed(placement, point, carried);
                 Some(Lift {
                     point,
                     tangents,
                     normal: None,
+                    lengths: 0,
+                })
+            }
+            Model::Ring {
+                pixel,
+                ring,
+                to_first_axis,
+            } => {
+                let (disk, jacobian, lengths) =
+                    disk_from_ring(to_first_axis * position, ring.period(), ring.periods())?;
+                let (point, carried) = through_model((disk, jacobian * to_first_axis), pixel)?;
+                let (point, tangents) = placed(Some(ring.frame()), point, carried);
+                Some(Lift {
+                    point,
+                    tangents,
+                    normal: None,
+                    lengths,
                 })
             }
             Model::Plane { pixel, placement } => {
@@ -250,6 +330,7 @@ impl ScreenMap {
                     point,
                     tangents,
                     normal: None,
+                    lengths: 0,
                 })
             }
             Model::Ball { pixel, turn } => {
@@ -258,10 +339,19 @@ impl ScreenMap {
                     point: turn * screen,
                     tangents: carried.map(|tangent| turn * tangent),
                     normal: Some(screen),
+                    lengths: 0,
                 })
             }
         }
     }
+}
+
+fn disk_pixel(options: &RenderOptions) -> f64 {
+    2.0 / ((1.0 - 2.0 * MARGIN) * f64::from(options.width.min(options.height)))
+}
+
+fn ring_turn(ring: Ring, turn: f64) -> DMat2 {
+    DMat2::from_angle(ring.first_corner_angle() - FRAC_PI_2 - turn)
 }
 
 fn placed(placement: Option<DMat3>, point: DVec3, tangents: [DVec3; 2]) -> (DVec3, [DVec3; 2]) {
@@ -370,11 +460,28 @@ pub(crate) fn tangents(position: DVec2, pixel: f64) -> [DVec3; 2] {
 
 #[cfg(test)]
 impl ScreenMap {
+    pub(crate) fn ring_position(&self, position: DVec2) -> DVec2 {
+        let Model::Ring {
+            pixel,
+            to_first_axis,
+            ..
+        } = self.model
+        else {
+            panic!("the screen shows no ring");
+        };
+        let position = to_first_axis.transpose() * position / pixel;
+        DVec2::new(
+            self.width / 2.0 + position.x,
+            self.height / 2.0 - position.y,
+        )
+    }
+
     pub(crate) fn pixel(&self) -> f64 {
         match self.model {
-            Model::Disk { pixel, .. } | Model::Plane { pixel, .. } | Model::Ball { pixel, .. } => {
-                pixel
-            }
+            Model::Disk { pixel, .. }
+            | Model::Ring { pixel, .. }
+            | Model::Plane { pixel, .. }
+            | Model::Ball { pixel, .. } => pixel,
         }
     }
 
@@ -421,7 +528,9 @@ mod tests {
 
     use glam::DMat3;
 
-    use super::{Model, ScreenMap, from_disk, lift, tangents, through_model, viewing_matrix};
+    use super::{
+        Chart, Model, ScreenMap, from_disk, lift, tangents, through_model, viewing_matrix,
+    };
     use crate::colour::{Colour, Fill};
     use crate::golden_images::{
         ALLOWED_PIXELS, GOLDEN_COSET_FILL, GOLDEN_GRID, GOLDEN_SIZE, MODEL_MAPS, PLAN_TRIPLES,
@@ -589,7 +698,7 @@ mod tests {
             disk.model,
             Model::Disk {
                 pixel,
-                model: HyperbolicModel::Disk,
+                chart: Chart::Disk,
                 placement: None
             }
         );
@@ -687,7 +796,7 @@ mod tests {
                 disk.model,
                 Model::Disk {
                     pixel: 2.0 / (15.0 / 16.0 * f64::from(width.min(height))),
-                    model: HyperbolicModel::Disk,
+                    chart: Chart::Disk,
                     placement: None
                 }
             );
@@ -697,7 +806,11 @@ mod tests {
                     screen_map.model,
                     Model::Disk {
                         pixel: map.pixel(width, height),
-                        model: map.model,
+                        chart: match map.model {
+                            HyperbolicModel::HalfPlane => Chart::HalfPlane,
+                            HyperbolicModel::Band => Chart::Band,
+                            _ => Chart::Klein,
+                        },
                         placement: None
                     }
                 );

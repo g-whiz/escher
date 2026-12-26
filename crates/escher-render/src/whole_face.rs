@@ -1299,6 +1299,10 @@ impl WholeFaceFill {
             .mask(&self.arrangement, picture, width, height, fitted)
     }
 
+    pub(crate) fn table(&self) -> &CosetTable {
+        self.arrangement.table()
+    }
+
     pub(crate) fn wythoff(&self) -> &Wythoff {
         &self.face.wythoff
     }

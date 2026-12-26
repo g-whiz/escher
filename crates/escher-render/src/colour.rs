@@ -246,6 +246,10 @@ impl CosetFill {
         &self.presentation
     }
 
+    pub(crate) fn table(&self) -> &CosetTable {
+        self.colouring.table()
+    }
+
     pub(crate) fn paints(&self) -> &[Paint] {
         &self.paints
     }

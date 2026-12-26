@@ -34,6 +34,8 @@ mod properties;
 #[cfg(test)]
 mod reference;
 #[cfg(test)]
+mod ring;
+#[cfg(test)]
 mod seams;
 #[cfg(test)]
 mod triangle_map;

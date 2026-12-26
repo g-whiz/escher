@@ -3,6 +3,8 @@ use escher_geometry::hyperbolic;
 use escher_signature::Geometry;
 use glam::{DMat3, DVec2, DVec3};
 
+use crate::ring::Ring;
+
 const SAME_TILE: f64 = 1.0e-3;
 
 /// What an image shows at one position: the paint, the point of the picture,
@@ -99,6 +101,9 @@ impl Location {
 /// image, the hyperbolic model, or the colours change. All parts of one face
 /// give the same tile.
 ///
+/// In a ring, the tiles that show the same part of the picture in different
+/// repeats are one tile.
+///
 /// Two tiles are equal when their marked points are less than 0.001 apart,
 /// which allows for rounding. The comparison means something only for two
 /// tiles of the same domain that are both copies of the domain or both faces
@@ -112,6 +117,13 @@ pub struct Tile {
 }
 
 impl Tile {
+    pub(crate) fn within_one_repeat(self, ring: Ring, lengths: i32) -> Self {
+        Self {
+            point: ring.within_one_repeat(self.point, lengths),
+            ..self
+        }
+    }
+
     fn distance(self, other: Self) -> f64 {
         let chord = self.point - other.point;
         match self.geometry {
