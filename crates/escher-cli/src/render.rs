@@ -19,7 +19,7 @@ use escher_signature::Signature;
 use rayon::iter::{IndexedParallelIterator as _, ParallelIterator as _};
 use rayon::slice::ParallelSliceMut as _;
 
-use crate::args::{RenderArgs, Setting, ShadingChoice};
+use crate::args::{ModelChoice, RenderArgs, Setting, ShadingChoice};
 use crate::diagnostic::{SignatureError, echoed};
 use crate::{count_of, usize_from};
 
@@ -60,6 +60,7 @@ pub(crate) fn render(args: &RenderArgs, stdout: &mut dyn Write) -> anyhow::Resul
     let statistics = Statistics::from_flag(args.stats);
     let signature = parse_signature(&args.tiling.signature)?;
     let task = Task::Render(&signature);
+    refuse_ring_options(task, args)?;
     let border_colour = parse_colour(&args.border_colour)
         .ok()
         .ok_or_else(|| cannot_render(task, "--border-colour is not of the form #rgb or #rrggbb"))?;
@@ -89,7 +90,7 @@ pub(crate) fn render(args: &RenderArgs, stdout: &mut dyn Write) -> anyhow::Resul
     let options_with =
         |fill| render_options(args, fill, border_colour, background).with_context(|| task.failed());
     Renderer::new(&domain, options_with(Fill::One(border_colour))?)
-        .with_context(|| task.failed())?;
+        .map_err(|error| renderer_error(task, args, error))?;
     let fill = match painting {
         Painting::Tiles { colouring, paints } => {
             colouring.fill(&domain, paints, SearchBudget::DEFAULT)
@@ -107,7 +108,8 @@ pub(crate) fn render(args: &RenderArgs, stdout: &mut dyn Write) -> anyhow::Resul
         .build()
         .map_err(|error| thread_pool_error(task, &error))?;
     let (width, height) = (options.width(), options.height());
-    let renderer = Renderer::new(&domain, options).with_context(|| task.failed())?;
+    let renderer =
+        Renderer::new(&domain, options).map_err(|error| renderer_error(task, args, error))?;
     let start = Instant::now();
     let (pixels, stats) = pool
         .install(|| render_bands(&renderer, width, height))
@@ -186,7 +188,7 @@ fn render_options(
             ShadingChoice::Phong => Shading::Phong,
             ShadingChoice::Flat => Shading::Flat,
         })
-        .model(args.model.model());
+        .model(args.model.model(args.ring_side, args.ring_repeats));
     match args.centre {
         Some(corner) => builder.centre(corner),
         None => builder,
@@ -276,6 +278,47 @@ fn setting_text(signature: &Signature, settings: &[Setting]) -> Option<String> {
 
 pub(crate) fn cannot_render(task: Task<'_>, detail: impl Display) -> anyhow::Error {
     anyhow::anyhow!("{}: {detail}", task.failed())
+}
+
+fn refuse_ring_options(task: Task<'_>, args: &RenderArgs) -> anyhow::Result<()> {
+    if args.model == ModelChoice::Ring {
+        return Ok(());
+    }
+    if args.ring_side.is_some() {
+        return Err(cannot_render(task, "--ring-side needs --model ring"));
+    }
+    if args.ring_repeats.is_some() {
+        return Err(cannot_render(task, "--ring-repeats needs --model ring"));
+    }
+    Ok(())
+}
+
+fn renderer_error(task: Task<'_>, args: &RenderArgs, error: escher_render::Error) -> anyhow::Error {
+    let side_given = args.ring_side.is_some();
+    match error.kind() {
+        escher_render::ErrorKind::RingNotClosed => {
+            let (name, option) = match args.tiling.arrangement {
+                Some(_) => ("arrangement", "--arrangement"),
+                None => ("colouring", "--colouring"),
+            };
+            let other_side = if side_given { " or --ring-side" } else { "" };
+            cannot_render(
+                task,
+                format_args!(
+                    "the tiling does not close to a ring in this {name}, so try another {option}{other_side}"
+                ),
+            )
+        }
+        escher_render::ErrorKind::RingTooLong if side_given => cannot_render(
+            task,
+            "the tiling repeats along this side only after a length that is too long for a ring, so try another --ring-side",
+        ),
+        escher_render::ErrorKind::RingTooLong => cannot_render(
+            task,
+            "the tiling repeats only after a length that is too long for a ring, so try another --model",
+        ),
+        _ => anyhow::Error::new(error).context(task.failed()),
+    }
 }
 
 pub(crate) fn scene_error(task: Task<'_>, error: escher_scene::Error) -> anyhow::Error {

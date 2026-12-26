@@ -6,7 +6,7 @@ status: Usage
 --- stdout
 --- stderr
 error: invalid value 'poincare' for '--model <MODEL>'
-  [possible values: disk, half-plane, band, klein]
+  [possible values: disk, half-plane, band, klein, ring]
 
 For more information, try '--help'.
 --- end

@@ -1,5 +1,7 @@
+use std::num::NonZeroU8;
 use std::path::PathBuf;
 
+use clap::builder::TypedValueParser as _;
 use clap::{ArgAction, Args, Parser, Subcommand, ValueEnum};
 use escher_group::{ColouringId, IndexLimit};
 use escher_render::{BorderUnit, HyperbolicModel};
@@ -273,13 +275,28 @@ pub(crate) struct RenderArgs {
         value_enum,
         display_order = SET_DISPLAY_ORDER + 2,
         default_value_t = ModelChoice::Disk,
-        help = "The model in which a hyperbolic tiling is drawn: the Poincare disk, the upper half-plane, the band, or the Klein disk"
+        help = "The model in which a hyperbolic tiling is drawn: the Poincare disk, the upper half-plane, the band, the Klein disk, or the ring, which is the band bent until its two ends meet"
     )]
     pub(crate) model: ModelChoice,
     #[arg(
         long,
-        value_name = "YAW,PITCH,ROLL",
+        value_name = "N",
         display_order = SET_DISPLAY_ORDER + 3,
+        help = "With --model ring, the side of the domain whose line runs around the middle of the ring, counted from 0. The default is a side with the shortest repeat"
+    )]
+    pub(crate) ring_side: Option<u32>,
+    #[arg(
+        long,
+        value_name = "N",
+        value_parser = clap::value_parser!(u8).range(1..=255).try_map(NonZeroU8::try_from),
+        display_order = SET_DISPLAY_ORDER + 4,
+        help = "With --model ring, how often the picture repeats around the ring, from 1 to 255. More repeats make the hole larger. The default gives a hole with about a third of the radius of the ring where the length of the repeat allows it"
+    )]
+    pub(crate) ring_repeats: Option<NonZeroU8>,
+    #[arg(
+        long,
+        value_name = "YAW,PITCH,ROLL",
+        display_order = SET_DISPLAY_ORDER + 5,
         default_value = "0,0,0",
         value_parser = parse_triple,
         allow_hyphen_values = true,
@@ -289,7 +306,7 @@ pub(crate) struct RenderArgs {
     #[arg(
         long,
         value_name = "X,Y,Z",
-        display_order = SET_DISPLAY_ORDER + 4,
+        display_order = SET_DISPLAY_ORDER + 6,
         default_value = "-1,1,2",
         value_parser = parse_triple,
         allow_hyphen_values = true,
@@ -300,7 +317,7 @@ pub(crate) struct RenderArgs {
         long,
         value_enum,
         default_value_t = ShadingChoice::Phong,
-        display_order = SET_DISPLAY_ORDER + 5,
+        display_order = SET_DISPLAY_ORDER + 7,
         help = "Phong shading of the ball of a spherical tiling, or none"
     )]
     pub(crate) shading: ShadingChoice,
@@ -331,6 +348,7 @@ pub(crate) enum ModelChoice {
     HalfPlane,
     Band,
     Klein,
+    Ring,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
@@ -356,12 +374,13 @@ impl BorderUnitChoice {
 }
 
 impl ModelChoice {
-    pub(crate) fn model(self) -> HyperbolicModel {
+    pub(crate) fn model(self, side: Option<u32>, repeats: Option<NonZeroU8>) -> HyperbolicModel {
         match self {
             Self::Disk => HyperbolicModel::Disk,
             Self::HalfPlane => HyperbolicModel::HalfPlane,
             Self::Band => HyperbolicModel::Band,
             Self::Klein => HyperbolicModel::Klein,
+            Self::Ring => HyperbolicModel::Ring { side, repeats },
         }
     }
 }
@@ -454,6 +473,7 @@ mod tests {
     use escher_group::IndexLimit;
 
     use std::collections::BTreeSet;
+    use std::num::NonZeroU8;
 
     use escher_domain::parameters;
     use escher_signature::Signature;
@@ -474,11 +494,18 @@ mod tests {
             ("half-plane", HyperbolicModel::HalfPlane),
             ("band", HyperbolicModel::Band),
             ("klein", HyperbolicModel::Klein),
+            (
+                "ring",
+                HyperbolicModel::Ring {
+                    side: Some(1),
+                    repeats: NonZeroU8::new(7),
+                },
+            ),
         ];
         assert_eq!(ModelChoice::value_variants().len(), cases.len());
         for (text, model) in cases {
             match ModelChoice::from_str(text, false) {
-                Ok(choice) => assert_eq!(choice.model(), model, "{text}"),
+                Ok(choice) => assert_eq!(choice.model(Some(1), NonZeroU8::new(7)), model, "{text}"),
                 Err(error) => panic!("{text} is rejected: {error}"),
             }
         }
