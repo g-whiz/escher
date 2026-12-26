@@ -3,12 +3,12 @@
 | Field | Value |
 | --- | --- |
 | Status | Living document |
-| Date | 2026-12-25 |
+| Date | 2026-12-26 |
 | Applies to | The milestone labels, the research prerequisites, and the unverified statements of Escher |
 
 ## 1. Scope
 
-This document defines the milestone labels `M1` to `M27`, the rules for the work on a milestone, the set of signatures that the proof of concept renders, the research prerequisites that the roadmap still needs, and the unverified statements `UNV-1` to `UNV-65`. The design documents specify what the milestones built.
+This document defines the milestone labels `M1` to `M27`, the rules for the work on a milestone, the set of signatures that the proof of concept renders, the research prerequisites that the roadmap still needs, and the unverified statements `UNV-1` to `UNV-69`. The design documents specify what the milestones built.
 
 `docs/design/architecture.md` owns the decisions `DEC-n`, and `docs/design/roadmap.md` the work after the proof of concept. Project Status in `AGENTS.md` alone records progress.
 
@@ -175,6 +175,10 @@ Section 6 of `docs/design/roadmap.md` holds the work that closes these statement
 | UNV-63 | Without its corner factor, the derivative of the conformal map of a hyperbolic polygon has no singularity nearer to a corner than another corner or the mirror image of the corner in the unit circle. The exponent $\beta_k / \alpha_k - 1$ of that factor, for a tile with the angle $\alpha_k = \pi / n_k$ and the flat angle $\beta_k$, has no source either | `rendering.md` 13.1 item 33 | None. Image fills use it | A source, or Lean |
 | UNV-64 | The fit with poles outside the polygon gives the conformal map with an error too small to see | `rendering.md` 13.1 item 34 | None. Image fills use it | A source that bounds the error. The conformal map tests of Section 8.1 of `docs/design/render.md` compare triangles, with their flat angles, and regular and rhombic tiles with hypergeometric functions, and check only properties of the map on the other tiles |
 | UNV-65 | The most even flat angles of Section 5.40 of `docs/design/render.md` exist, are unique, and give a convex polygon, for triangles too, and the search over the sets of fixed corners finds them. The second term of their rule has no source either | `rendering.md` 13.1 item 35 | None. The masks use it | A source, or Lean. Tests compare the sum of the two terms with that of nearby angles, on tiles with and without fixed corners |
+| UNV-66 | A translation of length $L$ along the axis of the band has the period $2L/\pi$, and the ring with a whole number of such periods closes without a visible seam | `rendering.md` 13.1 item 28 | None. Release 2 of the roadmap uses it | A source, or Lean |
+| UNV-67 | The bent band and star map with positive widths is one-to-one on the disk, its arms run in the stated directions, and their widths tend to the stated values | `rendering.md` 13.1 items 29 and 30 | None. Release 2 of the roadmap uses it | A source, or Lean |
+| UNV-68 | The numerical inverse of that map, the certificate that a point lies outside the picture, and the path that replaces Newton's method where it fails | `rendering.md` 13.1 items 15, 36, and 37 | None. Release 2 of the roadmap uses it | A source, or Lean, for the certificate and the path. An inverse needs none once `UNV-67` is closed, because the code checks each root |
+| UNV-69 | The line of each side of a supported hyperbolic domain is the axis of a translation of the group, the search of Section 5.41 of `docs/design/render.md` finds the shortest one, and a translation that fixes every coset of a colouring or an arrangement preserves its colours and pictures. The last part also rests on `UNV-17` | None | None. Release 2 of the roadmap uses it | A source, or Lean |
 
 ## 10. References
 

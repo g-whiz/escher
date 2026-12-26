@@ -48,7 +48,7 @@ Everything else about the order, the contents, and the dependencies is a proposa
 | Release | What an artist can newly do | Depends on | Basis |
 | --- | --- | --- | --- |
 | 1. The window | Download Escher for Linux, macOS, or Windows, and make, save, and export tilings with their own pictures | The missing parts of Section 3.1 | Owner |
-| 2. Hyperbolic models | Show a hyperbolic tiling as a bent band, a ring, or a star | Release 1 and the reference on hyperbolic models | Owner, proposal for the reference |
+| 2. Hyperbolic models | Show a hyperbolic tiling as a bent band, a ring, or a star | Release 1 | Owner |
 | 3. Live rendering | See the full picture at once while moving the view, a picture, or a slider | Release 2 | Owner |
 | 4. Motifs | Draw on the tiles in Escher, across several tiles if they like, and fill tiles with patterns that Escher computes | Release 1 | Owner for the contents, proposal for the place |
 | 5. Shapes | Drag the edges of a tile, reshape more symmetries, and cut off the corners of the polygons with a slider | Release 1, `M15` for some of the symmetries, and the deformation and truncation references | Owner for reshaping and truncated tilings, proposal for the place and the joint release |
@@ -100,7 +100,18 @@ If the library crates are published (Section 3.9), the planning proposes `cargo 
 
 This release adds the bent band, ring, and star models to the disk, half-plane, straight band, and Klein models that exist.
 
-The renderer needs the inverse of each map to find the point of the plane under each pixel. The ring has a published inverse, and the bent band and the star have none (Section 8.4 of `rendering.md`). The research that is still open (Section 5) therefore has to start before release 1 ships, or release 2 waits for it.
+The renderer needs the inverse of each map to find the point of the plane under each pixel. The ring has a published inverse. The bent band and the star have none, so Escher computes theirs numerically. That these maps and the inverse are right rests on numerical evidence and no proof (`UNV-66` to `UNV-68`), and the code checks each result of the inverse. The search for the closing of a ring has no source either (`UNV-69`).
+
+The owner decided `DEC-147`, `DEC-149`, `DEC-151`, and `DEC-156` for these models. The planning proposes the defaults `DEC-148`, `DEC-150`, `DEC-152` to `DEC-155`, and `DEC-157` to `DEC-159`, and these milestones, each of which merges by itself:
+
+| Milestone | Result | Design | Needs |
+| --- | --- | --- | --- |
+| `H1` | The ring in the renderer and in `escher render` | Section 7.8 of `docs/design/geometry.md`, Section 5.41 of `docs/design/render.md`, and Section 4.6 of `docs/design/cli.md` | None |
+| `H2` | The ring in the window, and version 2 of the project file | Section 7.5 of `docs/design/gui.md` and Section 6.1 of `docs/design/project.md` | `H1` |
+| `H3` | The map of the bent band and the star with its inverse, as a library function without a visible change, and the measurements that settle its tolerance and its speed | Section 7.9 of `docs/design/geometry.md` | None |
+| `H4` | The bent band and the star, with a length of the arms, in the renderer and in `escher render` | Section 5.42 of `docs/design/render.md` and Section 4.6 of `docs/design/cli.md` | `H3` |
+| `H5` | Both in the window, with `StarGrid` for dragging, and version 3 of the project file | Section 7.5 of `docs/design/gui.md`, Section 5.42 of `docs/design/render.md`, and Section 6.1 of `docs/design/project.md` | `H2` and `H4` |
+| `H6` | Arms longer than the range of `DEC-157`. Release 2 can ship without it | Section 5.43 of `docs/design/render.md` | A source or a proof of its colour rule, as `G15` of `docs/design/gui.md` |
 
 ### 3.3. Release 3: Live Rendering
 
@@ -229,7 +240,6 @@ The planning proposes this rule, and the last two columns of the table are propo
 
 | Topic | Basis | Research sections to start from | What the reference must settle first |
 | --- | --- | --- | --- |
-| Hyperbolic models, for release 2 | Proposal | Section 8.4 and items 15 and 28 to 30 of Section 13.1 of `rendering.md` | The inverses of the bent band and star maps, the parameters for which these maps are one-to-one, and when a ring closes with its colours |
 | Animation, for release 6 | Owner for the item, proposal for its link to release 6 | Section 4 of `export-and-animation.md` | Seamless loops, interpolation between isometries, band scrolling, deformation of a group, morphing between geometries, and frame timing (items 5 to 10 of Section 8.1) |
 | Shader export, for the other outputs of Section 3.8 | Owner for the item, proposal for its link to these outputs | Section 5 of `export-and-animation.md` | Fold bounds and single precision near the limit circle, Slang's loop and precision behaviour on its targets, and the published hyperbolic shaders (items 11 to 13 of Section 8.1) |
 | PDEs on orbifolds, for procedural textures | Owner for the item, proposal for its link to the PDE workstream of Section 4 | Sections 4 and 10 of `pdes-on-orbifolds.md` | The error of symmetrization, ghost cells across glide-reflection and hyperbolic pairings, smoothness at a cone point, and a sourced time-step bound (items 1, 3, 4, and 2 of Section 10.2) |
