@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Status | Living document |
-| Date | 2026-12-22 |
+| Date | 2026-12-26 |
 | Applies to | `crates/escher-geometry` |
 
 ## 1. Scope
@@ -481,6 +481,58 @@ $$J_{jk} = \frac{\delta_{jk}}{1 + r} + \frac{s_j s_k}{r (1 + r)^2}$$
 
 which this design states (Section 12). Near the unit circle, $d$ cancels as in `from_disk`, so $r$ carries a relative error of about $\varepsilon / d$, and the Jacobian grows like $1/r$.
 
+### 7.8. Ring to Disk
+
+This section is planned for the milestone `H1` of Section 3.2 of `docs/design/roadmap.md`. The function `disk_from_ring(position, period, repeats)` takes a ring position $\zeta$, the period $P$ of the tiling along the band, and the number of repeats $k$, and returns the disk position with the Jacobian. The map is `RingToBand` of Nelson's code (Section 8.4 of `docs/research/rendering.md`), followed by the band map of Section 7.6. The function computes it in these steps:
+
+1. Return `None` when a coordinate is not finite or $\zeta$ is 0.
+2. $t = k \arg(\zeta) / (2\pi)$, and $w_1 = P (t - \operatorname{round}(t))$.
+3. $w_2 = -\frac{kP}{2\pi} \ln \lvert \zeta \rvert - 1$.
+4. Pass $w$ to `disk_from_band`, which returns `None` outside the ring.
+5. Multiply the Jacobian by that of the complex derivative $-\frac{ikP}{2\pi \zeta}$.
+
+GEO-34. `disk_from_ring` MUST reduce $w_1$ modulo $P$ before it calls `disk_from_band`, because the hyperbolic tangent loses the point at a large $\lvert w_1 \rvert$, and a ring with many repeats would then show a seam (item 28 of Section 13.1 of `docs/research/rendering.md`).
+
+GEO-28 to GEO-30 hold for this function too. The caller answers for $P$: the function cannot know whether the tiling has that period.
+
+### 7.9. Bent Band and Star
+
+This section is planned for the milestone `H3` of Section 3.2 of `docs/design/roadmap.md`. The type `StarMap` holds the directions of 2 to 8 arms of equal width. With $a_i$ the conjugate of the unit complex number in the direction of arm $i$, the map from the disk to the picture is
+
+$$f(z) = -\sum_i \bar a_i \log(1 - a_i z)$$
+
+which is the map of item 30 of Section 13.1 of `docs/research/rendering.md` with every $c_i = 1$. Each arm has the limiting width $\pi$. Two arms give the bent band.
+
+`StarMap::locate` inverts $f$ at a picture position $w$ and returns one of these results:
+
+- `Inside`: The arm $i$, the value $u = 1 - a_i z$, and the Jacobian of $z$ in $w$, which is that of the complex derivative $1/f'(z)$.
+- `Outside`: No disk position has the image $w$.
+- `Undecided`: Neither of the two was confirmed.
+
+It works in these steps, whose formulas are in items 15, 36, and 37 of the same section:
+
+1. Choose the best start among the asymptotic guess for each arm and $w / n$, for $n$ arms.
+2. Run Newton's method in $s = \log u$ with a limit on each step. When it converges inside the disk, go to step 5.
+3. Look for the outside certificate of item 36. When it exists, return `Outside`.
+4. Follow the path of item 37. When it reaches $\mu = 0$ inside the disk, go to step 5. When it reaches the unit circle, look for the certificate there and return `Outside` or `Undecided`. When it fails, return `Undecided`.
+5. Move to the nearest arm, compute $f$ again from $i$ and $u$, and return `Inside` only when GEO-35 holds.
+
+GEO-35. `StarMap::locate` MUST return `Inside` only when $2 \operatorname{Re} u - \lvert u \rvert^2 > 0$ and $\lvert f(z) - w \rvert \le 64 \varepsilon (1 + \lvert w \rvert)$, and `Outside` only with the certificate, because no source states that the inverse finds the right point, and a wrong root would draw a wrong tile without any error. Every other outcome is `Undecided`, and so is a position with a coordinate that is not finite.
+
+GEO-36. `StarMap::locate` MUST return $i$ and $u$, and MUST NOT return $z$ in their place, because $z$ loses the position along a long arm, and the caller could not recover it (the table of item 15).
+
+The factor 64 of GEO-35 is a starting value. The milestone `H3` measures these points for the bent band at 30, 90, and 180 degrees and for every number of arms, and settles the factor and the bounds from the results:
+
+- The largest residual $\lvert f(z) - w \rvert$ of a correct result, and the smallest one of a wrong root.
+- Whether any position is `Undecided` within the distance 11 of the centre, the greatest length of an arm in Section 5.42 of `docs/design/render.md`.
+- The error of the point of the hyperboloid up to that distance.
+- The time for each call, separately for `Inside` and `Outside`, and from it the time of a half-size grid and of a full pass of the window (GUI-47 of `docs/design/gui.md`).
+- The same times when the search starts from the result of the previous sample of the same pixel. A start from another pixel would break RND-3 of `docs/design/render.md`. The function gets this start only when the times without it are too long for the window. GEO-35 checks its results in the same way.
+
+The limit on the steps of the path makes every call end. The caller gets the point of the hyperboloid from `StarMap::point`, which computes $1 - \lvert z \rvert^2$ as $2 \operatorname{Re} u - \lvert u \rvert^2$ in the formula of Section 7.2.
+
+The tests compare the forward map, the round trip, and the Jacobian with the reference arithmetic along the arms and near the edges. They also check `Outside` against a winding number of the boundary, and require that no position of the test pictures is `Undecided`. The bounds join Section 8.7.
+
 ## 8. Numerical Robustness
 
 ### 8.1. Input Outside a Domain
@@ -667,6 +719,8 @@ PLAN-3 of the plan requires this list. Each row names an unverified statement of
 | `UNV-25` | Correct rounding of the reference-arithmetic crate, in tests only | 10.2 | Works at 256 bits against tolerances of a few multiples of $\varepsilon$, so a wrong last bit of the reference cannot change a verdict. The self-check of `escher-reference` checks the precision and rounding arguments. Item 2 of Section 13.3 asks the owner whether a comparison with the MPFR library closes it |
 | `UNV-4` | The precision of the disk map near the limit circle, and of the band and Klein maps near the edges of their models | 7.3, 7.6, 7.7, 8.4, 8.7 | States each loss and bounds it on the range of its row. The renderer measures the effect on an image |
 | `UNV-13` | The map from the band to the disk, $\tanh(\pi w / 4)$, which only the code of [SYMMHUB] states (item 14 of Section 13.1 of `docs/research/rendering.md`). The other parts of the label are the choice of the half-plane map, which the owner made in `DEC-75`, and the band metric, which is not used | 7.6 | The round trip of Section 8.7 checks it against the forward map of [B2] and [B3], and the modulus of its Jacobian against the scale factor of [SYMMHUB] |
+| `UNV-66` | The map of the ring and its period, for `H1` | 7.8 | Reduces modulo the period. The tests check the round trip and the seam |
+| `UNV-67`, `UNV-68` | The map of the bent band and the star is one-to-one with the stated arms, and its inverse, the outside certificate, and the path find the right answer, for `H3` | 7.9 | GEO-35 checks each result. If the map were not one-to-one, a position could still give the wrong one of two points |
 | `UNV-14` | The distance from a point to a wall on the hyperboloid as $\operatorname{arsinh}\left(\lvert \langle x, u \rangle \rvert / \sqrt{-\langle x, x \rangle}\right)$ for a unit normal $u$, with the time coordinate last, which equation (3.2.8) of [RAT] states with the time coordinate first and the norms of both vectors (item 3 of Section 15.1 of the reference). It also reads the norm $\lvert\lvert\lvert x \rvert\rvert\rvert$ of [RAT] as $\sqrt{-\langle x, x \rangle}$, which neither research document defines. The distance to a great circle as $\arcsin\left(\lvert u \cdot x \rvert / \sqrt{x \cdot x}\right)$, which item 10 of Section 13.1 of `docs/research/rendering.md` states for unit vectors. The form in the disk of item 8 of that section is not used | 5.6 | "Distance by minimization" checks both formulas, and the unit test `intrinsic_border_of_the_imaginary_axis_is_the_wedge_of_its_equidistant_curves` of `escher-render` compares the hyperbolic border with equation (7.20.3) of [BEA] |
 | This design | The distance from a Euclidean point $p$ to the line $P(a, t)$ as $\lvert a \cdot p - t \rvert$ | 5.6 | "Distance by minimization" checks it |
 | This design | The minimization of Section 10.2: the curves are the whole standard wall of each module, a reference isometry carries a wall with its normal or covector, each quantity that the scan minimizes increases with the distance, and the scan with its refinement finds the minimum, in the tests only | 10.2 | The comparison checks the minimization and each formula together, so it pins a formula only together with this statement |

@@ -443,7 +443,7 @@ The editing ends with `Escape`, with a click in the picture area outside the til
 | --- | --- |
 | Drag | Pans the view, or turns the ball |
 | Drag with the middle button | Pans, also on the edited tile, as does a drag with Space held |
-| Drag with the right button | Turns the view by the angle that the pointer sweeps about the middle of the picture area |
+| Drag with the right button | Turns the view by the angle that the pointer sweeps about the middle of the picture area, or in the bent band and the star about the point where the arms meet (Section 7.5) |
 | Wheel | Zooms at the pointer, by a factor of 1.1 for each step |
 | Arrow keys | Pan by a tenth of the shorter side of the picture area |
 | `+`, `-`, `[`, `]` | Zoom in and out at the middle, and turn the view by 5 degrees either way |
@@ -520,6 +520,47 @@ The panel applies the inverse of these movements to the picture placement. The n
 The pan limit message appears when `dragged` returns `None` and `shows` is `true` for both positions, so a pointer that leaves the disk or the ball during a drag causes no message. The status line shows one message at a time: the pan limit first, then a failed frame, then a project without its colouring or arrangement, then the message on the colouring of the basic tiles or on the arrangement of the polygons. A change of symmetry or tiles clears the first three.
 
 GUI-11. The GUI MUST leave the document as it was after an error, because the artist would otherwise lose work to a typing mistake. Messages appear beside the control, in the toolbar, or in the status line, and no error opens a dialog that blocks the window.
+
+### 7.5. Ring, Bent Band, and Star
+
+This section is planned for the milestones `H2` (the ring) and `H5` (the bent band and the star) of Section 3.2 of `docs/design/roadmap.md`. The Model list gains "Ring", "Bent band", and "Star". While one of them is chosen, its controls stand beside the list:
+
+| Model | Control | Values |
+| --- | --- | --- |
+| Ring | Repeats | A list with "Automatic", which names the number in use, and 1 to 24. A stored number above 24 is shown too |
+| Ring | Line | A list with "Automatic" and each side of the domain whose line closes |
+| Bent band | Angle | A slider and a number field |
+| Star | Arms | A list |
+| Bent band, star | Arm length | A slider with whole steps and a number field. Both models share the value |
+
+Section 5.42 of `docs/design/render.md` gives the ranges of the angle, the arms, and the arm length. These values belong to the hyperbolic model, so a change of one marks the project as unsaved and makes no undo step, as a change of the model does. They stay for the next time the artist chooses the model, but the project stores only those of the present model.
+
+GUI-45. The window MUST disable "Ring", with the reason, while no side of the present tiling closes in the present colours, because the artist would otherwise get an error in place of a picture. The reason suggests another colouring (`DEC-147`).
+
+GUI-46. When a change of the symmetry, the tiles, or the shape leaves a chosen ring without a line that closes, the window MUST change the model to the Poincare disk and say why, because a model must not block a change of the artwork. When only the chosen line no longer closes, "Line" returns to "Automatic".
+
+When the artist chooses "Bent band" or "Star", or another number of arms, the view becomes the start view of `View::start` (Section 5.42 of `docs/design/render.md`). In these two models, "Home" returns to that view, and a view that is the start view stays so when the shape of the tiles changes. A new arm length keeps the view.
+
+GUI-48. When a new arm length puts the view beyond the pan limit, the window MUST show the view that `Renderer::within_pan_limit` returns for the view from before the first change of the length, and MUST keep that earlier view until the artist moves the view or it changes for another reason, because the artist would otherwise lose the place by trying a longer arm. The pattern then slides back by at most 1 for each step of the slider, and returns to its place when the arms get shorter again. While the pattern is moved back, the status line says "Longer arms leave less room, so the pattern moved back." The project stores the view that is shown.
+
+The actions of Section 7.2 that move the view act as follows:
+
+| Action | Ring | Bent band and star |
+| --- | --- | --- |
+| Drag | Turns the ring | Slides the tiling through the shape |
+| Drag with the right button, `[`, `]` | Turns the ring | Turns the tiling about the point where the arms meet, which `Renderer::turn_centre` returns, and the shape stays |
+| Wheel, `+`, `-` | Zooms at the middle | Zooms at the pointer or the middle, together with the shape |
+| Arrow keys | Left and right turn the ring by 5 degrees. Up and down do nothing | Slide the tiling |
+
+For the bent band and the star, the half-size fast pass of Section 8.1 is not enough by itself, because the inverse of the map takes most of the time of a sample.
+
+GUI-47. In these two models, the render thread MUST draw every fast pass at half the width and height from a `StarGrid` (Section 5.42 of `docs/design/render.md`), and MUST keep the grid until the model, one of its values, the size of the picture area, or the zoom changes, because the canvas would otherwise lag behind the pointer during a drag. A zoom step or a new angle, number of arms, or arm length builds a new grid, so it is slower than a drag. While a slider moves, the canvas shows the last finished frame, and each new grid is for the newest value only (Section 8.1). The full pass uses no grid, because one for its 16 samples in each pixel would take too much memory.
+
+The milestone `H3` measures whether building a grid and the full pass are fast enough (Section 7.9 of `docs/design/geometry.md`).
+
+The previews of the tiles panel show the Poincare disk while one of the three models is chosen, because a colouring that does not close has no ring, and the previews stay comparable.
+
+The state tests of Section 11 cover each rule of this section, and the window tests cover the new controls.
 
 ## 8. Threads
 
@@ -730,7 +771,7 @@ The owner judges the look and the feel of dragging at the end of each milestone.
 
 ## 12. Milestones
 
-One milestone remains, and it comes in a release after the first.
+The milestones `H2` and `H5` of Section 3.2 of `docs/design/roadmap.md` bring the models of Section 7.5. One other milestone remains, and it comes in a release after the first.
 
 | Milestone | Result | Needs |
 | --- | --- | --- |
