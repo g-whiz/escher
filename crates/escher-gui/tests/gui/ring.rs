@@ -85,6 +85,20 @@ fn wait_for_message(fixture: &Fixture, message: &str) {
     fixture.wait(message, |window| window.get_message() == message);
 }
 
+fn check_banner(fixture: &Fixture, hint: &str) {
+    let banner = fixture.element(&format!("Hint on the picture: {hint}"));
+    let (corner, size) = (banner.absolute_position(), banner.size());
+    let window = fixture.window();
+    let tiling = fixture.element("Tiling").absolute_position();
+    assert!(corner.y >= tiling.y && corner.y + size.height < tiling.y + 100.0);
+    assert!(corner.x >= tiling.x && size.width <= window.get_area_width());
+    assert!(window.get_canvas_opacity() < 0.5);
+}
+
+fn has_banner(window: &MainWindow) -> bool {
+    window.get_canvas_opacity() < 1.0 || !window.get_ring_hint().is_empty()
+}
+
 fn models(window: &MainWindow) -> Vec<SharedString> {
     window.get_models().iter().collect()
 }
@@ -107,11 +121,13 @@ fn ring_that_does_not_close_keeps_the_picture_and_the_controls() {
     check(&fixture, "Model", "Ring");
     check(&fixture, "Repeats", "Automatic");
     fixture.wait_for_the_same(&picture);
+    check_banner(&fixture, UNMATCHED);
     fixture.activate("Export");
-    fixture.element(UNMATCHED);
+    assert!(has(window, UNMATCHED));
     assert!(!fixture.is_enabled(START));
     choose_colouring(&fixture, ["10", "2"], "2a");
     wait_for_message(&fixture, "");
+    assert!(!has_banner(window));
     check(&fixture, "Repeats", &repeats);
     fixture.activate("Export");
     assert!(fixture.is_enabled(START) && !has(window, UNMATCHED));
@@ -133,8 +149,9 @@ fn ring_that_cannot_close_is_marked_and_its_choice_says_why() {
     check(&fixture, "Model", "Klein disk");
     fixture.press(Key::DownArrow);
     wait_for_message(&fixture, UNMATCHED);
+    assert!(!has_banner(window));
     check(&fixture, "Model", "Klein disk");
-    assert!(!has(window, "Repeats") && !has(window, "Line"));
+    assert!(!has(window, "Repeats") && !has(window, "Layout"));
     fixture.press(Key::UpArrow);
     wait_for_message(&fixture, "");
     check(&fixture, "Model", "Band");
@@ -150,7 +167,7 @@ fn values_of_the_ring_are_chosen_and_come_back_from_a_file() {
     let path = folder.join("ring.escher");
     let fixture = show_project(Fixture::open());
     let window = fixture.window();
-    assert!(!has(window, "Repeats") && !has(window, "Line"));
+    assert!(!has(window, "Repeats") && !has(window, "Layout"));
     choose_ring(&fixture);
     check(&fixture, "Repeats", "Automatic (14)");
     assert!(!fixture.is_enabled("Undo"));
@@ -158,8 +175,8 @@ fn values_of_the_ring_are_chosen_and_come_back_from_a_file() {
     choose(&fixture, "Repeats", 3);
     check(&fixture, "Repeats", "3");
     fixture.wait_for_another(&before);
-    choose(&fixture, "Line", 1);
-    check(&fixture, "Line", "Along side 1");
+    choose(&fixture, "Layout", 1);
+    check(&fixture, "Layout", "Layout 1");
     assert!(!fixture.is_enabled("Undo"));
     save_as(&fixture, &path);
     wait_for_title(&fixture, "ring.escher");
@@ -168,7 +185,7 @@ fn values_of_the_ring_are_chosen_and_come_back_from_a_file() {
     check(&fixture, "Model", "Poincare disk");
     choose_ring(&fixture);
     check(&fixture, "Repeats", "Automatic (14)");
-    check(&fixture, "Line", "Automatic");
+    check(&fixture, "Layout", "Automatic");
     fixture.enter("*442");
     fixture.wait("no ring", |window| !has(window, "Repeats"));
     let long = folder.join("long.escher");
@@ -176,7 +193,7 @@ fn values_of_the_ring_are_chosen_and_come_back_from_a_file() {
     let fixture = show_project(Fixture::open_another());
     open_file(&fixture, &long);
     check(&fixture, "Repeats", "200");
-    check(&fixture, "Line", "Along side 2");
+    check(&fixture, "Layout", "Layout 2");
 }
 
 #[test]
@@ -212,6 +229,7 @@ fn project_with_a_ring_that_does_not_close_opens_with_the_hint() {
     wait_for_message(&fixture, TOO_LONG);
     check(&fixture, "Model", "Ring");
     assert_eq!(window.get_canvas().size().width, 0);
+    check_banner(&fixture, TOO_LONG);
     let copy = folder.join("copy.escher");
     save_as(&fixture, &copy);
     wait_for_title(&fixture, "copy.escher");
@@ -221,6 +239,59 @@ fn project_with_a_ring_that_does_not_close_opens_with_the_hint() {
     check(&fixture, "Model", "Klein disk");
     wait_for_message(&fixture, "");
     fixture.wait("the tiling", fits);
+    assert!(!has_banner(window));
+}
+
+#[test]
+fn only_layouts_that_close_are_offered_and_a_single_one_has_no_list() {
+    let fixture = Fixture::open();
+    fixture.resize(1000.0, 820.0);
+    let window = fixture.window();
+    fixture.enter("*(20)(20)2");
+    fixture.wait("the tiling", |window| {
+        window.get_summary().starts_with("*(20)(20)2")
+    });
+    choose_ring(&fixture);
+    check(&fixture, "Layout", "Automatic");
+    let layouts = |window: &MainWindow| window.get_lines().iter().collect::<Vec<_>>();
+    assert_eq!(
+        layouts(window),
+        ["Automatic", "Layout 1", "Layout 2", "Layout 3"]
+    );
+    choose_colouring(&fixture, ["2", "5"], "5a");
+    fixture.wait("two layouts", |window| {
+        layouts(window) == ["Automatic", "Layout 1", "Layout 2"]
+    });
+    assert!(has(window, "Layout"));
+    choose_colouring(&fixture, ["5", "9"], "9c");
+    fixture.wait("no list", |window| !has(window, "Layout"));
+    assert!(has(window, "Repeats"));
+    wait_for_message(&fixture, "");
+}
+
+#[test]
+fn opened_project_keeps_a_line_that_does_not_close_until_a_change() {
+    let folder = empty_folder("ring-stored-line");
+    let path = folder.join("line.escher");
+    let project = save(&path, "*732", ring(Some(99), None));
+    let fixture = show_project(Fixture::open());
+    let window = fixture.window();
+    open_file(&fixture, &path);
+    check(&fixture, "Repeats", "Automatic (7)");
+    check(&fixture, "Layout", "Automatic");
+    fixture.wait("the ring", fits);
+    assert_eq!(window.get_project_title(), "line.escher");
+    let copy = folder.join("copy.escher");
+    save_as(&fixture, &copy);
+    wait_for_title(&fixture, "copy.escher");
+    assert_eq!(read(&copy), project);
+    let before = window.get_canvas();
+    choose(&fixture, "Repeats", 3);
+    wait_for_title(&fixture, "*copy.escher");
+    fixture.wait_for_another(&before);
+    fixture.press_with(&[Key::Control], "s");
+    wait_for_title(&fixture, "copy.escher");
+    assert_eq!(read(&copy).model(), ring(None, Some(3)));
 }
 
 #[test]
@@ -233,7 +304,7 @@ fn recovered_work_shows_its_ring() {
     answer(&fixture, "Recover");
     check(&fixture, "Model", "Ring");
     check(&fixture, "Repeats", "9");
-    check(&fixture, "Line", "Along side 3");
+    check(&fixture, "Layout", "Layout 3");
     assert_eq!(fixture.window().get_zoom(), "Zoom 150%");
 }
 
