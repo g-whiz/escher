@@ -78,8 +78,9 @@ install -m 0755 "${built}/escher${suffix}" "${folder}/escher${suffix}"
 
 if [[ "${target}" == *-apple-darwin ]]; then
     contents="${folder}/Escher.app/Contents"
-    mkdir -p "${contents}/MacOS"
+    mkdir -p "${contents}/MacOS" "${contents}/Resources"
     install -m 0755 "${built}/escher-gui" "${contents}/MacOS/escher-gui"
+    install -m 0644 packaging/icon/escher.icns "${contents}/Resources/escher.icns"
     sed -e "s/@VERSION@/${version}/" -e "s/@MINIMUM_SYSTEM@/${MACOSX_DEPLOYMENT_TARGET}/" \
         packaging/Info.plist >"${contents}/Info.plist"
     plutil -lint "${contents}/Info.plist"
@@ -88,7 +89,14 @@ else
     install -m 0755 "${built}/escher-gui${suffix}" "${folder}/escher-gui${suffix}"
 fi
 if [[ "${target}" == *-linux-* ]]; then
-    install -m 0644 packaging/escher-gui.desktop "${folder}/escher-gui.desktop"
+    mkdir -p "${folder}/share/applications"
+    install -m 0644 packaging/escher-gui.desktop "${folder}/share/applications/escher-gui.desktop"
+    for image in packaging/icon/*.png; do
+        side="$(basename "${image}" .png)"
+        apps="${folder}/share/icons/hicolor/${side}x${side}/apps"
+        mkdir -p "${apps}"
+        install -m 0644 "${image}" "${apps}/escher-gui.png"
+    done
 fi
 
 mv -- "${folder}" "${complete}"

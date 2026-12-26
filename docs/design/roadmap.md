@@ -71,7 +71,7 @@ The owner also decided these points on 2026-12-25:
 
 - Release 1 has the version number 1.0.0, which `escher-cli` and `escher-gui` carry. By the planning, not by the owner, the library crates share the version 0.1.0, because those that expose `glam` types have to stay below 1.0 (Section 3.5 of `docs/design/architecture.md`).
 - It ships for Linux x86_64, Windows x86_64, and macOS on Apple silicon only.
-- It has an icon, which the owner chooses from suggestions.
+- It has an icon, three birds on blue, which the owner chose from suggestions on 2026-12-26.
 - The bundle identifier on macOS is `ca.0rchard.escher`, from the owner's domain `0rchard.ca`, whose first character is the digit zero.
 - The owner has a signing key and does the signing, outside the workflows, which read no secret (TOOL-22 of `docs/design/tooling.md`). Section 14.10 of that document says how to pack an archive again after signing a program in it.
 
@@ -79,7 +79,6 @@ The archives and their licence texts exist. These parts are still missing:
 
 | Missing | What is known |
 | --- | --- |
-| The icon | No program, bundle, or desktop entry has one |
 | How a user checks a signature, and where the public key is published | Nothing is decided |
 | The changes to `README.md` | Listed below this table |
 | Trying the archives and the window by hand | Section 14.3 of `docs/design/tooling.md` lists what nobody has verified. On macOS and Windows, nobody has used a real mouse or trackpad or a high-resolution screen either |

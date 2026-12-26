@@ -1,0 +1,299 @@
+#!/usr/bin/env -S python3 -I
+import plistlib
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import zlib
+from pathlib import Path
+
+USAGE = """usage: test-archive-icon-self-test
+
+Builds a small folder like that of the release archive of each system, with a
+minimal Windows program that has only resources, and checks that
+test-archive-icon accepts it. Then checks that test-archive-icon refuses it with
+a missing and with a wrong icon or version, and a folder of an unknown system.
+
+It also checks the committed files in packaging/icon/ against each other: each
+image of escher.ico and escher.icns has to be the PNG file of its size there."""
+
+SCRIPTS = Path(__file__).resolve().parent
+PACKAGING = SCRIPTS.parent / "packaging"
+ICONS = PACKAGING / "icon"
+SECTION_ADDRESS, SECTION_START = 0x1000, 0x200
+VERSION = "1.2.3"
+WINDOWS_SIDES = [16, 24, 32, 48, 64, 128, 256]
+MACOS_SIDES = {
+    b"ic04": 16, b"ic05": 32, b"ic11": 32, b"ic12": 64, b"ic07": 128,
+    b"ic13": 256, b"ic08": 256, b"ic14": 512, b"ic09": 512, b"ic10": 1024,
+}
+
+
+def resource_section(resources):
+    section = bytearray()
+
+    def add(tree):
+        start = len(section)
+        if isinstance(tree, bytes):
+            entry = struct.pack("<IIII", SECTION_ADDRESS + start + 16, len(tree), 0, 0)
+            section.extend(entry + tree + bytes(-len(tree) % 8))
+            return start
+        section.extend(struct.pack("<12xHH", 0, len(tree)) + bytes(8 * len(tree)))
+        for number, (name, child) in enumerate(sorted(tree.items())):
+            place = add(child) | isinstance(child, dict) << 31
+            struct.pack_into("<II", section, start + 16 + 8 * number, name, place)
+        return start
+
+    add(resources)
+    return bytes(section)
+
+
+def program(resources):
+    section = resource_section(resources) if resources else b""
+    header = b"MZ".ljust(0x3C, b"\0") + struct.pack("<I", 0x40)
+    header += b"PE\0\0" + struct.pack("<HHIIIHH", 0x8664, 1, 0, 0, 0, 240, 0x22)
+    options = struct.pack("<H", 0x20B).ljust(128, b"\0")
+    options += struct.pack("<II", SECTION_ADDRESS if resources else 0, len(section))
+    header += options.ljust(240, b"\0")
+    header += b".rsrc\0\0\0"
+    header += struct.pack("<IIII", len(section), SECTION_ADDRESS, len(section), SECTION_START)
+    return header.ljust(SECTION_START, b"\0") + section
+
+
+def icon_resources(file):
+    count = struct.unpack_from("<4xH", file)[0]
+    group, images = file[:6], {}
+    for number in range(count):
+        entry = file[6 + 16 * number :][:16]
+        size, start = struct.unpack_from("<II", entry, 8)
+        group += entry[:12] + struct.pack("<H", number + 1)
+        images[number + 1] = {0: file[start : start + size]}
+    return {3: images, 14: {1: {0: group}}}
+
+
+def version_resource(version):
+    fields = {
+        "FileDescription": "Escher",
+        "FileVersion": version,
+        "ProductName": "Escher",
+        "ProductVersion": version,
+    }
+    text = b""
+    for field, value in fields.items():
+        key = f"{field}\0".encode("utf-16-le")
+        key += bytes((-6 - len(key)) % 4)
+        value = f"{value}\0".encode("utf-16-le")
+        length = 6 + len(key) + len(value)
+        entry = struct.pack("<HHH", length, len(value) // 2, 1) + key + value
+        text += entry + bytes(-len(entry) % 4)
+    return {1: {0: text}}
+
+
+def windows_resources():
+    resources = icon_resources((ICONS / "escher.ico").read_bytes())
+    return {**resources, 16: version_resource(VERSION)}
+
+
+def build_windows(folder):
+    folder.mkdir()
+    (folder / "escher-gui.exe").write_bytes(program(windows_resources()))
+
+
+def build_macos(folder):
+    resources = folder / "Escher.app" / "Contents" / "Resources"
+    resources.mkdir(parents=True)
+    shutil.copy(ICONS / "escher.icns", resources)
+    shutil.copy(PACKAGING / "Info.plist", resources.parent)
+
+
+def build_linux(folder):
+    applications = folder / "share" / "applications"
+    applications.mkdir(parents=True)
+    shutil.copy(PACKAGING / "escher-gui.desktop", applications)
+    for image in ICONS.glob("*.png"):
+        apps = folder / "share" / "icons" / "hicolor" / f"{image.stem}x{image.stem}" / "apps"
+        apps.mkdir(parents=True)
+        shutil.copy(image, apps / "escher-gui.png")
+
+
+def windows_change(change):
+    def apply(folder):
+        resources = windows_resources()
+        change(resources)
+        (folder / "escher-gui.exe").write_bytes(program(resources))
+
+    return apply
+
+
+def cut_windows_program(folder):
+    path = folder / "escher-gui.exe"
+    path.write_bytes(path.read_bytes()[: SECTION_START + 20])
+
+
+def drop_macos_key(folder):
+    path = folder / "Escher.app" / "Contents" / "Info.plist"
+    entries = plistlib.loads(path.read_bytes())
+    del entries["CFBundleIconFile"]
+    path.write_bytes(plistlib.dumps(entries))
+
+
+def cut_macos_plist(folder):
+    path = folder / "Escher.app" / "Contents" / "Info.plist"
+    path.write_bytes(path.read_bytes()[:300])
+
+
+def swap_linux_images(folder):
+    theme = folder / "share" / "icons" / "hicolor"
+    shutil.copy(theme / "16x16/apps/escher-gui.png", theme / "32x32/apps/escher-gui.png")
+
+
+def drop_linux_key(folder):
+    path = folder / "share" / "applications" / "escher-gui.desktop"
+    text = path.read_text(encoding="utf-8")
+    path.write_text(text.replace("Icon=escher-gui\n", ""), encoding="utf-8")
+
+
+def remover(name):
+    return lambda folder: (folder / name).unlink()
+
+
+def emptier(name):
+    return lambda folder: (folder / name).write_bytes(b"")
+
+
+ICNS = "Escher.app/Contents/Resources/escher.icns"
+CASES = {
+    (f"escher-{VERSION}-x86_64-pc-windows-msvc", build_windows): {
+        "another image": windows_change(lambda parts: parts[3].update({2: parts[3][1]})),
+        "no icon": windows_change(lambda parts: parts.pop(14)),
+        "an empty icon table": windows_change(lambda parts: parts[14].clear()),
+        "no image": windows_change(lambda parts: parts[3].pop(2)),
+        "no images": windows_change(lambda parts: parts.pop(3)),
+        "no version": windows_change(lambda parts: parts.pop(16)),
+        "another version": windows_change(
+            lambda parts: parts.update({16: version_resource("1.2.4")})
+        ),
+        "no resources": windows_change(lambda parts: parts.clear()),
+        "a program that ends early": cut_windows_program,
+        "no program": remover("escher-gui.exe"),
+    },
+    (f"escher-{VERSION}-aarch64-apple-darwin", build_macos): {
+        "no icon file": remover(ICNS),
+        "an empty icon file": emptier(ICNS),
+        "no key in Info.plist": drop_macos_key,
+        "an empty Info.plist": emptier("Escher.app/Contents/Info.plist"),
+        "an Info.plist that ends early": cut_macos_plist,
+    },
+    (f"escher-{VERSION}-x86_64-unknown-linux-gnu", build_linux): {
+        "no image of 256 pixels": remover("share/icons/hicolor/256x256/apps/escher-gui.png"),
+        "an image of another size": swap_linux_images,
+        "no key in the desktop file": drop_linux_key,
+    },
+    ("escher", build_linux): {},
+}
+
+
+def pixels(file):
+    width, height = struct.unpack_from(">II", file, 16)
+    at, packed = 8, b""
+    while at < len(file):
+        size, kind = struct.unpack_from(">I4s", file, at)
+        if kind == b"IDAT":
+            packed += file[at + 8 : at + 8 + size]
+        at += 12 + size
+    lines, row = zlib.decompress(packed), 1 + 4 * width
+    if len(lines) != row * height or any(lines[::row]):
+        raise ValueError("a PNG file has filtered rows or another layout than RGBA")
+    return b"".join(lines[start + 1 : start + row] for start in range(0, len(lines), row))
+
+
+def unpacked(channels):
+    values, at = bytearray(), 0
+    while at < len(channels):
+        code = channels[at]
+        if code < 128:
+            values += channels[at + 1 : at + 2 + code]
+            at += 2 + code
+        else:
+            values += channels[at + 1 : at + 2] * (code - 125)
+            at += 2
+    count = len(values) // 4
+    alpha, *colours = (values[count * part : count * (part + 1)] for part in range(4))
+    return bytes(value for pixel in zip(*colours, alpha, strict=True) for value in pixel)
+
+
+def committed_problems():
+    images = {int(path.stem): path.read_bytes() for path in ICONS.glob("*.png")}
+    for side, image in images.items():
+        if struct.unpack_from(">II", image, 16) != (side, side):
+            yield f"{side}.png has another size"
+
+    windows = (ICONS / "escher.ico").read_bytes()
+    sides = []
+    for number in range(struct.unpack_from("<4xH", windows)[0]):
+        width, height, size, start = struct.unpack_from("<BB6xII", windows, 6 + 16 * number)
+        sides.append(width or 256)
+        if width != height or windows[start : start + size] != images.get(width or 256):
+            yield f"the image of {width or 256} pixels in escher.ico is not its PNG file"
+    if sides != WINDOWS_SIDES:
+        yield f"escher.ico has the sizes {sides}"
+
+    macos = (ICONS / "escher.icns").read_bytes()
+    if struct.unpack_from(">4sI", macos) != (b"icns", len(macos)):
+        yield "escher.icns gives another length than its own"
+    entries, at = {}, 8
+    while at < len(macos):
+        kind, size = struct.unpack_from(">4sI", macos, at)
+        entries[kind] = macos[at + 8 : at + size]
+        at += max(size, 8)
+    if entries.keys() != MACOS_SIDES.keys():
+        yield f"escher.icns has the images {sorted(entries)}"
+    for kind in entries.keys() & MACOS_SIDES.keys():
+        side, image = MACOS_SIDES[kind], entries[kind]
+        if image.startswith(b"ARGB"):
+            is_right = unpacked(image[4:]) == pixels(images[side])
+        elif side in images:
+            is_right = image == images[side]
+        else:
+            is_right = struct.unpack_from(">II", image, 16) == (side, side)
+        if not is_right:
+            yield f"the image {kind.decode()} in escher.icns is not {side}.png"
+
+
+def status(folder):
+    command = [sys.executable, "-I", str(SCRIPTS / "test-archive-icon"), str(folder)]
+    return subprocess.run(command, capture_output=True, text=True, check=False)
+
+
+def main(arguments):
+    if arguments:
+        is_help = arguments[0] in ("-h", "--help")
+        print(USAGE, file=sys.stdout if is_help else sys.stderr)
+        return 0 if is_help else 2
+    problems = list(committed_problems())
+    for problem in problems:
+        print(f"FAIL packaging/icon: {problem}")
+    failed = len(problems)
+    for (name, build), changes in CASES.items():
+        for change, apply in {"no change": lambda folder: None, **changes}.items():
+            with tempfile.TemporaryDirectory(prefix="archive-icon-") as work:
+                folder = Path(work) / name
+                build(folder)
+                apply(folder)
+                result = status(folder)
+            if name == "escher":
+                expected = 2
+            else:
+                expected = 0 if change == "no change" else 1
+            if result.returncode != expected or "Traceback" in result.stderr:
+                failed += 1
+                print(f"FAIL {name}, {change}: status {result.returncode}\n{result.stderr}")
+    if failed:
+        return 1
+    print("test-archive-icon self-test passed")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

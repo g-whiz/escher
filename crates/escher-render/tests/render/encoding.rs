@@ -1,4 +1,4 @@
-use escher_render::{ErrorKind, Image, encode_png};
+use escher_render::{ErrorKind, Image, PixelLayout, SrgbChunk, encode_compact_png, encode_png};
 use proptest::prelude::{any, prop_assert, proptest};
 
 use crate::common::decode_png;
@@ -21,6 +21,39 @@ fn encode_png_writes_an_rgb_image_of_the_requested_size_with_the_srgb_chunk() {
     assert_eq!(info.gama_chunk, None);
     assert_eq!(info.chrm_chunk, None);
     assert_eq!(decoded.pixels, pixels);
+}
+
+#[test]
+fn encode_compact_png_keeps_the_pixels_and_writes_the_srgb_chunk_on_request() {
+    for (layout, channels, colour) in [
+        (PixelLayout::Rgb, 3, png::ColorType::Rgb),
+        (PixelLayout::Rgba, 4, png::ColorType::Rgba),
+    ] {
+        let pixels: Vec<u8> = (0..16 * 32 * channels)
+            .map(|index: u32| (index % 251).to_le_bytes()[0])
+            .collect();
+        for (chunk, expected) in [
+            (
+                SrgbChunk::Written,
+                Some(png::SrgbRenderingIntent::Perceptual),
+            ),
+            (SrgbChunk::Omitted, None),
+        ] {
+            let file = encode_compact_png(16, 32, &pixels, layout, chunk)
+                .unwrap_or_else(|error| panic!("{error}"));
+            let decoded = decode_png(&file).unwrap_or_else(|error| panic!("{error}"));
+            assert_eq!((decoded.output.width, decoded.output.height), (16, 32));
+            assert_eq!(decoded.output.color_type, colour);
+            assert_eq!(decoded.info.srgb, expected);
+            assert_eq!(decoded.pixels, pixels);
+        }
+        let short = pixels.get(1..).unwrap_or_default();
+        let refused = encode_compact_png(16, 32, short, layout, SrgbChunk::Written);
+        assert_eq!(
+            refused.map_err(|error| error.kind()),
+            Err(ErrorKind::InvalidBuffer)
+        );
+    }
 }
 
 #[test]

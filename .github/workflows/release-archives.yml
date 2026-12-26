@@ -76,7 +76,7 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends libfontconfig1 libx11-xcb1 libxcursor1 libxi6 libxkbcommon-x11-0 xauth xvfb
+          sudo apt-get install --yes --no-install-recommends libfontconfig1 libx11-xcb1 libxcursor1 libxi6 libxkbcommon-x11-0 x11-utils xauth xvfb
       - *just
       - name: Fetch the archive
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

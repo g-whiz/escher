@@ -79,6 +79,7 @@ slint = { version = "~1.19", default-features = false, features = [
 ] }
 slint-build = "~1.19"
 thiserror = "2.0.21"
+winresource = { version = "0.1.34", default-features = false }
 zune-jpeg = { version = "0.5.17", default-features = false, features = ["std"] }
 
 [workspace.lints.rust]

@@ -141,7 +141,7 @@ mod golden_images;
 mod triangle_map;
 
 pub use colour::{Colour, CosetFill, Fill, Paint};
-pub use encode::encode_png;
+pub use encode::{PixelLayout, SrgbChunk, encode_compact_png, encode_png};
 pub use error::{Error, ErrorKind, Result};
 pub use fold::{Fold, fold};
 pub use image::Image;
@@ -161,8 +161,8 @@ mod tests {
     use super::{
         BorderUnit, Colour, CosetFill, EdgeMeeting, Error, ErrorKind, FaceType, Fill, Fold,
         HyperbolicModel, Image, Location, Mask, Masks, Paint, PictureMap, PicturePlacement,
-        RenderOptions, RenderOptionsBuilder, RenderStats, Renderer, Ring, Shading, Tile, View,
-        WholeFace, WholeFaceFill, Wythoff, WythoffFill,
+        PixelLayout, RenderOptions, RenderOptionsBuilder, RenderStats, Renderer, Ring, Shading,
+        SrgbChunk, Tile, View, WholeFace, WholeFaceFill, Wythoff, WythoffFill,
     };
 
     fn assert_auto_traits<T: Send + Sync + 'static>() {}
@@ -198,5 +198,7 @@ mod tests {
         assert_auto_traits::<WholeFaceFill>();
         assert_auto_traits::<Error>();
         assert_auto_traits::<ErrorKind>();
+        assert_auto_traits::<PixelLayout>();
+        assert_auto_traits::<SrgbChunk>();
     }
 }
