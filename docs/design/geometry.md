@@ -75,7 +75,7 @@ impl Error {
 }
 
 #[non_exhaustive]
-pub enum ErrorKind { NotAPoint, DegenerateWall }
+pub enum ErrorKind { NotAPoint, DegenerateWall, InvalidArms }
 // derives Clone, Copy, Debug, PartialEq, Eq, Hash
 
 pub type Result<T> = core::result::Result<T, Error>;
@@ -106,6 +106,22 @@ pub fn wall_meet(first: DVec3, second: DVec3) -> Result<DVec3>;
 #[must_use] pub fn disk_from_band(position: DVec2) -> Option<(DVec2, DMat2)>;
 #[must_use] pub fn disk_from_klein(position: DVec2) -> Option<(DVec2, DMat2)>;
 #[must_use] pub fn disk_from_ring(position: DVec2, period: f64, repeats: NonZeroU32) -> Option<(DVec2, DMat2, u32)>;
+
+pub struct StarMap { /* private */ }
+// derives Clone, Debug, PartialEq
+impl StarMap {
+    pub fn new(directions: &[f64]) -> Result<Self>;
+    #[must_use] pub fn position(&self, arm: usize, u: DVec2) -> Option<DVec2>;
+    #[must_use] pub fn point(&self, arm: usize, u: DVec2) -> Option<DVec3>;
+    #[must_use] pub fn locate(&self, position: DVec2) -> StarPosition;
+}
+
+pub enum StarPosition {
+    Inside { arm: usize, u: DVec2, jacobian: DMat2 },
+    Outside,
+    Undecided,
+}
+// derives Clone, Copy, Debug, PartialEq
 
 // escher_geometry::euclidean
 use glam::{DMat3, DVec3};
@@ -165,6 +181,9 @@ A `DVec3` carries no proof that it is a point, so each function states its domai
 | `isometry_defect` | Any matrix | Total. 0 for an exact isometry, and `f64::INFINITY` for the failures of Sections 6.2, 6.6, and 6.7 |
 | `to_disk` | A point | Total |
 | `from_disk`, `disk_from_<model>` | Any position | `Some` inside the model, and `None` otherwise (Section 7) |
+| `StarMap::new` | 2 to 8 finite directions in radians, any two of them at least about $10^{-5}$ apart. Their order numbers the arms from 0 | The map of Section 7.9, or `InvalidArms` |
+| `StarMap::position`, `StarMap::point` | An arm of the map and a value $u$ of a point of the plane | The picture position, or the point of the hyperboloid. `None` for any other input |
+| `StarMap::locate` | Any position | The point that the position shows, `Outside`, or `Undecided` (Section 7.9) |
 
 GEO-2. Every function of the crate MUST return without a panic for every input, including NaN, infinities, and subnormal values, because the inputs derive from untrusted signatures and options, and a panic stops the caller's whole program (ERR-5 of the coding standard). A total function MAY return any value for an input outside its domain, including NaN.
 
@@ -172,7 +191,7 @@ GEO-2. Every function of the crate MUST return without a panic for every input, 
 
 Besides the private module `error`, each geometry has one module, `hyperbolic`, `euclidean`, or `spherical`. A module uses the name of `hyperbolic` for the same operation, so that a caller changes only the module path, and it holds only the functions that a caller needs. There is no trait over the modules, because no caller is generic over the geometry (SIMP-1 of the coding standard), and no `Geometry` enum, because `escher-signature` holds it (`DEC-26`).
 
-A map between the hyperboloid and a model is named `to_<model>` or `from_<model>`, and a map from another planar model to the disk `disk_from_<model>`. A caller reaches the hyperboloid from any planar model through the disk, so the loss of digits near the limit circle occurs in one function (Section 7.3). The crate has no map from the disk to another planar model, because no caller needs one.
+A map between the hyperboloid and a model is named `to_<model>` or `from_<model>`, and a map from another planar model to the disk `disk_from_<model>`. A caller reaches the hyperboloid from any planar model through the disk, so the loss of digits near the limit circle occurs in one function (Section 7.3). The bent band and the star have the type `StarMap` in place of a function, because their map depends on constants of the arms that every sample reuses. `StarMap::position` is the only map from the disk to another planar model, for the outline of the shape (Section 5.42 of `docs/design/render.md`). No caller needs another one.
 
 ## 4. Conventions
 
@@ -499,7 +518,7 @@ GEO-28 to GEO-30 hold for this function too. The caller answers for $p$: the fun
 
 ### 7.9. Bent Band and Star
 
-This section is planned for the milestone `H3` of Section 3.2 of `docs/design/roadmap.md`. The type `StarMap` holds the directions of 2 to 8 arms of equal width. With $a_i$ the conjugate of the unit complex number in the direction of arm $i$, the map from the disk to the picture is
+The type `StarMap` holds the directions of 2 to 8 arms of equal width. With $a_i$ the conjugate of the unit complex number in the direction of arm $i$, the map from the disk to the picture is
 
 $$f(z) = -\sum_i \bar a_i \log(1 - a_i z)$$
 
@@ -508,38 +527,34 @@ which is the map of item 30 of Section 13.1 of `docs/research/rendering.md` with
 `StarMap::locate` inverts $f$ at a picture position $w$ and returns one of these results:
 
 - `Inside`: The arm $i$, the value $u = 1 - a_i z$, and the Jacobian of $z$ in $w$, which is that of the complex derivative $1/f'(z)$.
-- `Outside`: No disk position has the image $w$.
+- `Outside`: The certificate of item 36 was found. That no disk position then has the image $w$ is unproven (`UNV-68`).
 - `Undecided`: Neither of the two was confirmed.
 
 It works in these steps, whose formulas are in items 15, 36, and 37 of the same section:
 
-1. Choose the best start among the asymptotic guess for each arm and $w / n$, for $n$ arms.
-2. Run Newton's method in $s = \log u$ with a limit on each step. When it converges inside the disk, go to step 5.
-3. Look for the outside certificate of item 36. When it exists, return `Outside`.
-4. Follow the path of item 37. When it reaches $\mu = 0$ inside the disk, go to step 5. When it reaches the unit circle, look for the certificate there and return `Outside` or `Undecided`. When it fails, return `Undecided`.
-5. Move to the nearest arm, compute $f$ again from $i$ and $u$, and return `Inside` only when GEO-35 holds.
+1. Start from the arm whose direction is nearest to that of $w$, with the asymptotic guess for this arm, or with $z = w / n$ for $n$ arms, moved into the disk, where $w$ is not far enough along the arm.
+2. Improve $s = \log u$ with Halley's method, a third-order form of Newton's method, with a limit on each step. When an iterate leaves the disk, go to step 3. When the method stalls, go to step 4. When it converges, go to step 5.
+3. Look for the outside certificate of item 36. When it exists, return `Outside`. Otherwise, go to step 4.
+4. Follow the path of item 37. When it reaches $\mu = 0$ inside the disk, repeat step 2 from there, and return `Undecided` if that does not converge. When the path reaches the unit circle, look for the certificate there and return `Outside`. When there is none, or a correction fails, try again with a shorter step in $\mu$, and return `Undecided` when the steps become too short or too many.
+5. Return `Inside` with the last $i$ and $u$, whose residual step 2 has checked under GEO-35.
 
-GEO-35. `StarMap::locate` MUST return `Inside` only when $2 \operatorname{Re} u - \lvert u \rvert^2 > 0$ and $\lvert f(z) - w \rvert \le 64 \varepsilon (1 + \lvert w \rvert)$, and `Outside` only with the certificate, because no source states that the inverse finds the right point, and a wrong root would draw a wrong tile without any error. Every other outcome is `Undecided`, and so is a position with a coordinate that is not finite.
+During the steps, the search changes to another arm $j$ when $\lvert 1 - a_j z \rvert^2 < 0.9 \lvert u \rvert^2$. The factor keeps it from switching back and forth between two arms at nearly the same distance, so the returned arm is the nearest one or nearly so.
+
+GEO-35. `StarMap::locate` MUST return `Inside` only when $2 \operatorname{Re} u - \lvert u \rvert^2 > 0$, $\lvert \operatorname{Im} s \rvert < \pi/2$ for the $s$ of the search, and $\lvert f(z) - w \rvert \le 64 \varepsilon (1 + \lvert w \rvert)$, and `Outside` only with the certificate, because no source states that the inverse finds the right point, and a wrong root would draw a wrong tile without any error. Without the condition on $s$, the search can drift to another branch of the logarithm, where the computed residual is tiny although $f(z)$ misses $w$ by $2\pi$. Every other outcome is `Undecided`, and so is a position with a coordinate that is not finite.
 
 GEO-36. `StarMap::locate` MUST return $i$ and $u$, and MUST NOT return $z$ in their place, because $z$ loses the position along a long arm, and the caller could not recover it (the table of item 15).
 
-The factor 64 of GEO-35 is a starting value. The milestone `H3` measures these points for the bent band at 30, 90, and 180 degrees and for every number of arms, and settles the factor and the bounds from the results:
+Each call searches from scratch. It takes no start from the previous sample of the same pixel, because the window does not need the time that this would save, and a start from another pixel would break RND-3 of `docs/design/render.md`.
 
-- The largest residual $\lvert f(z) - w \rvert$ of a correct result, and the smallest one of a wrong root.
-- Whether any position is `Undecided` within the distance 11 of the centre, the greatest length of an arm in Section 5.42 of `docs/design/render.md`.
-- The error of the point of the hyperboloid up to that distance.
-- The time for each call, separately for `Inside` and `Outside`, and from it the time of a half-size grid and of a full pass of the window (GUI-47 of `docs/design/gui.md`).
-- The same times when the search starts from the result of the previous sample of the same pixel. A start from another pixel would break RND-3 of `docs/design/render.md`. The function gets this start only when the times without it are too long for the window. GEO-35 checks its results in the same way.
+The limits on the steps of every search make each call end. The caller gets the point of the hyperboloid from `StarMap::point`, which computes $1 - \lvert z \rvert^2$ as $2 \operatorname{Re} u - \lvert u \rvert^2$ in the formula of Section 7.2.
 
-The limit on the steps of the path makes every call end. The caller gets the point of the hyperboloid from `StarMap::point`, which computes $1 - \lvert z \rvert^2$ as $2 \operatorname{Re} u - \lvert u \rvert^2$ in the formula of Section 7.2.
-
-The tests compare the forward map, the round trip, and the Jacobian with the reference arithmetic along the arms and near the edges. They also check `Outside` against a winding number of the boundary, and require that no position of the test pictures is `Undecided`. The bounds join Section 8.7.
+The tests compare the forward map, the round trip, and the Jacobian with the reference arithmetic along the arms and near the edges. They also check `Inside` and `Outside` on both sides of the edge and against a winding number of the boundary, and require that no position of the test pictures is `Undecided`. Section 8.7 states the accuracy.
 
 ## 8. Numerical Robustness
 
 ### 8.1. Input Outside a Domain
 
-Only `normalize_point`, `wall_through`, `wall_meet`, `from_disk`, and `disk_from_<model>` check their input, because each returns a value that a caller stores and builds on. The other functions evaluate their formula for input outside their domain, because a check would cost time in the fold.
+Only `normalize_point`, `wall_through`, `wall_meet`, `from_disk`, `disk_from_<model>`, and the functions of `StarMap` check their input, because each returns a value that a caller stores and builds on. The other functions evaluate their formula for input outside their domain, because a check would cost time in the fold.
 
 ### 8.3. Normalization Policy
 
@@ -649,6 +664,17 @@ GEO-12 applies to each row, because the renderer builds the point and the screen
 
 `disk_from_ring` has a range of its own: 1 to 40 repeats, a period from 0.2 to 9, and $\lvert w_2 \rvert \le 0.99$. There, each coordinate of the position lies within $10^{-12}$ of its reference value, and each entry of the Jacobian within $10^{-10} m$.
 
+`StarMap` has the range of Section 5.42 of `docs/design/render.md`: stars of 3 to 8 equally spaced arms and bent bands at whole angles from 30 to 180 degrees, with the points up to the distance 11 from the centre. `locate` gets the rounded picture position $w$ of a disk position $z$ and returns $i$ and $u$, which give the disk position $z'$. All quantities are reference values: $q = 1 + \lvert f(z) \rvert$, $\delta = 1 - \lvert z \rvert^2$, $\delta' = 1 - \lvert z' \rvert^2$, and the scale factor $\lambda = 2/(\delta \lvert f'(z) \rvert)$. The Jacobian is written as its complex derivative $c$:
+
+| Result | Accuracy |
+| --- | --- |
+| `StarMap::position` | For $i$ and $u$, within $32\varepsilon q$ of $f(z')$ |
+| `StarMap::locate`, residual | $\lvert f(z') - w \rvert$ at most $64\varepsilon q$ |
+| `StarMap::point` | For $i$ and $u$, each coordinate within $32\varepsilon \, x_3 \lvert u \rvert / \delta'$ of the reference value of the point $x$ of $z'$ |
+| `StarMap::locate`, distance | $z'$ at most the hyperbolic distance $64\varepsilon q \lambda$ from $z$ |
+| `StarMap::locate`, Jacobian | $\lvert c f'(z) - 1 \rvert$ at most $32\varepsilon (1 + q \lambda)$ |
+| `StarMap::locate`, scale factor | $2 \lvert c \rvert / \delta'$ within a relative error of $32\varepsilon (1 + q \lambda)$ of $\lambda$ |
+
 The renderer reaches model positions outside the model set and states its own bounds there (Section 6.12 of `docs/design/render.md`).
 
 ## 9. Errors
@@ -657,7 +683,7 @@ The renderer reaches model positions outside the model set and states its own bo
 
 GEO-13. The crate MUST implement `Error` as ERR-1 of the coding standard requires, as an opaque struct that carries the operation that failed, with `kind()` returning a `Copy`, `#[non_exhaustive]` `ErrorKind`, because callers match on the kind, never on the text.
 
-`Error` holds the operation as a `&'static str` and a private detail enum, from which `kind()` computes the kind. No error has a source, and no `glam` type and no input value appears in it (ERR-2 of the coding standard). `from_disk` and `disk_from_<model>` return an `Option` and not a `Result`, because a position outside the model is a normal outcome of every image.
+`Error` holds the operation as a `&'static str` and a private detail enum, from which `kind()` computes the kind. No error has a source, and no `glam` type and no input value appears in it (ERR-2 of the coding standard). `from_disk` and `disk_from_<model>` return an `Option` and not a `Result`, because a position outside the model is a normal outcome of every image. `StarMap::locate` returns a `StarPosition` for the same reason.
 
 ### 9.2. Kinds and Text
 
@@ -669,6 +695,7 @@ GEO-14. `Display` for `Error` MUST be the text of this table, because `escher-do
 | `NotAPoint` | `spherical::normalize_point` | `cannot normalize point: the vector has no finite, positive length` |
 | `DegenerateWall` | Each `wall_through` | `cannot find wall through two points: the points do not span a wall` |
 | `DegenerateWall` | Each `wall_meet` | `cannot find point where two walls meet: the walls do not meet in a point` |
+| `InvalidArms` | `StarMap::new` | `cannot make map of star: the arms do not have 2 to 8 finite and different directions` |
 
 ## 10. Testing
 
@@ -702,7 +729,7 @@ GEO-18. The crate MUST declare `glam`, `thiserror`, and `num-complex` as its onl
 | --- | --- | --- | --- |
 | `glam` | Normal, public | `default-features = false`, with `std` and `float-types` | The vector and matrix types (`DEC-4`). The default features add integer and size types, which nothing uses |
 | `thiserror` | Normal | Default | Derives `Display` and `std::error::Error` |
-| `num-complex` | Normal, private | `default-features = false`, with `std` | The complex arithmetic and the complex hyperbolic tangent of Sections 7.5 and 7.6. A hand-written tangent needs a formula that no research document states |
+| `num-complex` | Normal, private | `default-features = false`, with `std` | The complex arithmetic of Section 7 and the complex hyperbolic tangent of Section 7.6. A hand-written tangent needs a formula that no research document states |
 | `proptest` | Dev | The workspace entry | The property tests |
 | `astro-float-num` | Dev | `default-features = false`, with `std` | The reference arithmetic |
 | `escher-reference` | Dev | None | The shared core of the reference arithmetic |
@@ -724,7 +751,7 @@ PLAN-3 of the plan requires this list. Each row names an unverified statement of
 | `UNV-4` | The precision of the disk map near the limit circle, and of the band and Klein maps near the edges of their models | 7.3, 7.6, 7.7, 8.4, 8.7 | States each loss and bounds it on the range of its row. The renderer measures the effect on an image |
 | `UNV-13` | The map from the band to the disk, $\tanh(\pi w / 4)$, which only the code of [SYMMHUB] states (item 14 of Section 13.1 of `docs/research/rendering.md`). The other parts of the label are the choice of the half-plane map, which the owner made in `DEC-75`, and the band metric, which is not used | 7.6 | The round trip of Section 8.7 checks it against the forward map of [B2] and [B3], and the modulus of its Jacobian against the scale factor of [SYMMHUB] |
 | `UNV-66` | The map of the ring and its period | 7.8 | Reduces modulo the period. The tests compare the formula with the reference arithmetic, and those of `escher-render` check the seam |
-| `UNV-67`, `UNV-68` | The map of the bent band and the star is one-to-one with the stated arms, and its inverse, the outside certificate, and the path find the right answer, for `H3` | 7.9 | GEO-35 checks each result. If the map were not one-to-one, a position could still give the wrong one of two points |
+| `UNV-67`, `UNV-68` | The map of the bent band and the star is one-to-one with the stated arms, and its inverse, the outside certificate, and the path find the right answer | 7.9 | GEO-35 checks each result. The numerical checks of items 15, 30, 36, and 37 of Section 13.1 of `docs/research/rendering.md` found no counterexample beyond rounding at the edge. If the map were not one-to-one, a position could still give the wrong one of two points |
 | `UNV-14` | The distance from a point to a wall on the hyperboloid as $\operatorname{arsinh}\left(\lvert \langle x, u \rangle \rvert / \sqrt{-\langle x, x \rangle}\right)$ for a unit normal $u$, with the time coordinate last, which equation (3.2.8) of [RAT] states with the time coordinate first and the norms of both vectors (item 3 of Section 15.1 of the reference). It also reads the norm $\lvert\lvert\lvert x \rvert\rvert\rvert$ of [RAT] as $\sqrt{-\langle x, x \rangle}$, which neither research document defines. The distance to a great circle as $\arcsin\left(\lvert u \cdot x \rvert / \sqrt{x \cdot x}\right)$, which item 10 of Section 13.1 of `docs/research/rendering.md` states for unit vectors. The form in the disk of item 8 of that section is not used | 5.6 | "Distance by minimization" checks both formulas, and the unit test `intrinsic_border_of_the_imaginary_axis_is_the_wedge_of_its_equidistant_curves` of `escher-render` compares the hyperbolic border with equation (7.20.3) of [BEA] |
 | This design | The distance from a Euclidean point $p$ to the line $P(a, t)$ as $\lvert a \cdot p - t \rvert$ | 5.6 | "Distance by minimization" checks it |
 | This design | The minimization of Section 10.2: the curves are the whole standard wall of each module, a reference isometry carries a wall with its normal or covector, each quantity that the scan minimizes increases with the distance, and the scan with its refinement finds the minimum, in the tests only | 10.2 | The comparison checks the minimization and each formula together, so it pins a formula only together with this statement |

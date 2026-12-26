@@ -67,7 +67,7 @@ The window application `escher-gui`, which `just gui` starts, shows the tiling o
 | `escher-project` | Reads and writes the project files of the window application | `project.md` |
 | `escher-reference` | Test support: reference arithmetic, signature strategies, and file helpers | `architecture.md` |
 
-These do not exist yet: the parts that the design documents mark with a milestone `H2` to `H6` or `G15`, rendering on the graphics processing unit (GPU), and a Lean development. The agent MUST NOT assume that a planned crate, recipe, file, or tool exists, because code built on something absent cannot work.
+These do not exist yet: the parts that the design documents mark with a milestone `H2`, `H4` to `H6`, or `G15`, rendering on the graphics processing unit (GPU), and a Lean development. The map of the bent band and the star exists in `escher-geometry`, but nothing draws with it yet. The agent MUST NOT assume that a planned crate, recipe, file, or tool exists, because code built on something absent cannot work.
 
 A change that alters what exists updates this section in the same short form, with no inventory of tests or files. Progress goes only here, never into a design document.
 

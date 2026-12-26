@@ -560,8 +560,6 @@ For the bent band and the star, the half-size fast pass of Section 8.1 is not en
 
 GUI-47. In these two models, the render thread MUST draw every fast pass at half the width and height from a `StarGrid` (Section 5.42 of `docs/design/render.md`), and MUST keep the grid until the model, one of its values, the size of the picture area, or the zoom changes, because the canvas would otherwise lag behind the pointer during a drag. A zoom step or a new angle, number of arms, or arm length builds a new grid, so it is slower than a drag. While a slider moves, the canvas shows the last finished frame, and each new grid is for the newest value only (Section 8.1). The full pass uses no grid, because one for its 16 samples in each pixel would take too much memory.
 
-The milestone `H3` measures whether building a grid and the full pass are fast enough (Section 7.9 of `docs/design/geometry.md`).
-
 The previews of the tiles panel show the Poincare disk while one of the three models is chosen, because a colouring that does not close has no ring, and the previews stay comparable. Any other thumbnail that shows a ring has a thin border or none, because the tiles near the hole are small there and a normal border would cover them.
 
 The state tests of Section 11 cover each rule of this section, and the window tests cover the new controls.

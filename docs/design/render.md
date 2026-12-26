@@ -1555,7 +1555,7 @@ impl StarGrid {
 }
 ```
 
-The caller makes a grid from bands of rows, so it can use several threads and stop between two bands, as for `render_rows` (RND-2). `star_rows` returns the grid of one band, and `InvalidOption` for a renderer of another model. `join` puts the bands of a whole image together in any order. The caller builds each renderer as before, with `Renderer::with_picture_map`, and then gives it the grid. Clones of a grid share its content, so a new renderer for each frame copies nothing.
+The caller makes a grid from bands of rows, so it can use several threads and stop between two bands, as for `render_rows` (RND-2). `star_rows` returns the grid of one band, and `InvalidOption` for a renderer of another model. It calls `StarMap::locate` for each sample without a start from another one (Section 7.9 of the geometry design). `join` puts the bands of a whole image together in any order. The caller builds each renderer as before, with `Renderer::with_picture_map`, and then gives it the grid. Clones of a grid share its content, so a new renderer for each frame copies nothing.
 
 RND-103. The renderer MUST draw the same image with a `StarGrid` as without one, and `with_star_grid` MUST return `InvalidOption` for a grid that lacks rows or belongs to another model, value of the model, image size, number of samples, or zoom, because a stale grid would draw tiles in wrong places without any error.
 
