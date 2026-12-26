@@ -42,10 +42,10 @@ The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "S
 
 ## Project Status
 
-As of 2026-12-24, the proof of concept is complete: milestones `M1` to `M13` and `M19` to `M27` of `docs/design/poc-plan.md`. `M14` to `M18` moved to the roadmap. The tool `escher` has three commands, which `docs/design/cli.md` specifies:
+As of 2026-12-26, the proof of concept is complete: milestones `M1` to `M13` and `M19` to `M27` of `docs/design/poc-plan.md`. `M14` to `M18` moved to the roadmap. The tool `escher` has three commands, which `docs/design/cli.md` specifies:
 
 - `escher info` reports on a signature: its classification, domain, shape parameters, valid colourings, presentations, and Wythoff arrangements.
-- `escher render` writes the tiling of a signature to a PNG file, with solid colours, image fills, or the faces of a Wythoff construction.
+- `escher render` writes the tiling of a signature to a PNG file, with solid colours, image fills, or the faces of a Wythoff construction. It can draw a hyperbolic tiling as a ring, which the window application cannot yet.
 - `escher render-masks` writes the PNG masks that a user paints to make image fills.
 
 They support the compact hyperbolic reflection triangles, the reflection polygons with four to eight corners, the rotation signatures of both, all 17 Euclidean groups, and every spherical signature, with corner orders up to 100. Section 4 of `docs/design/domain.md` gives the exact set and limits, and Section 5.22 of `docs/design/render.md` the domains without masks and image fills.
@@ -67,7 +67,7 @@ The window application `escher-gui`, which `just gui` starts, shows the tiling o
 | `escher-project` | Reads and writes the project files of the window application | `project.md` |
 | `escher-reference` | Test support: reference arithmetic, signature strategies, and file helpers | `architecture.md` |
 
-These do not exist yet: the parts that the design documents mark with a milestone `H1` to `H6` or `G15`, rendering on the graphics processing unit (GPU), and a Lean development. The agent MUST NOT assume that a planned crate, recipe, file, or tool exists, because code built on something absent cannot work.
+These do not exist yet: the parts that the design documents mark with a milestone `H2` to `H6` or `G15`, rendering on the graphics processing unit (GPU), and a Lean development. The agent MUST NOT assume that a planned crate, recipe, file, or tool exists, because code built on something absent cannot work.
 
 A change that alters what exists updates this section in the same short form, with no inventory of tests or files. Progress goes only here, never into a design document.
 
