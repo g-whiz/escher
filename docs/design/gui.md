@@ -175,7 +175,7 @@ GUI-23. While the text in the focused field is not applied, the keys of undo and
 
 The applied text is the last one that the window put there or accepted on Enter. An entered signature or path counts as applied while its request runs, so that undo can withdraw it. When the request is refused, or a path is withdrawn, the text in the field is no longer applied.
 
-A field keeps the focus after Enter, so that the artist can try several values in it. When the focused field disappears or is disabled, the canvas takes the focus, so that the keys still work. The same holds for a slider, the box "Shaded ball", the Model list, the button "Shape", the buttons that start, answer, or cancel an export, and those of the project panel. The buttons that open a panel, and the link "Close" in it, always give the canvas the focus.
+A field keeps the focus after Enter, so that the artist can try several values in it. When the focused field disappears or is disabled, the canvas takes the focus, so that the keys still work. The same holds for a slider, the box "Shaded ball", the Model list and the lists of the ring, the button "Shape", the buttons that start, answer, or cancel an export, and those of the project panel. The buttons that open a panel, and the link "Close" in it, always give the canvas the focus.
 
 ### 6.5. Shape
 
@@ -412,7 +412,7 @@ At the start, the canvas shows the default symmetry in its default colours, and 
 | Project | Opens the project panel, and shows the side panels when they are hidden. The panel has New, Open, Save, and Save as, a path field, because a file dialog can fail (Section 10), and the questions of Section 6.7. A name to save that has no extension gets `.escher` |
 | Undo, Redo | Take back the last step, and restore it (Section 6.4). Each is disabled during a drag and when it has nothing to do. Undo also counts a running action that has changed something and a request that it can withdraw (GUI-24) |
 | Home | Returns to the home view. Disabled while the view is the home view |
-| Model | Poincare disk, half-plane, band, or Klein disk. Shown for a hyperbolic symmetry only |
+| Model | Poincare disk, half-plane, band, Klein disk, or ring (Section 7.5). Shown for a hyperbolic symmetry only |
 | Shape | Opens the shape panel (Section 6.5), and shows the side panels when they are hidden. Shown only for a symmetry with shape parameters. The panel closes when the symmetry has none |
 | Symmetry thumbnails | One tab each for the plane, the sphere, and the hyperbolic plane. A new symmetry opens its tab, and so does another project. A click applies the symmetry with the polygons or the basic tiles of the thumbnail. Within the present symmetry, it changes only the tiles |
 | Tiles | Opens the tiles panel (Section 6.6), and shows the side panels when they are hidden |
@@ -495,6 +495,7 @@ The panel applies the inverse of these movements to the picture placement. The n
 | The search for the default colouring stops at its limit | The tiles in one colour and the reason in the status line, until the artist chooses polygons or a colouring, even the present one |
 | The view reaches a pan limit | "The view cannot move further." in the status line, with a link to the home view, until the view next changes or the artist chooses Home |
 | A frame cannot be drawn | A message in the status line with the reason, until a frame succeeds |
+| The ring does not close | The reason of GUI-45, or the hint of GUI-46 |
 | The picture cannot be read, is not a PNG or JPEG file, is of a kind that Escher does not support, or is over a limit | A message below the path field with the file name and the reason, shown while the slot of the picture is selected, until the artist opens or removes a picture there, or uses undo or redo. A slot without a picture also loses the message when a change of symmetry removes the slot |
 | A file dialog returns nothing to the action that opened it | A note that nothing was chosen, and that a path can be typed if no dialog appeared. It appears below the path field of the right panel, below the button that opened the dialog in the export panel, or, for a project, in the project panel or the toolbar |
 | A file dialog returns a file after its action was replaced (Section 6.7) | A note that the file was not used, in the same place |
@@ -517,31 +518,35 @@ The panel applies the inverse of these movements to the picture placement. The n
 | A recovery copy cannot be written, removed, or used, or the search for copies at the start fails | The message of GUI-43 |
 | The start finds a recovery copy, or "Recover" fails | The question of Section 6.8.3 |
 
-The pan limit message appears when `dragged` returns `None` and `shows` is `true` for both positions, so a pointer that leaves the disk or the ball during a drag causes no message. The status line shows one message at a time: the pan limit first, then a failed frame, then a project without its colouring or arrangement, then the message on the colouring of the basic tiles or on the arrangement of the polygons. A change of symmetry or tiles clears the first three.
+The pan limit message appears when `dragged` returns `None` and `shows` is `true` for both positions, so a pointer that leaves the disk or the ball during a drag causes no message. The status line shows one message at a time: the pan limit first, then a failed frame, then the reason or the hint of a ring that does not close (Section 7.5), then a project without its colouring or arrangement, then the message on the colouring of the basic tiles or on the arrangement of the polygons. A change of symmetry or tiles clears the first four, except the hint of GUI-46.
 
 GUI-11. The GUI MUST leave the document as it was after an error, because the artist would otherwise lose work to a typing mistake. Messages appear beside the control, in the toolbar, or in the status line, and no error opens a dialog that blocks the window.
 
 ### 7.5. Ring, Bent Band, and Star
 
-This section is planned for the milestones `H2` (the ring) and `H5` (the bent band and the star) of Section 3.2 of `docs/design/roadmap.md`. The Model list gains "Ring", "Bent band", and "Star". While one of them is chosen, its controls stand beside the list:
+Everything about the bent band and the star in this section, with GUI-47 and GUI-48, is planned for the milestone `H5` of Section 3.2 of `docs/design/roadmap.md`. The Model list then gains "Bent band" and "Star" beside "Ring". While one of the three is chosen, its controls stand in a second row below the toolbar:
 
 | Model | Control | Values |
 | --- | --- | --- |
-| Ring | Repeats | A list with "Automatic", which names the number in use, and 1 to 24. A stored number above 24 is shown too |
-| Ring | Line | A list with "Automatic" and each side of the domain whose line closes |
+| Ring | Repeats around the ring | A list with "Automatic", which names the number in use while it is chosen, such as "Automatic (4)", and 1 to 24. A stored number above 24 is shown too |
+| Ring | Layout of the ring | A list with "Automatic" and "Layout n" for each side n of the domain, counted from 1, whose line closes in the present colours and pictures. It is left out when fewer than two close |
 | Bent band | Angle | A slider and a number field |
 | Star | Arms | A list |
 | Bent band, star | Arm length | A slider with whole steps and a number field. Both models share the value |
 
-Section 5.42 of `docs/design/render.md` gives the ranges of the angle, the arms, and the arm length. These values belong to the hyperbolic model, so a change of one marks the project as unsaved and makes no undo step, as a change of the model does. They stay for the next time the artist chooses the model, but the project stores only those of the present model.
+Section 5.42 of `docs/design/render.md` gives the ranges of the angle, the arms, and the arm length. These values belong to the hyperbolic model, so a change of one marks the project as unsaved and makes no undo step, as a change of the model does. They stay for the next time the artist chooses the model, but the project stores only those of the present model. A new or opened project resets the others.
 
-GUI-45. While another model is chosen and no side of the present tiling closes in the present colours, the window MUST disable "Ring", with the reason, because the artist would otherwise get an error in place of a picture. For `RingNotClosed`, the reason suggests another colouring or arrangement (`DEC-147`). For `RingTooLong`, it does not, because none can help (RND-98 of `docs/design/render.md`).
+GUI-45. While another model is chosen and no side of the present tiling closes in the present colours, the window MUST name the entry "Ring (not possible)", MUST keep the present model when the artist chooses it, and MUST then show the reason in the status line, because the artist would otherwise get an error in place of a picture. The render thread checks the sides after each change of the symmetry, the tiles, or the shape. Until its answer arrives, the entry is "Ring", and a ring that then does not close gets the hint of GUI-46. For `RingNotClosed`, the reason suggests another colouring or arrangement (`DEC-147`). For `RingTooLong`, it does not, because none can help (RND-98 of `docs/design/render.md`).
 
-GUI-46. When a change of the symmetry, the tiles, or the shape leaves a chosen ring without a line that closes, the window MUST keep the change, the model, and the last picture, and MUST show the reason of GUI-45 as a hint until a picture of the present state appears, because the artist may be on the way to a colouring or a shape that closes, and a model must not block a change of the artwork. The controls stay usable, so the artist can choose another model or colouring at once. When only the chosen line no longer closes, "Line" returns to "Automatic".
+GUI-46. When a change of the symmetry, the tiles, or the shape leaves a chosen ring without a line that closes, the window MUST keep the change, the model, and the last picture, and MUST show a hint until a picture of the present state appears, because the artist may be on the way to a colouring or a shape that closes, and a model must not block a change of the artwork. The hint is the reason of GUI-45, and for `RingTooLong` it also suggests another model. The controls stay usable, so the artist can choose another model or colouring at once.
 
-GUI-49. The window MUST refuse an export of the tiling while the chosen ring does not close, and MUST show the hint of GUI-46, because there is no picture of the present state to write.
+The hint stands in the status line and in a banner at the top edge of the canvas, and the last picture is pale while it shows. An opened project whose ring does not close has no last picture, so its canvas is empty under the banner.
 
-A drag of the ring gives no new view while the pointer is in the hole or outside the ring. The ring then stays as it is, without a message. When the pointer reaches the ring again, the ring turns by the angle from the start of the drag, so a drag straight across the hole ends with half a turn at once.
+When only the chosen line no longer closes, "Layout" returns to "Automatic". The line of an opened project stays stored until the project has an unsaved change, because opening alone must not make it unsaved.
+
+GUI-49. The window MUST refuse an export of the tiling while the chosen ring does not close, because there is no picture of the present state to write. The export panel then shows the hint of GUI-46 and disables "Export image". An export of the masks stays possible, because they do not depend on the model.
+
+A drag gives no new view while the pointer is in the hole or outside the ring. The ring then stays as it is, without a message. A drag that crosses the hole does not turn the ring by the crossing. It starts again where the pointer reaches the ring, as does a drag that began off the ring. After the pointer leaves the ring outwards and returns, the ring turns by the angle from the start of the drag.
 
 When the artist chooses "Bent band" or "Star", or another number of arms, the view becomes the start view of `View::start` (Section 5.42 of `docs/design/render.md`). In these two models, "Home" returns to that view, and a view that is the start view stays so when the shape of the tiles changes. A new arm length keeps the view.
 
@@ -562,7 +567,7 @@ GUI-47. In these two models, the render thread MUST draw every fast pass at half
 
 The milestone `H3` measures whether building a grid and the full pass are fast enough (Section 7.9 of `docs/design/geometry.md`).
 
-The previews of the tiles panel show the Poincare disk while one of the three models is chosen, because a colouring that does not close has no ring, and the previews stay comparable. Any other thumbnail that shows a ring has a thin border or none, because the tiles near the hole are small there and a normal border would cover them.
+The previews of the tiles panel show the Poincare disk while one of the three models is chosen, because a colouring that does not close has no ring, and the previews stay comparable.
 
 The state tests of Section 11 cover each rule of this section, and the window tests cover the new controls.
 
@@ -775,7 +780,7 @@ The owner judges the look and the feel of dragging at the end of each milestone.
 
 ## 12. Milestones
 
-The milestones `H2` and `H5` of Section 3.2 of `docs/design/roadmap.md` bring the models of Section 7.5. One other milestone remains, and it comes in a release after the first.
+The milestone `H5` of Section 3.2 of `docs/design/roadmap.md` brings the bent band and the star of Section 7.5. One other milestone remains, and it comes in a release after the first.
 
 | Milestone | Result | Needs |
 | --- | --- | --- |

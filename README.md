@@ -106,7 +106,9 @@ The pictures stay on their tiles, but a tile can then show another part of its p
 
 ### Changing the Look
 
-Click `Look` above the tiling to change the width and colour of the borders, the background, and the shading of a ball. For a hyperbolic tiling, the list `Model` beside the buttons shows the hyperbolic plane in another way, such as a band or a half-plane.
+Click `Look` above the tiling to change the width and colour of the borders, the background, and the shading of a ball. For a hyperbolic tiling, the list `Model` beside the buttons shows the hyperbolic plane in another way, such as a band, a half-plane, or a ring.
+
+For a ring, choose how often the pattern repeats around it and, when there are several, its layout. Drag to turn the ring. When the colours or pictures do not match where the ring closes, the old picture turns pale and a hint says what to try.
 
 `Undo` and `Redo` above the tiling, or Ctrl+Z and Ctrl+Shift+Z, take back changes and restore them.
 
@@ -196,7 +198,7 @@ escher render '*732' --size 640x640 -o disk.png
 
 ![Teal and sand triangles fill the Poincare disk and shrink toward its boundary circle.](https://raw.githubusercontent.com/g-whiz/escher/main/docs/images/disk.png)
 
-`--model` draws a hyperbolic signature in the upper half-plane, the band, or the Klein disk instead. This command draws `*732` in the band:
+`--model` draws a hyperbolic signature in the upper half-plane, the band, the Klein disk, or the ring instead. This command draws `*732` in the band:
 
 ```sh
 escher render '*732' --model band -o band.png
