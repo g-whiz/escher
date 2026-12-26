@@ -2,6 +2,7 @@ use core::f64::consts::{FRAC_PI_2, PI, TAU};
 use core::num::NonZeroU8;
 
 use escher_domain::FundamentalDomain;
+use escher_group::Colouring;
 use escher_reference::{
     Reference, Vector, add, cross, difference, div, dot, form, int, mul, normalize, num, scale,
     sqrt, squared_modulus, sub, vector,
@@ -65,15 +66,94 @@ fn colour_paint(index: u32) -> escher_render::Paint {
     solid([30 + index, 220 - index, 90])
 }
 
-#[test]
-fn colour_of_each_position_is_that_of_the_unbroken_line_in_the_reference() {
-    const SIDE: u32 = 48;
+const REFERENCE_SIDE: u32 = 32;
+
+fn compared_with_the_unbroken_line(
+    reference: &mut Reference,
+    tiling: &Tiling,
+    colouring: &Colouring,
+    renderer: &Renderer,
+) -> [usize; 2] {
     const DEEPEST: f64 = 0.9;
+    const BESIDE_THE_MIRRORS: DVec2 = DVec2::new(0.137, 0.071);
+    let (name, domain) = (&tiling.name, &tiling.domain);
+    let ring = ring_of(renderer);
+    let repeats = u32::from(ring.repeats().get());
+    let side = usize::try_from(ring.side()).unwrap_or(usize::MAX);
+    let vertices = domain.vertices();
+    let normal = vector(domain.sides()[side].normal().to_array());
+    let first = vertices[(side + vertices.len() - 1) % vertices.len()];
+    let first = vector(first.to_array());
+    let on_line = normalize(&difference(&first, &scale(&form(&first, &normal), &normal)));
+    let mut along = cross(&normal, &on_line);
+    along[2] = sub(&int(0), &along[2]);
+    let walls = reference_walls(domain);
+    let turn = mul(
+        &int(repeats),
+        &div(&num(ring.closing_length()), &reference.pi()),
+    );
+    let (mut compared, mut differing) = (0, 0);
+    for centre in centres(REFERENCE_SIDE, REFERENCE_SIDE) {
+        let position = centre + BESIDE_THE_MIRRORS;
+        let at = from_middle(position, REFERENCE_SIDE);
+        let across =
+            -f64::from(repeats) * ring.closing_length() / (PI * PI) * at.length().ln() - 1.0;
+        let Some(location) = renderer.locate(position, 1, 1) else {
+            assert!(across.abs() >= 1.0 - 1.0e-9, "{name} {position}");
+            continue;
+        };
+        assert!(across.abs() < 1.0 + 1.0e-9, "{name} {position}");
+        if across.abs() > DEEPEST {
+            continue;
+        }
+        let [x, y] = at.to_array().map(num);
+        let radius = sqrt(&squared_modulus(&[x.clone(), y.clone()]));
+        let half_angle = reference.atan(&div(&sub(&int(0), &x), &add(&radius, &y)));
+        let unit = div(&int(2), &reference.pi());
+        let band = [
+            mul(&unit, &mul(&turn, &half_angle)),
+            sub(
+                &mul(
+                    &sub(&int(0), &reference.ln(&radius)),
+                    &div(&turn, &reference.pi()),
+                ),
+                &int(1),
+            ),
+        ];
+        let [first, second] = reference.band_to_disk(&band);
+        let local = from_disk_exact(&first, &second);
+        let point: Vector = [0, 1, 2].map(|row| {
+            dot(
+                &[
+                    along[row].clone(),
+                    normal[row].clone(),
+                    on_line[row].clone(),
+                ],
+                &local,
+            )
+        });
+        let folded = fold_exact(&walls, point, 1500);
+        assert!(folded.converged, "{name} {position}");
+        let sides: Vec<u8> = folded
+            .sides
+            .iter()
+            .map(|&side| u8::try_from(side).unwrap_or(u8::MAX))
+            .collect();
+        compared += 1;
+        differing += usize::from(colouring.colour_of(&sides) != Some(location.colour()));
+    }
+    [compared, differing]
+}
+
+#[test]
+fn colour_of_each_position_is_that_of_the_unbroken_line_in_the_reference_for_every_side() {
+    const LONGEST: f64 = 22.0;
     let mut reference = Reference::new();
+    let mut others = 0;
     for (signature, id, repeats) in [
         ("*732", "2a", 3),
         ("*732", "8a", 2),
-        ("*642", "4a", 5),
+        ("*642", "4a", 3),
         ("*433", "6c", 1),
         ("*(100)32", "2a", 2),
         ("*3333", "5c", 1),
@@ -81,81 +161,38 @@ fn colour_of_each_position_is_that_of_the_unbroken_line_in_the_reference() {
         ("3333", "4b", 1),
     ] {
         let tiling = Tiling::basic(signature, id);
-        let domain = &tiling.domain;
-        let colouring = golden_colouring(domain, id);
-        let renderer = build(
-            domain,
+        let colouring = golden_colouring(&tiling.domain, id);
+        let options = |side| {
             plain(tiling.fill(colour_paint))
-                .size(SIDE, SIDE)
-                .model(ring_model(None, Some(repeats))),
-        );
-        let ring = ring_of(&renderer);
-        let side = usize::try_from(ring.side()).unwrap_or(usize::MAX);
-        let vertices = domain.vertices();
-        let normal = vector(domain.sides()[side].normal().to_array());
-        let first = vertices[(side + vertices.len() - 1) % vertices.len()];
-        let first = vector(first.to_array());
-        let on_line = normalize(&difference(&first, &scale(&form(&first, &normal), &normal)));
-        let mut along = cross(&normal, &on_line);
-        along[2] = sub(&int(0), &along[2]);
-        let walls = reference_walls(domain);
-        let turn = mul(
-            &int(u32::from(repeats)),
-            &div(&num(ring.closing_length()), &reference.pi()),
-        );
-        let (mut compared, mut differing) = (0, 0);
-        for position in centres(SIDE, SIDE) {
-            let at = from_middle(position, SIDE);
-            let across =
-                -f64::from(repeats) * ring.closing_length() / (PI * PI) * at.length().ln() - 1.0;
-            let Some(location) = renderer.locate(position, 1, 1) else {
-                assert!(across.abs() >= 1.0 - 1.0e-9, "{signature} {position}");
+                .size(REFERENCE_SIDE, REFERENCE_SIDE)
+                .model(ring_model(side, Some(repeats)))
+                .build()
+                .unwrap_or_else(|error| panic!("{error}"))
+        };
+        let automatic = ring_of(&renderer(&tiling.domain, options(None))).side();
+        for side in (0..).take(tiling.domain.sides().len()) {
+            let Ok(renderer) = Renderer::new(&tiling.domain, options(Some(side))) else {
+                assert_ne!(side, automatic, "{signature}");
                 continue;
             };
-            assert!(across.abs() < 1.0 + 1.0e-9, "{signature} {position}");
-            if across.abs() > DEEPEST {
+            let ring = ring_of(&renderer);
+            assert_eq!(ring.side(), side, "{signature}");
+            if f64::from(repeats) * ring.closing_length() > LONGEST {
+                assert_ne!(side, automatic, "{signature}");
                 continue;
             }
-            let [x, y] = at.to_array().map(num);
-            let radius = sqrt(&squared_modulus(&[x.clone(), y.clone()]));
-            let half_angle = reference.atan(&div(&sub(&int(0), &x), &add(&radius, &y)));
-            let unit = div(&int(2), &reference.pi());
-            let band = [
-                mul(&unit, &mul(&turn, &half_angle)),
-                sub(
-                    &mul(
-                        &sub(&int(0), &reference.ln(&radius)),
-                        &div(&turn, &reference.pi()),
-                    ),
-                    &int(1),
-                ),
-            ];
-            let [first, second] = reference.band_to_disk(&band);
-            let local = from_disk_exact(&first, &second);
-            let point: Vector = [0, 1, 2].map(|row| {
-                dot(
-                    &[
-                        along[row].clone(),
-                        normal[row].clone(),
-                        on_line[row].clone(),
-                    ],
-                    &local,
-                )
-            });
-            let folded = fold_exact(&walls, point, 1500);
-            assert!(folded.converged, "{signature} {position}");
-            let sides: Vec<u8> = folded
-                .sides
-                .iter()
-                .map(|&side| u8::try_from(side).unwrap_or(u8::MAX))
-                .collect();
-            compared += 1;
-            differing += usize::from(colouring.colour_of(&sides) != Some(location.colour()));
+            let [compared, differing] =
+                compared_with_the_unbroken_line(&mut reference, &tiling, &colouring, &renderer);
+            println!(
+                "{signature} {id}, side {side}, {repeats} repeats: {compared} positions, {differing} differ"
+            );
+            assert!(compared > 300, "{signature}: {compared}");
+            assert!(differing <= 2, "{signature}: {differing}");
+            others += u32::from(side != automatic);
         }
-        println!("{signature} {id}, {repeats} repeats: {compared} positions, {differing} differ");
-        assert!(compared > 400, "{signature}: {compared}");
-        assert!(differing <= 2, "{signature}: {differing}");
     }
+    println!("{others} rings around a side that is not the automatic one");
+    assert!(others >= 8, "{others}");
 }
 
 #[test]
@@ -365,6 +402,11 @@ fn ring_fills_the_circle_of_the_disk_up_to_a_hole_of_the_stated_radius() {
                         inside,
                         "{repeats:?} {zoom} {radius}"
                     );
+                    assert_eq!(
+                        renderer.locate(at, 1, 1).is_some(),
+                        inside,
+                        "{repeats:?} {zoom} {radius}"
+                    );
                 }
             }
         }
@@ -384,6 +426,89 @@ fn ring_fills_the_circle_of_the_disk_up_to_a_hole_of_the_stated_radius() {
         .count();
     assert_eq!(stats.outside(), u64::try_from(blank).unwrap_or(u64::MAX));
     assert_eq!(pixels[3 * (32 * 65 + 32)], 255);
+}
+
+#[test]
+fn turned_and_magnified_ring_shows_the_home_ring_at_the_moved_position() {
+    const TURN: f64 = 0.4;
+    const ZOOM: f64 = 1.7;
+    let tiling = Tiling::basic("*732", "8a");
+    let builder = || {
+        plain(tiling.fill(colour_paint))
+            .size(400, 400)
+            .model(ring_model(None, None))
+    };
+    let view = View::new(DVec3::Z, TURN, ZOOM).unwrap_or_else(|error| panic!("{error}"));
+    let home = build(&tiling.domain, builder());
+    let moved = build(&tiling.domain, builder().view(view));
+    let middle = DVec2::splat(200.0);
+    let mut shown = 0;
+    for position in centres(40, 40).map(|at| at * 10.0) {
+        let turned = DVec2::from_angle(-TURN).rotate(position - middle) * ZOOM + middle;
+        let [first, second] = [home.locate(position, 1, 1), moved.locate(turned, 1, 1)];
+        assert_eq!(first.is_some(), second.is_some(), "{position}");
+        let (Some(first), Some(second)) = (first, second) else {
+            continue;
+        };
+        assert_eq!(first.colour(), second.colour(), "{position}");
+        assert_eq!(first.tile(), second.tile(), "{position}");
+        shown += 1;
+    }
+    assert!(shown > 800, "{shown}");
+}
+
+#[test]
+fn colours_and_pictures_repeat_first_after_the_closing_length() {
+    for (tiling, side, repeats, lengths) in [
+        (Tiling::basic("*732", "8a"), 0, 2, 3),
+        (Tiling::basic("*642", "4a"), 2, 7, 2),
+        (Tiling::basic("*3333", "5c"), 0, 1, 3),
+        (Tiling::basic("642", "5a"), 2, 5, 3),
+        (Tiling::faces("*732", DUAL, 3), 0, 3, 2),
+    ] {
+        let name = &tiling.name;
+        let with = |fill, side| {
+            build(
+                &tiling.domain,
+                plain(fill).size(400, 400).model(ring_model(side, None)),
+            )
+        };
+        let renderer = with(tiling.fill(colour_paint), None);
+        let ring = ring_of(&renderer);
+        assert_eq!(
+            (ring.side(), ring.repeats().get()),
+            (side, repeats),
+            "{name}"
+        );
+        let one = ring_of(&with(Fill::One(Colour::WHITE), Some(side)));
+        let ratio = ring.closing_length() / one.closing_length();
+        assert!(
+            (ratio - f64::from(lengths)).abs() < 1.0e-9,
+            "{name}: {ratio}"
+        );
+        let middle = DVec2::splat(200.0);
+        for shorter in 1..=lengths {
+            let turn = TAU * f64::from(shorter) / f64::from(lengths * u32::from(repeats));
+            let mut differing = 0;
+            for at in centres(40, 40).map(|at| at * 10.0) {
+                let turned = DVec2::from_angle(turn).rotate(at - middle) + middle;
+                let [first, second] = [at, turned].map(|at| renderer.locate(at, 1, 1));
+                let (Some(first), Some(second)) = (first, second) else {
+                    continue;
+                };
+                let same = first
+                    .picture()
+                    .zip(second.picture())
+                    .is_some_and(|(one, other)| {
+                        (one - other).length() < 1.0e-3 && first.colour() == second.colour()
+                    });
+                differing += usize::from(!same);
+            }
+            println!("{name}: {differing} positions differ after {shorter} of {lengths} lengths");
+            assert_eq!(differing > 100, shorter < lengths, "{name}: {differing}");
+            assert!(shorter < lengths || differing <= 2, "{name}: {differing}");
+        }
+    }
 }
 
 #[test]
