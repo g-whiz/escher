@@ -114,8 +114,10 @@ pub enum ErrorKind {
     /// NaN or infinite coordinate. In the hyperbolic plane that squared length
     /// is the form of the normal with itself.
     DegenerateWall,
-    /// The directions of the arms of a star are fewer than 2 or more than 8,
-    /// not all finite, or not all different.
+    /// The directions of the arms of a [`StarMap`](crate::hyperbolic::StarMap),
+    /// a picture of the hyperbolic plane with several arms, are fewer than 2 or
+    /// more than 8, not all finite, or two of them are equal or less than `1e-5`
+    /// radians apart.
     InvalidArms,
 }
 
@@ -129,7 +131,7 @@ enum Detail {
     DegenerateWall,
     #[error("the walls do not meet in a point")]
     WallsDoNotMeet,
-    #[error("the arms do not have 2 to 8 finite and different directions")]
+    #[error("the arms do not have 2 to 8 finite directions at least 1e-5 radians apart")]
     InvalidArms,
 }
 
@@ -173,7 +175,7 @@ mod tests {
     fn display_of_invalid_arms_names_the_operation_and_the_cause() {
         assert_eq!(
             Error::invalid_arms().to_string(),
-            "cannot make map of star: the arms do not have 2 to 8 finite and different directions",
+            "cannot make map of star: the arms do not have 2 to 8 finite directions at least 1e-5 radians apart",
         );
     }
 

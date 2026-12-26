@@ -17,6 +17,8 @@ const POLISHED_FACTOR: f64 = 4.0;
 
 const NEARER: f64 = 0.9;
 
+const SMALLEST_SQUARE: f64 = 1e-290;
+
 const LARGEST_START_RADIUS: f64 = 0.9;
 
 const NEWTON_STEPS: usize = 40;
@@ -53,8 +55,7 @@ const NEGLIGIBLE_PULL: f64 = 1e-6;
 /// meet in the middle, and its inverse.
 ///
 /// Use it to draw the plane as a star with 3 to 8 arms, or, with 2 arms, as a
-/// band with a bend. Every arm is a strip that runs to infinity and whose
-/// width tends to pi. With the arms in the directions `d_i`, unit complex
+/// band with a bend. Every arm is a strip that runs to infinity. With the arms in the directions `d_i`, unit complex
 /// numbers, the map sends the position `z` of the Poincare disk, the model of
 /// the plane inside the unit circle, to the picture position
 ///
@@ -63,8 +64,10 @@ const NEGLIGIBLE_PULL: f64 = 1e-6;
 /// ```
 ///
 /// so the centre of the disk goes to `0`, and the point `d_i` of the unit
-/// circle to the far end of arm `i`. The formula follows a map that
-/// V. Bulatov describes. The map is holomorphic, which means that it only
+/// circle to the far end of arm `i`, whose width tends to pi. The formula
+/// follows the star map of V. Bulatov, "Conformal Models of the Hyperbolic
+/// Geometry", 2010, <https://www.bulatov.org/math/1001/index.html>, with
+/// factors `d_i` that this type chooses for arms of equal width. The map is holomorphic, which means that it only
 /// turns and scales a small neighbourhood of each point.
 ///
 /// A point is given by the number `arm` of an arm, from 0 in the order of
@@ -74,9 +77,10 @@ const NEGLIGIBLE_PULL: f64 = 1e-6;
 /// The point lies in the plane when `2 u.x - |u|^2`, which equals
 /// `1 - |z|^2`, is positive.
 ///
-/// No proof is known that the map gives different points different positions
-/// or that the search of [`StarMap::locate`] finds every point, so that
-/// function checks each result and reports what it cannot confirm.
+/// No proof is known that the arms have these directions and widths, that the
+/// map gives different points different positions, or that the search of
+/// [`StarMap::locate`] finds every point. Numerical checks support all three.
+/// That function checks each result and reports what it cannot confirm.
 ///
 /// # Examples
 ///
@@ -141,6 +145,7 @@ struct Arm {
     direction: Complex64,
     offset: Complex64,
     slope: Complex64,
+    half_arcs: [f64; 2],
     others: Vec<OtherArm>,
 }
 
@@ -148,7 +153,7 @@ struct Arm {
 struct OtherArm {
     index: usize,
     angle: f64,
-    half_turn: Complex64,
+    half_angle_turn: Complex64,
     turn: Complex64,
     gap: Complex64,
 }
@@ -157,7 +162,6 @@ struct Value {
     image: Complex64,
     slope: Complex64,
     curvature: Complex64,
-    nearer: Option<(usize, Complex64)>,
 }
 
 struct BoundaryValue {
@@ -196,16 +200,19 @@ impl StarMap {
     /// Returns an error of the kind
     /// [`ErrorKind::InvalidArms`](crate::ErrorKind::InvalidArms) for fewer
     /// than 2 or more than 8 directions, for a direction that is NaN or
-    /// infinite, and for two directions less than about `1e-5` apart.
+    /// infinite, and for two directions less than `1e-5` apart.
     pub fn new(directions: &[f64]) -> Result<Self> {
         if !ARMS.contains(&directions.len()) || !directions.iter().all(|angle| angle.is_finite()) {
             return Err(Error::invalid_arms());
         }
-        let directions: Vec<f64> = directions.iter().map(|angle| angle % TAU).collect();
+        let directions: Vec<f64> = directions
+            .iter()
+            .map(|&angle| Complex64::cis(angle).arg())
+            .collect();
         let arms: Vec<Arm> = (0..directions.len())
             .map(|index| Arm::new(&directions, index))
             .collect();
-        let apart = |other: &OtherArm| other.gap.norm() >= SMALLEST_GAP;
+        let apart = |other: &OtherArm| remainder(other.angle).abs() >= SMALLEST_GAP;
         if arms.iter().flat_map(|arm| &arm.others).all(apart) {
             Ok(Self { arms })
         } else {
@@ -214,7 +221,8 @@ impl StarMap {
     }
 
     /// Returns the picture position of a point, or [`None`] when `u` gives no
-    /// point of the plane or the map has no such arm.
+    /// point of the plane, the map has no such arm, or a coordinate is too large
+    /// for an [`f64`].
     ///
     /// Use it to find the outline of a shape, or where the picture shows a
     /// known point. The type [`StarMap`] explains `arm` and `u`. The result is
@@ -240,12 +248,12 @@ impl StarMap {
         let u = Complex64::new(u.x, u.y);
         let arm = self.arms.get(arm).filter(|_| depth(u) > 0.0)?;
         let image = arm.direction * arm.value(log(u), u).image;
-        Some(DVec2::new(image.re, image.im))
+        Some(DVec2::new(image.re, image.im)).filter(|position| position.is_finite())
     }
 
     /// Returns the point of the hyperboloid of a point of the picture, or
-    /// [`None`] when `u` gives no point of the plane or the map has no such
-    /// arm.
+    /// [`None`] when `u` gives no point of the plane, the map has no such arm,
+    /// or a coordinate is too large for an [`f64`].
     ///
     /// Use it on the result of [`StarMap::locate`]. The hyperboloid holds the
     /// points of the plane as vectors in three dimensions, as the module
@@ -273,13 +281,14 @@ impl StarMap {
         let arm = self.arms.get(arm).filter(|_| depth > 0.0)?;
         let plane = arm.direction * (1.0 - u) * (2.0 / depth);
         Some(DVec3::new(plane.re, plane.im, (2.0 - depth) / depth))
+            .filter(|point| point.is_finite())
     }
 
     /// Returns the place that a position of the picture shows.
     ///
     /// Use it for each sample of an image. The function searches the point
-    /// numerically and confirms what it returns, with the rounding unit `e`
-    /// of a double and the tolerance `t = 64 e (1 + |position|)`:
+    /// numerically and confirms what it returns, with the machine epsilon
+    /// `e`, [`f64::EPSILON`], and the tolerance `t = 64 e (1 + |position|)`:
     ///
     /// - [`StarPosition::Inside`] only when the point lies in the plane and
     ///   the map sends it to within `t` of the position.
@@ -287,8 +296,9 @@ impl StarMap {
     ///   exists from whose image the position lies in the direction `z`, to
     ///   within `t` sideways. Numerical checks support, but do not prove, that
     ///   such a position shows no point.
-    /// - [`StarPosition::Undecided`] otherwise, and for a NaN or infinite
-    ///   coordinate.
+    /// - [`StarPosition::Undecided`] otherwise, for a NaN or infinite
+    ///   coordinate, and for a position whose length is too large for an
+    ///   [`f64`].
     ///
     /// A position within about `t` of the edge of the shape can count as
     /// inside or outside. The search takes a bounded number of steps.
@@ -308,14 +318,18 @@ impl StarMap {
     /// ```
     #[must_use]
     pub fn locate(&self, position: DVec2) -> StarPosition {
-        if !position.is_finite() {
+        let w = Complex64::new(position.x, position.y);
+        if !w.norm().is_finite() {
             return StarPosition::Undecided;
         }
-        let w = Complex64::new(position.x, position.y);
         let (start, s) = self.guess(w);
         match self.descend(w, start, s) {
             Descent::Root(found) => found,
-            Descent::Left { arm, s } if self.is_outside(w, arm, self.boundary_guess(s)) => {
+            Descent::Left { arm, s }
+                if self
+                    .certificate(w, arm, self.boundary_guess(w, arm, s))
+                    .is_some() =>
+            {
                 StarPosition::Outside
             }
             Descent::Left { .. } | Descent::Stalled => self.follow(w),
@@ -348,10 +362,16 @@ impl StarMap {
         )
     }
 
-    fn boundary_guess(&self, s: Complex64) -> f64 {
-        let beyond = (s.im.abs() - FRAC_PI_2).max(0.0);
-        let rate = self.count() / 2.0 + (-s.re).max(0.0);
-        (1.0 - s.exp()).arg() - (beyond / rate).copysign(s.im)
+    fn boundary_guess(&self, w: Complex64, arm: usize, s: Complex64) -> f64 {
+        let [before, after] = self.arms[arm].half_arcs;
+        let angle = if s.re < -LN_2 {
+            let beyond = (s.im.abs() - FRAC_PI_2).max(0.0);
+            let rate = self.count() / 2.0 - s.re;
+            (1.0 - s.exp()).arg() - (beyond / rate).copysign(s.im)
+        } else {
+            self.arms[arm].target(w).arg()
+        };
+        angle.max(-before).min(after)
     }
 
     fn descend(&self, w: Complex64, start: usize, first: Complex64) -> Descent {
@@ -362,12 +382,12 @@ impl StarMap {
             if !is_in_plane(s, u) {
                 return Descent::Left { arm: index, s };
             }
-            let arm = &self.arms[index];
-            let value = arm.value(s, u);
-            if let Some((nearer, v)) = value.nearer {
+            if let Some((nearer, v)) = self.arms[index].nearer(u) {
                 (index, s, u) = (nearer, log(v), v);
                 continue;
             }
+            let arm = &self.arms[index];
+            let value = arm.value(s, u);
             let rest = arm.target(w) - value.image;
             let residual = rest.norm();
             if residual <= RESIDUAL_FACTOR * unit
@@ -388,9 +408,9 @@ impl StarMap {
         Descent::Stalled
     }
 
-    fn is_outside(&self, w: Complex64, start: usize, first: f64) -> bool {
+    fn certificate(&self, w: Complex64, start: usize, first: f64) -> Option<(usize, f64)> {
         let tolerance = RESIDUAL_FACTOR * f64::EPSILON * (1.0 + w.norm());
-        let (mut index, mut angle) = (start, first);
+        let (mut index, mut angle) = (start, remainder(first));
         for _ in 0..BOUNDARY_STEPS {
             let arm = &self.arms[index];
             let value = arm.boundary_value(angle);
@@ -401,7 +421,7 @@ impl StarMap {
             let rest = (arm.target(w) - value.image) * Complex64::cis(-angle);
             let (outward, sideways) = (rest.re, rest.im);
             if sideways.abs() <= tolerance {
-                return outward > 0.0;
+                return (outward > 0.0).then_some((index, angle));
             }
             let step = sideways / (self.count() / 2.0 + outward.max(0.0));
             let growth = if (step > 0.0) == (angle > 0.0) {
@@ -410,9 +430,9 @@ impl StarMap {
                 0.5
             };
             let limit = (growth * angle.abs()).min(LARGEST_BOUNDARY_STEP);
-            angle += step.max(-limit).min(limit);
+            angle = remainder(angle + step.max(-limit).min(limit));
         }
-        false
+        None
     }
 
     fn follow(&self, w: Complex64) -> StarPosition {
@@ -426,13 +446,13 @@ impl StarMap {
             let corrected = self.correct(w, index, s, pull, reach);
             reach = [LARGEST_FIRST_CORRECTION, LARGEST_LATER_CORRECTION];
             let inside = match corrected {
-                Some(next) if is_in_plane(next, next.exp()) => Some(next),
-                Some(next) if self.is_outside(w, index, (1.0 - next.exp()).arg()) => {
+                Some((next, u)) if is_in_plane(next, u) => corrected,
+                Some((_, u)) if self.certificate(w, index, (1.0 - u).arg()).is_some() => {
                     return StarPosition::Outside;
                 }
                 Some(_) | None => None,
             };
-            let Some(next) = inside else {
+            let Some((next, u)) = inside else {
                 if factor > LARGEST_PATH_FACTOR {
                     return StarPosition::Undecided;
                 }
@@ -441,8 +461,7 @@ impl StarMap {
                 continue;
             };
             s = next;
-            let u = s.exp();
-            if let Some((nearer, v)) = self.arms[index].value(s, u).nearer {
+            if let Some((nearer, v)) = self.arms[index].nearer(u) {
                 (index, s) = (nearer, log(v));
             }
             if pull <= 0.0 {
@@ -468,7 +487,7 @@ impl StarMap {
         start: Complex64,
         pull: f64,
         reach: [f64; 2],
-    ) -> Option<Complex64> {
+    ) -> Option<(Complex64, Complex64)> {
         let arm = &self.arms[index];
         let mut s = start;
         let mut limit = reach[0];
@@ -483,7 +502,7 @@ impl StarMap {
             }
             s += step;
             if length < PATH_TOLERANCE {
-                return Some(s);
+                return Some((s, s.exp()));
             }
             limit = reach[1].min(PATH_CONTRACTION * length);
         }
@@ -500,18 +519,24 @@ impl Arm {
             .filter(|&(other, _)| other != index)
             .map(|(other, &towards)| {
                 let angle = direction - towards;
-                let half_turn = Complex64::cis(angle / 2.0);
+                let half_angle_turn = Complex64::cis(angle / 2.0);
                 OtherArm {
                     index: other,
                     angle,
-                    half_turn,
+                    half_angle_turn,
                     turn: Complex64::cis(angle),
-                    gap: Complex64::new(0.0, -2.0 * half_turn.im) * half_turn,
+                    gap: Complex64::new(0.0, -2.0 * half_angle_turn.im) * half_angle_turn,
                 }
             })
             .collect();
         Self {
             direction: Complex64::cis(direction),
+            half_arcs: [1.0, -1.0].map(|sign: f64| {
+                others
+                    .iter()
+                    .map(|other| (sign * other.angle).rem_euclid(TAU) / 2.0)
+                    .fold(PI, f64::min)
+            }),
             offset: others
                 .iter()
                 .map(|other| -other.turn.conj() * log(other.gap))
@@ -525,18 +550,26 @@ impl Arm {
         self.direction.conj() * w
     }
 
-    fn value(&self, s: Complex64, u: Complex64) -> Value {
-        let mut image = -s;
-        let (mut inverses, mut squares) = (Complex64::ZERO, Complex64::ZERO);
+    fn nearer(&self, u: Complex64) -> Option<(usize, Complex64)> {
         let mut least = NEARER * u.norm_sqr();
         let mut nearer = None;
         for other in &self.others {
-            let v = other.gap + other.turn * u;
+            let v = other.convert(u);
             let size = v.norm_sqr();
             if size < least {
                 least = size;
                 nearer = Some((other.index, v));
             }
+        }
+        nearer
+    }
+
+    fn value(&self, s: Complex64, u: Complex64) -> Value {
+        let mut image = -s;
+        let (mut inverses, mut squares) = (Complex64::ZERO, Complex64::ZERO);
+        for other in &self.others {
+            let v = other.convert(u);
+            let size = v.norm_sqr();
             let inverse = v.conj() / size;
             image -= other.turn.conj() * Complex64::new(size.ln() / 2.0, v.im.atan2(v.re));
             inverses += inverse;
@@ -547,17 +580,17 @@ impl Arm {
             image,
             slope: 1.0 + bend,
             curvature: bend - squares * u * u,
-            nearer,
         }
     }
 
     fn boundary_value(&self, angle: f64) -> BoundaryValue {
-        let half_turn = Complex64::cis(angle / 2.0);
-        let mut image = -boundary_log(half_turn.im, angle);
-        let mut least = NEARER * half_turn.im.abs();
+        let half_angle_turn = Complex64::cis(angle / 2.0);
+        let mut image = -boundary_log(half_angle_turn.im, angle);
+        let mut least = NEARER * half_angle_turn.im.abs();
         let mut nearer = None;
         for other in &self.others {
-            let sine = half_turn.re * other.half_turn.im + half_turn.im * other.half_turn.re;
+            let sine = half_angle_turn.re * other.half_angle_turn.im
+                + half_angle_turn.im * other.half_angle_turn.re;
             let from_other = remainder(angle + other.angle);
             image -= other.turn.conj() * boundary_log(sine, from_other);
             if sine.abs() < least {
@@ -569,6 +602,12 @@ impl Arm {
     }
 }
 
+impl OtherArm {
+    fn convert(&self, u: Complex64) -> Complex64 {
+        self.gap + self.turn * u
+    }
+}
+
 fn boundary_log(half_sine: f64, angle: f64) -> Complex64 {
     Complex64::new(
         (2.0 * half_sine.abs()).ln(),
@@ -577,7 +616,11 @@ fn boundary_log(half_sine: f64, angle: f64) -> Complex64 {
 }
 
 fn remainder(angle: f64) -> f64 {
-    angle - TAU * (angle / TAU).round()
+    if angle.abs() <= PI {
+        angle
+    } else {
+        angle - TAU * (angle / TAU).round()
+    }
 }
 
 fn depth(u: Complex64) -> f64 {
@@ -589,7 +632,13 @@ fn is_in_plane(s: Complex64, u: Complex64) -> bool {
 }
 
 fn log(value: Complex64) -> Complex64 {
-    Complex64::new(value.norm_sqr().ln() / 2.0, value.im.atan2(value.re))
+    let square = value.norm_sqr();
+    let modulus = if square > SMALLEST_SQUARE {
+        square.ln() / 2.0
+    } else {
+        value.norm().ln()
+    };
+    Complex64::new(modulus, value.im.atan2(value.re))
 }
 
 #[cfg(test)]
@@ -599,7 +648,7 @@ mod tests {
     use glam::DVec2;
     use num_complex::Complex64;
 
-    use super::{StarMap, StarPosition};
+    use super::{Descent, StarMap, StarPosition};
     use crate::ErrorKind;
 
     fn star(count: u32) -> StarMap {
@@ -628,12 +677,24 @@ mod tests {
             &[f64::INFINITY, 0.0],
             &[1.0, 1.0],
             &[0.0, 1.0, TAU],
-            &[0.0, 0.5e-5],
+            &[0.0, 0.9e-5],
+            &[0.9e-5, TAU],
         ] {
             let kind = StarMap::new(directions).map_err(|error| error.kind());
             assert_eq!(kind, Err(ErrorKind::InvalidArms), "{directions:?}");
         }
         assert!(StarMap::new(&nine[..8]).is_ok());
+        assert!(StarMap::new(&[0.0, 1.1e-5]).is_ok());
+    }
+
+    #[test]
+    fn new_keeps_the_direction_of_a_large_angle() {
+        for angle in [1e15, -1e300] {
+            let map = StarMap::new(&[angle, angle.sin().atan2(angle.cos()) + 1.0])
+                .expect("the directions differ");
+            let gap = map.arms[0].direction - Complex64::cis(angle);
+            assert!(gap.norm() < 1e-15, "{angle}: {gap}");
+        }
     }
 
     #[test]
@@ -680,5 +741,107 @@ mod tests {
             }
         }
         assert!(met.iter().all(|&count| count > 500), "{met:?}");
+    }
+
+    fn certificate_rest(map: &StarMap, w: Complex64, arm: usize, angle: f64) -> Complex64 {
+        let z = map.arms[arm].direction * Complex64::cis(angle);
+        let image: Complex64 = map
+            .arms
+            .iter()
+            .map(|arm| -arm.direction * (1.0 - arm.direction.conj() * z).ln())
+            .sum();
+        (w - image) * z.conj()
+    }
+
+    #[test]
+    fn certificate_holds_for_positions_that_the_first_angle_must_not_overshoot() {
+        for (directions, w) in [
+            (
+                [0.0, 1.175_231_117_165_727_7],
+                Complex64::new(-14.491_573_073_153_397, 8.013_288_371_587_878),
+            ),
+            ([0.0, PI], Complex64::new(-1.75, -7.9167)),
+            (
+                [-FRAC_PI_2 - PI / 12.0, -FRAC_PI_2 + PI / 12.0],
+                Complex64::new(-1.864, 37.4466),
+            ),
+        ] {
+            let map = StarMap::new(&directions).expect("the directions differ");
+            let (start, s) = map.guess(w);
+            let Descent::Left { arm, s } = map.descend(w, start, s) else {
+                panic!("the search for {w} leaves the disk");
+            };
+            let first = map.boundary_guess(w, arm, s);
+            let (arm, angle) = map
+                .certificate(w, arm, first)
+                .expect("a certificate without the path");
+            let rest = certificate_rest(&map, w, arm, angle);
+            assert!(
+                rest.re > 0.0 && rest.im.abs() < 1e-12,
+                "{w}, first {first}, angle {angle}: {rest}"
+            );
+        }
+    }
+
+    #[test]
+    fn certificate_reduces_a_first_angle_of_more_than_a_turn() {
+        let map = StarMap::new(&[0.0, 1.175_231_117_165_727_7]).expect("the directions differ");
+        let w = Complex64::new(-14.491_573_073_153_397, 8.013_288_371_587_878);
+        for turns in [-1.0, 0.0, 1.0, 2.0] {
+            if let Some((arm, angle)) = map.certificate(w, 1, 2.015 + TAU * turns) {
+                let rest = certificate_rest(&map, w, arm, angle);
+                assert!(
+                    rest.re > 0.0 && rest.im.abs() < 1e-12,
+                    "{turns} turns, angle {angle}: {rest}"
+                );
+            } else {
+                panic!("no certificate after {turns} turns");
+            }
+        }
+    }
+
+    #[test]
+    fn position_returns_far_points_that_locate_finds() {
+        let map = StarMap::new(&[0.0, PI]).expect("the directions differ");
+        for x in [100.0, 340.0, 400.0, 700.0] {
+            let position = DVec2::new(x, 0.75);
+            let StarPosition::Inside { arm, u, .. } = map.locate(position) else {
+                panic!("{position} lies in the first arm");
+            };
+            let back = map.position(arm, u).expect("the point is in the plane");
+            assert!((back - position).length() < 1e-12, "{position}: {back}");
+            assert!(map.point(arm, u).is_some(), "{position}");
+        }
+    }
+
+    #[test]
+    fn point_returns_none_when_a_coordinate_overflows() {
+        let map = StarMap::new(&[0.0, PI]).expect("the directions differ");
+        assert_eq!(map.point(0, DVec2::new(1e-309, 0.0)), None);
+        assert!(map.position(0, DVec2::new(1e-309, 0.0)).is_some());
+    }
+
+    #[test]
+    fn locate_leaves_a_position_without_a_finite_length_undecided() {
+        let map = StarMap::new(&[0.0, 0.5]).expect("the directions differ");
+        for position in [
+            DVec2::new(f64::NAN, 0.0),
+            DVec2::new(0.0, f64::NEG_INFINITY),
+            DVec2::new(-1.5e308, -1.5e308),
+        ] {
+            assert_eq!(map.locate(position), StarPosition::Undecided, "{position}");
+        }
+    }
+
+    #[test]
+    fn locate_leaves_a_position_undecided_when_the_path_fails_or_takes_too_many_steps() {
+        let beyond_the_smallest_u = DVec2::new(0.0, 1_700.0);
+        assert_eq!(
+            star(3).locate(beyond_the_smallest_u),
+            StarPosition::Undecided
+        );
+        let narrow = StarMap::new(&[0.0025, 0.0095, 0.0047]).expect("the directions differ");
+        let too_many_steps = DVec2::new(300.0, 0.8);
+        assert_eq!(narrow.locate(too_many_steps), StarPosition::Undecided);
     }
 }
