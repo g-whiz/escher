@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Status | Living document |
-| Date | 2026-12-25 |
+| Date | 2026-12-26 |
 | Applies to | The workspace crates, the conventions between them, and the decisions that bind them |
 
 ## 1. Scope
@@ -512,6 +512,13 @@ Every entry of this table is a proposal of an agent. It holds until the owner ch
 | `DEC-144` | Masks and scale of several pictures | With several face types, a mask file is named by its picture, such as `tile-1B.png` (CLI-76 of `docs/design/cli.md`). The flat polygons of all types have one edge length, and every mask of an arrangement with more than one picture, of a regular construction or not, takes one scale, the least at which a flat polygon fits its image (Section 5.37 of `docs/design/render.md`). The window takes one scale for each number of sides instead, for its pictures and its masks (GUI-36 and GUI-38 of `docs/design/gui.md`) | The user lays masks edge to edge in an image editor (`DEC-93`), which needs one edge length in pixels |
 | `DEC-145` | Public surface of several face types | `free_classes_of_index` takes the index as a `u32`, `WholeFace::stabilizer` returns the words of every face type in order, `WholeFace::index` returns $L$, and `WholeFace::face_types` one `FaceType` for each type (Section 3.1 of `docs/design/render.md`). `ColouringId::parse_arrangement` reads an id with an index up to 84 | One search function keeps one ranking of the ids |
 | `DEC-146` | Decoder of JPEG | `zune-jpeg`, called directly, with its processor-specific `unsafe` code switched off by an option of each call. The Cargo features alone do not switch it off, because Slint turns them on in a build of `escher-gui` | The file is untrusted, and Slint already brings the crate. The crate `image` wraps the same decoder, but reads the whole file into memory without a limit and accepts a file that ends early |
+| `DEC-147` | Closing of the ring | The ring uses the line of a side of the domain and only a repeat that also keeps the colours and pictures. A tiling without such a repeat within the range of accuracy has no ring (Section 5.41 of `docs/design/render.md`) | A ring with a seam looks like a defect |
+| `DEC-148` | Default ring | The side with the shortest repeat, and the number of repeats that makes the hole about a third as wide as the ring (Section 5.41 of `docs/design/render.md`) | The hole stays visible, and the tiles near it stay large enough to see |
+| `DEC-149` | Shapes of the bent band and the star | One angle from 30 to 180 degrees, 90 by default, and 3 to 8 equally spaced arms, 5 by default. All arms have one width, and the shape has a fixed place in the image (Section 5.42 of `docs/design/render.md`) | One control for each model |
+| `DEC-150` | Start view of the bent band and the star | A corner of the domain whose order fits the number of arms, at the centre, with a side along the first arm or halfway between the two arms (Section 5.42 of `docs/design/render.md`) | The tiling looks symmetric in the shape without any work by the artist |
+| `DEC-151` | Movements in the new models | Dragging turns the ring and slides the tiling through the other two shapes (Section 5.38 and Sections 5.41 and 5.42 of `docs/design/render.md`) | Any other movement opens the ring |
+| `DEC-152` | Inverse of the bent band and star map | A numerical inverse whose every result is checked, with a third result for a position that no check confirms (Section 7.9 of `docs/design/geometry.md`) | No source states an inverse |
+| `DEC-153` | Long arms | The first version draws the arms with the present range of accuracy. Moving each stretch of an arm near the origin waits for the colour rule that `G15` of `docs/design/gui.md` needs too (Section 5.43 of `docs/design/render.md`) | The default views need it only in wide images |
 
 ## 11. Security Considerations
 

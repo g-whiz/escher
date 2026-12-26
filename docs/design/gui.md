@@ -521,6 +521,38 @@ The pan limit message appears when `dragged` returns `None` and `shows` is `true
 
 GUI-11. The GUI MUST leave the document as it was after an error, because the artist would otherwise lose work to a typing mistake. Messages appear beside the control, in the toolbar, or in the status line, and no error opens a dialog that blocks the window.
 
+### 7.5. Ring, Bent Band, and Star
+
+This section is planned for the milestones `H2` (the ring) and `H5` (the bent band and the star) of Section 3.2 of `docs/design/roadmap.md`. The Model list gains "Ring", "Bent band", and "Star". While one of them is chosen, its controls stand beside the list:
+
+| Model | Control | Values |
+| --- | --- | --- |
+| Ring | Repeats | A list with "Automatic", which names the number in use, and 1 to 24. A stored number above 24 is shown too |
+| Ring | Line | A list with "Automatic" and each side of the domain whose line closes |
+| Bent band | Angle | A slider and a number field |
+| Star | Arms | A list |
+
+Section 5.42 of `docs/design/render.md` gives the ranges of the angle and the arms. These values belong to the hyperbolic model, so a change of one marks the project as unsaved and makes no undo step, as a change of the model does. They stay for the next time the artist chooses the model, but the project stores only those of the present model.
+
+GUI-45. The window MUST disable "Ring", with the reason, while no side of the present tiling closes in the present colours, because the artist would otherwise get an error in place of a picture. The reason suggests another colouring.
+
+GUI-46. When a change of the symmetry, the tiles, or the shape leaves a chosen ring without a line that closes, the window MUST change the model to the Poincare disk and say why, because a model must not block a change of the artwork. When only the chosen line no longer closes, "Line" returns to "Automatic".
+
+When the artist chooses "Bent band" or "Star", or another number of arms, the view becomes the start view of `View::start` (Section 5.42 of `docs/design/render.md`). In these two models, "Home" returns to that view, and a view that is the start view stays so when the shape of the tiles changes.
+
+The actions of Section 7.2 that move the view act as follows:
+
+| Action | Ring | Bent band and star |
+| --- | --- | --- |
+| Drag | Turns the ring | Slides the tiling through the shape |
+| Drag with the right button, `[`, `]` | Turns the ring | Turns the tiling about the middle, and the shape stays |
+| Wheel, `+`, `-` | Zooms at the middle | Zooms at the pointer or the middle, together with the shape |
+| Arrow keys | Left and right turn the ring by 5 degrees. Up and down do nothing | Slide the tiling |
+
+The previews of the tiles panel show the Poincare disk while one of the three models is chosen, because a colouring that does not close has no ring, and the previews stay comparable.
+
+The state tests of Section 11 cover each rule of this section, and the window tests cover the new controls.
+
 ## 8. Threads
 
 The application has these threads:
@@ -730,7 +762,7 @@ The owner judges the look and the feel of dragging at the end of each milestone.
 
 ## 12. Milestones
 
-One milestone remains, and it comes in a release after the first.
+The milestones `H2` and `H5` of Section 3.2 of `docs/design/roadmap.md` bring the models of Section 7.5. One other milestone remains, and it comes in a release after the first.
 
 | Milestone | Result | Needs |
 | --- | --- | --- |

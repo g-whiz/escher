@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Status | Living document |
-| Date | 2026-12-24 |
+| Date | 2026-12-26 |
 | Applies to | `crates/escher-project`, and what a program does with a project file |
 
 ## 1. Scope
@@ -106,6 +106,24 @@ PRJ-6. The reader MUST check the format, then the version, and only then the oth
 PRJ-7. In a version that it knows, the reader MUST refuse an unknown, repeated, or missing field and name it. Ignoring an unknown field would lose its value at the next save. As the schema requires, the reader also refuses `null` for an optional field and an array in place of an object.
 
 The writer writes the newest version only. By the owner's decision, a new version of Escher may refuse an older project with a clear message until the first release. After the first release, projects from every released version keep opening.
+
+### 6.1. Versions 2 and 3
+
+This section is planned for the milestones `H2` and `H5` of Section 3.2 of `docs/design/roadmap.md`. The hyperbolic models of release 2 add names and fields to `view`:
+
+| Version | Milestone | New name of `model` | New field of `view` |
+| --- | --- | --- | --- |
+| 2 | `H2` | `ring` | `ring`, an object with the optional whole numbers `side` and `repeats`. An absent one is automatic |
+| 3 | `H5` | `bent-band` | `angle`, in whole degrees |
+| 3 | `H5` | `star` | `arms`, a whole number |
+
+A field is present exactly when `model` has the name in its row. The ranges are those of Sections 5.41 and 5.42 of `docs/design/render.md`.
+
+PRJ-12. The reader MUST accept a file of version 1, which release 1.0.0 writes, with exactly the names and fields of that version, and every value MUST keep its meaning, because artists keep their projects. Nothing has to be converted, since the new versions only add. The reader refuses `ring` in a file of version 1 as an unknown name. The committed files of version 1 stay in the tests unchanged.
+
+Release 1.0.0 refuses a file of version 2 or 3 with the message of PRJ-6, also when the project uses none of the new models, because the writer writes the newest version only.
+
+A stored ring that no longer closes opens as the artist would see it after such a change in the window (GUI-46 of `docs/design/gui.md`), and does not make the reader refuse the project.
 
 ## 7. Reading
 

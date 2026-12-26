@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Status | Living document |
-| Date | 2026-12-25 |
+| Date | 2026-12-26 |
 | Applies to | `crates/escher-render` |
 
 ## 1. Scope
@@ -470,12 +470,13 @@ RND-5. The crate MUST take every colour as 8-bit sRGB through `Colour::from_srgb
 
 ## 5. Rendering a Sample
 
-The screen map takes each sample to a point of the linear model with two screen tangents. Four projections do this, chosen by the geometry and the hyperbolic model:
+The screen map takes each sample to a point of the linear model with two screen tangents. These projections do this, chosen by the geometry and the hyperbolic model:
 
 | Projection | Section |
 | --- | --- |
 | The Poincare disk | 5.1 and 5.2 |
 | The half-plane, the band, and the Klein disk | 5.16 |
+| The ring, the bent band, and the star, which are planned | 5.41 to 5.43 |
 | The Euclidean plane | 5.8 |
 | The ball | 5.9, with the shading of Section 5.10 |
 
@@ -1406,6 +1407,101 @@ The cells need $f'$ a little outside the tile. There, the point is reflected bac
 
 A folded point with $x_3 \le 0$ or a coordinate that is not finite also gives the fallback. The map is least accurate at sharp corners and at the ends of the ranges of the shape parameters, where the mask polygon can also have very short edges. The tests allow the two sides of a seam to differ by at most $2 \times 10^{-5}$ of the size of the mask polygon.
 
+### 5.41. Ring
+
+This section is planned for the milestone `H1` of Section 3.2 of `docs/design/roadmap.md`. `HyperbolicModel::Ring` bends the band into a ring, whose outer and inner circles are the edges of the band. It has two parameters:
+
+| Parameter | Meaning | Accepted | Default |
+| --- | --- | --- | --- |
+| `side` | The side of the domain whose line becomes the middle of the band | An index of `sides()` | Automatic: the side with the shortest closing length, and the lowest index among equal ones |
+| `repeats` | The number $k$ of repeats around the ring | 1 to 255, the range of its type | Automatic: the $k$ with $kP$ nearest to 12, and at least 1. The hole then has about a third of the radius of the ring |
+
+The ring closes only when its repeat is a translation along that line that preserves the tiling, the colours, and the pictures. `Renderer::new` looks for it in these steps for the given side, or for every side:
+
+1. Move a frame along a curve beside the line, at a small fixed distance inside the domain, in steps shorter than the side. After each step, fold the frame back into the domain and append the applied sides to a word.
+2. When the frame returns to the curve in its first direction, the word names a candidate $T$. Compute $T$ again as the product of the pairings, and its length $L$ from its trace. Stop without a result beyond a length of 14.
+3. For a coset fill or a whole-face fill, trace the word of $T^{-1}$ from every coset of the table. $j$ is the least power that returns every coset to itself. For every other fill, $j = 1$, because a translation preserves the parity and the face types.
+4. The closing length is $jL$, and the period is $P = 2jL/\pi$.
+
+RND-97. `Renderer::new` MUST accept a ring only when $T$ preserves orientation and carries the line of the side onto itself in the same direction, each to within $10^{-8}$, when $T^j$ fixes every coset, and when $jL/2$ plus the distance of the first corner of the side from the origin is at most 14.5. Otherwise the ring would show a seam, or its samples would lie outside the range of accuracy.
+
+RND-98. When no side gives a ring, or the given one does not, `Renderer::new` MUST return `LimitExceeded`, and `InvalidOption` for a side that the domain does not have. It MUST NOT draw a ring with a seam, because the artist could find the seam only in the finished picture.
+
+The first corner of side $i$ is vertex $i - 1$, as `sides()` numbers them. A signature can have a ring in one colouring and none in another. `Renderer::ring` returns the side, the number of repeats, and the closing length in use.
+
+The ring has the scale and the margin of the disk. A sample is mapped in these steps:
+
+1. Turn the screen point $v$ of Section 5.16 by $-(\pi/2 + \theta)$, with the turn $\theta$ of the `View`, so that the first corner of the side is at the top of the ring at the turn 0.
+2. Call `hyperbolic::disk_from_ring` with $P$ and $k$ (Section 7.8 of the geometry design). On `None` the sample is an outside sample.
+3. Follow steps 4 and 5 of Section 5.16.
+4. Apply the orientation-preserving isometry that takes the first axis of the disk to the line of the side and the centre of the disk to its first corner, with the domain toward the outer circle. An isometry that reverses the orientation would mirror the tiling.
+
+RND-99. For a ring, the renderer MUST ignore the centre of the `View` and MUST NOT apply the placement of Section 5.34, because any other place of the tiling opens the ring. The centre stays in the `View`, so the disk shows the same place again.
+
+A movement of Section 5.38 changes only the turn and the zoom of a ring:
+
+- `dragged` adds the angle that the pointer sweeps about the centre of the image. The point under the pointer follows only around the ring.
+- `zoomed` magnifies about the centre of the image and does not hold the point at `at`.
+- `within_pan_limit` returns the given view.
+
+The model Jacobian carries the scale factor of the ring into the screen tangents, as in Section 5.16, so borders and antialiasing need no rule of their own. RND-52 and RND-53 hold for this model too.
+
+The tests compare each pixel with the reference, as the layer "Models and intrinsic borders" does. They also compare the ring with itself turned by $2\pi/k$, check the colours on both sides of the cut, and check that a colouring that does not close is refused.
+
+### 5.42. Bent Band and Star
+
+This section is planned for the milestone `H4` of Section 3.2 of `docs/design/roadmap.md`. Both models use the map of Section 7.9 of the geometry design:
+
+| Model | Parameter | Accepted | Default | Directions of the arms |
+| --- | --- | --- | --- | --- |
+| `HyperbolicModel::BentBand` | The angle $\alpha$ between the arms, in whole degrees | 30 to 180 | 90 | $\alpha/2$ to either side of straight down |
+| `HyperbolicModel::Star` | The number $n$ of arms | 3 to 8 | 5 | Equally spaced, with the first one straight up |
+
+All arms have the same width, and neither the widths nor the spacing of a star is an option. Whole degrees keep `HyperbolicModel` comparable and hashable. At 180 degrees the bent band is the band of Section 5.16 at another scale.
+
+The point $f(0)$ of the map lies at the centre of the image, and half the shorter side of the image is $n + \pi$ model units, with $n = 2$ for the bent band. The arms leave the image at its edges. The background fills the space between them.
+
+A sample is mapped in these steps:
+
+1. Compute $w = v$ by step 1 of Section 5.16 with that scale, and call `StarMap::locate`.
+2. `Outside` gives an outside sample, and `Undecided` an unconverged one.
+3. For `Inside`, compute the point $x$ with `StarMap::point` and the screen tangents by step 5 of Section 5.16, with $1 - \lvert z \rvert^2$ from $u$.
+4. Apply the placement of Section 5.34.
+
+RND-100. The renderer MUST count an `Undecided` sample as unconverged and MUST NOT draw it as background, because the count in the statistics is the only sign of a failure of the inverse, for which no proof exists (`UNV-68`).
+
+The tiling looks symmetric in the shape only in some places. `View::start(domain, model, corner)` returns such a view. It puts a corner of the domain at the centre, and turns the tiling so that the side from this corner to the next one in the order of `vertices()` runs along the first arm of a star, or along the line halfway between the arms of a bent band. Without a given corner, it takes the first corner of this list whose distance from the origin a `View` accepts, with $n = 2$ for the bent band. Within a row, a larger order comes first, and then a lower position:
+
+1. The order is a multiple of $n$. A turn of the tiling by $360/n$ degrees then maps every arm of a star onto the next.
+2. Twice the order is a multiple of $n$. On a reflection domain, every arm of a star then runs along a mirror.
+3. Any other corner.
+
+On a reflection domain, the picture is then a mirror image of itself without its colours, because the side lies on a mirror. For example, a star with 7 arms on `*732` starts at the corner of order 7, and one with 3 or 6 arms at the corner of order 3. When no corner is near enough, and for every other model or geometry, the result is `View::HOME`. For a given corner that does not exist or lies too far away, it is `None`.
+
+The movements of Section 5.38 slide the tiling through the shape, which stays in place:
+
+- `dragged` and `zoomed` use the movement of the disk with the disk positions of `from` and `to`.
+- `turned` is a hyperbolic rotation about the centre of the view, as in the band, so the shape does not turn.
+
+Along the axis of an arm, the image reaches the distance $\ln \lvert (2 - u)/u \rvert$ from the centre, for the value $u$ of the position at half the diagonal of the image in the direction of that arm. The pan limit is 14.5 less the largest of these distances, at most 7 and at least 0, and 0 when such a position is not `Inside`.
+
+RND-101. In these models, the renderer MUST meet the bounds of Section 6.4 for every sample whose placed point lies in the range of accuracy, and for every other sample MUST only return without a panic and give a colour of Section 5.5, because the ends of long arms, such as those of a wide image or a zoom below 1, lie beyond that range. Section 5.43 removes this limit.
+
+The tests compare each pixel with the forward map in the reference, count unconverged samples, check the symmetry of a start view, and hold the tiling point of a drag.
+
+### 5.43. Long Arms
+
+This section is planned for the milestone `H6` of Section 3.2 of `docs/design/roadmap.md`, which waits for a source or a proof of the colour rule in step 4. `StarMap::locate` keeps the digits of a position along an arm in $u$, but the point $x$ and the fold lose them again as $x$ grows. This section moves each point near the origin before it computes $x$:
+
+1. For each arm, `Renderer::new` starts with the frame $F_0 = P$, the placement of Section 5.34. It multiplies the frame on the right by the translation of length 5 from the centre of the disk along the arm, folds the result into the domain, and keeps it as the next frame $F_m$ with the word of all sides applied so far. It stops when the frames cover the distance that the image reaches along the arm (Section 5.42).
+2. A sample with the value $u$ has $h = u/(2 - u)$. With $m = \max(0, \lfloor -\ln \lvert h \rvert / 5 \rfloor)$, it moves back along the arm to $h' = e^{5m} h$ and $u' = 2h'/(1 + h')$.
+3. The renderer computes the point and the tangents from $u'$ and applies $F_m$ in place of the placement.
+4. The word of $F_m$ stands before the side sequence of the fold, and its reversals add to those of the fold.
+
+RND-102. The renderer MUST NOT convert $u$ or $u'$ to $z$ before step 3, because a sample far along an arm would then lose its place in the tiling (item 15 of Section 13.1 of the rendering reference).
+
+Two neighbouring frames differ by an element of the group up to rounding near the origin, so the picture continues from one stretch of an arm to the next. Far along an arm, all of it can differ from the exact tiling, because the direction of the arm is itself rounded. This design accepts that difference, because the picture has no seam. No source states either claim.
+
 ## 6. Numerical Behaviour
 
 The tests hold the bounds that this section names, measured against the reference arithmetic of Section 8.3. The tests print the measured values.
@@ -1722,6 +1818,10 @@ PLAN-3 of the plan requires this list. Each row names a statement that the code 
 | `UNV-61`, `UNV-62` | Under the conformal map, two paired edges of a double read a point of the seam alike, and a picture crosses the seam without a bend | 5.19, 5.23, 5.40 |
 | `UNV-63` | The nearest singularity of the conformal map around a corner, on which the reach of the cells and the corner series rests | 5.40 |
 | `UNV-64` | The accuracy of the conformal map | 5.40 |
+| `UNV-66`, `UNV-69` | The ring closes with a translation that fixes every coset, and the search finds that translation. RND-97 checks each one | 5.41 |
+| `UNV-67`, `UNV-68` | The map of the bent band and the star is one-to-one, and its inverse and outside test are right. The renderer relies on the checks of `StarMap::locate` | 5.42, 5.43 |
+| This design | The tiling has the stated symmetries about the corner of `View::start`, and the distance formula of the pan limit gives the farthest point on the axis of an arm | 5.42 |
+| This design | The movement along an arm by a factor of $h$, the continuity between two frames, and the word of a frame before the side sequence, which also rests on `UNV-17` | 5.43 |
 | `UNV-65` | The most even flat angles exist, are unique, and give a convex polygon, and the search over the sets of fixed corners finds them. No source gives the term that keeps the outline from leaping | 5.40 |
 | This design | The screen tangents of Sections 5.2, 5.9, and 5.16 are the partial derivatives of their maps, times $h$ | 5.2, 5.9, 5.16 |
 | This design | For a Euclidean domain, the side value at a point with last coordinate 1 is the distance to the wall | 5.8, 5.17, 8.1 |
