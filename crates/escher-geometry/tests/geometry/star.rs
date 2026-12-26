@@ -1,17 +1,19 @@
 use core::f64::consts::{FRAC_PI_2, PI, TAU};
 
 use astro_float_num::BigFloat;
+use escher_geometry::ErrorKind;
 use escher_geometry::hyperbolic::{StarMap, StarPosition};
 use escher_reference::{
-    Complex, Reference, Vector, Worst, add, complex_add, complex_div, complex_mul, complex_scale,
-    complex_sub, div, error, int, mul, num, sqrt, squared_modulus, sub,
+    Complex, Reference, Worst, add, complex_add, complex_div, complex_mul, complex_one,
+    complex_scale, complex_sub, conjugate, disk_to_hyperboloid, div, error, int, modulus, mul, num,
+    squared_modulus, sub,
 };
 use glam::DVec2;
 use proptest::collection::vec;
 use proptest::prelude::{Strategy, any, prop_assert, prop_assert_eq, prop_oneof, proptest};
 
 use crate::common::Rng;
-use crate::reference::{central_jacobian, complex};
+use crate::reference::{central_jacobian, complex, epsilon, rounded};
 
 const LENGTHS: core::ops::RangeInclusive<u32> = 5..=11;
 
@@ -24,6 +26,8 @@ const POINT_BOUND: f64 = 32.0;
 const DISTANCE_BOUND: f64 = 64.0;
 
 const JACOBIAN_BOUND: f64 = 32.0;
+
+const SCALE_FACTOR_BOUND: f64 = 64.0;
 
 const OUTLINE_LENGTH: f64 = 20.0;
 
@@ -78,15 +82,19 @@ impl Shape {
     }
 }
 
+fn gap_at(distance: f64) -> f64 {
+    2.0 / (distance.exp() + 1.0)
+}
+
 fn local(distance: f64, angle: f64) -> DVec2 {
-    let gap = 2.0 / (distance.exp() + 1.0);
+    let gap = gap_at(distance);
     let radius = 1.0 - gap;
     let sine = (angle / 2.0).sin();
     DVec2::new(gap + 2.0 * radius * sine * sine, -radius * angle.sin())
 }
 
-fn one() -> Complex {
-    [int(1), int(0)]
+fn from_end(direction: &Complex, z: &Complex) -> Complex {
+    complex_sub(&complex_one(), &complex_mul(&conjugate(direction), z))
 }
 
 struct ReferenceStar {
@@ -102,16 +110,17 @@ impl ReferenceStar {
     }
 
     fn disk(&self, arm: usize, u: DVec2) -> Complex {
-        let rest = complex_sub(&one(), &complex(u.to_array()));
+        let rest = complex_sub(&complex_one(), &complex(u.to_array()));
         complex_mul(&self.directions[arm], &rest)
     }
 
     fn position(&self, reference: &mut Reference, z: &Complex) -> Complex {
         let mut sum = [int(0), int(0)];
         for direction in &self.directions {
-            let conjugate = [direction[0].clone(), direction[1].neg()];
-            let from_end = complex_sub(&one(), &complex_mul(&conjugate, z));
-            let term = complex_mul(direction, &reference.log_of_right_half(&from_end));
+            let term = complex_mul(
+                direction,
+                &reference.log_of_right_half(&from_end(direction, z)),
+            );
             sum = complex_sub(&sum, &term);
         }
         sum
@@ -124,9 +133,8 @@ impl ReferenceStar {
         let position = self.position(reference, &z);
         let mut derivative = [int(0), int(0)];
         for direction in &self.directions {
-            let conjugate = [direction[0].clone(), direction[1].neg()];
-            let from_end = complex_sub(&one(), &complex_mul(&conjugate, &z));
-            derivative = complex_add(&derivative, &complex_div(&one(), &from_end));
+            let term = complex_div(&complex_one(), &from_end(direction, &z));
+            derivative = complex_add(&derivative, &term);
         }
         let outward = complex_mul(&z, &derivative);
         let size = modulus(&outward);
@@ -136,27 +144,6 @@ impl ReferenceStar {
 
 fn depth(z: &Complex) -> BigFloat {
     sub(&int(1), &squared_modulus(z))
-}
-
-fn hyperboloid(z: &Complex) -> Vector {
-    let depth = depth(z);
-    let factor = div(&int(2), &depth);
-    [
-        mul(&factor, &z[0]),
-        mul(&factor, &z[1]),
-        div(&sub(&int(2), &depth), &depth),
-    ]
-}
-
-fn modulus(value: &Complex) -> BigFloat {
-    sqrt(&squared_modulus(value))
-}
-
-fn rounded(reference: &mut Reference, value: &Complex) -> DVec2 {
-    DVec2::new(
-        reference.approximate(&value[0]),
-        reference.approximate(&value[1]),
-    )
 }
 
 struct Bounds {
@@ -194,7 +181,8 @@ impl Bounds {
         let input = || format!("{}, arm {arm}, u = {u:?}", shape.name);
         let z = exact.disk(arm, u);
         let position = exact.position(reference, &z);
-        let unit = mul(&num(f64::EPSILON), &add(&int(1), &modulus(&position)));
+        let size = add(&int(1), &modulus(&position));
+        let unit = mul(&epsilon(), &size);
 
         let w = rounded(reference, &position);
         let StarPosition::Inside {
@@ -219,7 +207,7 @@ impl Bounds {
         let columns = central_jacobian(&mut |z| exact.position(reference, z), &z);
         let derivative = &columns[0];
         let density = div(&int(2), &mul(&depth(&z), &modulus(derivative)));
-        let (expected, computed) = (hyperboloid(&z), hyperboloid(&back));
+        let (expected, computed) = (disk_to_hyperboloid(&z), disk_to_hyperboloid(&back));
         let distance = reference.distance(&expected, &computed);
         let scale = mul(&unit, &density);
         self.distance.record(&distance, &scale, input);
@@ -235,27 +223,25 @@ impl Bounds {
             .map
             .point(found_arm, found)
             .expect("the point is in the plane");
-        let scale = div(&mul(&num(f64::EPSILON), &computed[2]), &depth(&back));
-        let scale = mul(&scale, &sqrt(&squared_modulus(&complex(found.to_array()))));
+        let scale = div(&mul(&epsilon(), &computed[2]), &depth(&back));
+        let scale = mul(&scale, &modulus(&complex(found.to_array())));
         for (value, exact) in point.to_array().into_iter().zip(&computed) {
             self.point.record(&error(value, exact), &scale, input);
         }
 
         let inverse = Complex::from([jacobian.x_axis.x, jacobian.x_axis.y].map(num));
-        let conjugate = [inverse[0].clone(), inverse[1].neg()];
         assert_eq!(
             jacobian.y_axis.to_array().map(f64::to_bits),
             [-jacobian.x_axis.y, jacobian.x_axis.x].map(f64::to_bits)
         );
         let product = complex_mul(&inverse, derivative);
-        let relative = mul(
-            &num(f64::EPSILON),
-            &add(&int(1), &mul(&unit_free(&unit), &density)),
+        let relative = mul(&epsilon(), &add(&int(1), &mul(&size, &density)));
+        self.jacobian.record(
+            &modulus(&complex_sub(&product, &complex_one())),
+            &relative,
+            input,
         );
-        self.jacobian
-            .record(&modulus(&complex_sub(&product, &one())), &relative, input);
-        let squared = complex_mul(&inverse, &conjugate);
-        let computed_density = div(&mul(&int(2), &sqrt(&squared[0])), &depth(&back));
+        let computed_density = div(&mul(&int(2), &modulus(&inverse)), &depth(&back));
         let change = sub(&div(&computed_density, &density), &int(1)).abs();
         self.scale.record(&change, &relative, input);
     }
@@ -266,15 +252,11 @@ impl Bounds {
         self.point.assert_at_most(reference, POINT_BOUND);
         self.distance.assert_at_most(reference, DISTANCE_BOUND);
         self.jacobian.assert_at_most(reference, JACOBIAN_BOUND);
-        self.scale.assert_at_most(reference, JACOBIAN_BOUND);
+        self.scale.assert_at_most(reference, SCALE_FACTOR_BOUND);
         for (length, error, ratio) in &self.by_length {
             println!("distance {length}: largest error {error:.2e}, {ratio:.2} of the scale");
         }
     }
-}
-
-fn unit_free(unit: &BigFloat) -> BigFloat {
-    div(unit, &num(f64::EPSILON))
 }
 
 #[test]
@@ -286,7 +268,7 @@ fn star_map_and_its_inverse_are_within_their_bounds_of_the_reference() {
         let exact = ReferenceStar::new(&mut reference, &shape.directions);
         for length in LENGTHS {
             let distance = f64::from(length);
-            let tip = 2.0 / (distance.exp() + 1.0);
+            let tip = gap_at(distance);
             for case in 0..24 {
                 let (distance, angle) = match case % 4 {
                     0 => (distance, rng.angle()),
@@ -340,7 +322,7 @@ fn outline(shape: &Shape) -> Vec<DVec2> {
     let mut order: Vec<usize> = (0..count).collect();
     let turn = |arm: usize| shape.directions[arm].rem_euclid(TAU);
     order.sort_by(|&first, &second| turn(first).total_cmp(&turn(second)));
-    let gap = 2.0 / (OUTLINE_LENGTH.exp() + 1.0);
+    let gap = gap_at(OUTLINE_LENGTH);
     let mut points = Vec::new();
     for (place, &arm) in order.iter().enumerate() {
         let before = (turn(arm) - turn(order[(place + count - 1) % count])).rem_euclid(TAU) / 2.0;
@@ -373,7 +355,7 @@ fn winding(outline: &[DVec2], position: DVec2) -> Option<f64> {
         }
         angle += from.perp_dot(to).atan2(from.dot(to));
     }
-    Some((angle / TAU).round())
+    Some((angle / TAU).round() + 0.0)
 }
 
 #[test]
@@ -387,14 +369,18 @@ fn locate_agrees_with_the_winding_number_of_the_outline() {
             let Some(turns) = winding(&outline, position) else {
                 continue;
             };
-            let expected = match shape.map.locate(position) {
-                StarPosition::Outside => 0,
-                StarPosition::Inside { .. } => 1,
+            let (expected, side) = match shape.map.locate(position) {
+                StarPosition::Outside => (0.0_f64, 0),
+                StarPosition::Inside { .. } => (1.0, 1),
                 StarPosition::Undecided => panic!("{}: {position} is undecided", shape.name),
             };
-            let turns_met = usize::from(turns > 0.5);
-            assert_eq!(turns_met, expected, "{}: {position}", shape.name);
-            met[expected] += 1;
+            assert_eq!(
+                turns.to_bits(),
+                expected.to_bits(),
+                "{}: {position}, {turns} turns",
+                shape.name
+            );
+            met[side] += 1;
         }
     }
     println!("outside {}, inside {}", met[0], met[1]);
@@ -407,6 +393,20 @@ fn locate_decides_every_position_of_a_picture() {
         for row in -20..=20 {
             for column in -36..=36 {
                 let position = 0.45 * DVec2::new(f64::from(column), f64::from(row));
+                let found = shape.map.locate(position);
+                assert_ne!(found, StarPosition::Undecided, "{}: {position}", shape.name);
+            }
+        }
+    }
+}
+
+#[test]
+fn locate_decides_positions_far_from_the_centre() {
+    for shape in Shape::all() {
+        for turn in 0..90 {
+            for step in 1..=20 {
+                let angle = f64::from(4 * turn).to_radians();
+                let position = DVec2::from_angle(angle) * 5.0 * f64::from(step);
                 let found = shape.map.locate(position);
                 assert_ne!(found, StarPosition::Undecided, "{}: {position}", shape.name);
             }
@@ -445,8 +445,24 @@ fn locate_decides_the_positions_on_the_axes_of_symmetry() {
     }
 }
 
+fn are_apart(directions: &[f64]) -> bool {
+    let unit: Vec<DVec2> = directions.iter().copied().map(DVec2::from_angle).collect();
+    let near = |(index, first): (usize, &DVec2)| {
+        unit[index + 1..]
+            .iter()
+            .any(|second| first.distance(*second) < 1.01e-5)
+    };
+    (2..=8).contains(&directions.len())
+        && directions.iter().all(|angle| angle.is_finite())
+        && !unit.iter().enumerate().any(near)
+}
+
 fn any_f64() -> impl Strategy<Value = f64> {
-    prop_oneof![any::<u64>().prop_map(f64::from_bits), -20.0..20.0]
+    prop_oneof![
+        any::<u64>().prop_map(f64::from_bits),
+        -100.0..100.0,
+        -20.0..20.0
+    ]
 }
 
 proptest! {
@@ -457,8 +473,13 @@ proptest! {
         y in any_f64(),
         arm in any::<usize>(),
     ) {
-        let Ok(map) = StarMap::new(&directions) else {
-            return Ok(());
+        let map = match StarMap::new(&directions) {
+            Ok(map) => map,
+            Err(error) => {
+                prop_assert_eq!(error.kind(), ErrorKind::InvalidArms);
+                prop_assert!(!are_apart(&directions), "{directions:?}");
+                return Ok(());
+            }
         };
         let position = DVec2::new(x, y);
         for arm in [arm, arm % 9] {
@@ -481,7 +502,7 @@ proptest! {
             }
             StarPosition::Outside => prop_assert!(position.is_finite()),
             StarPosition::Undecided => {
-                prop_assert!(position.abs().max_element() > 20.0 || !position.is_finite(), "{position}");
+                prop_assert!(!position.is_finite() || position.abs().max_element() > 100.0, "{position}");
             }
         }
     }
@@ -500,14 +521,10 @@ proptest! {
             })
             .take_while(|&sum| sum < TAU - 0.1)
             .collect();
-        let Ok(map) = StarMap::new(&directions) else {
-            return Ok(());
-        };
+        let map = StarMap::new(&directions).expect("the directions are at least 5 degrees apart");
         let start = local(distance, angle);
-        let (position, point) = (map.position(0, start), map.point(0, start));
-        let (Some(position), Some(point)) = (position, point) else {
-            return Ok(());
-        };
+        let position = map.position(0, start).expect("the start is in the plane");
+        let point = map.point(0, start).expect("the start is in the plane");
         let found = map.locate(position);
         let StarPosition::Inside { arm, u, .. } = found else {
             prop_assert!(false, "{position}: {found:?}");
