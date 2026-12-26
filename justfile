@@ -233,6 +233,11 @@ readme-images:
 readme-window:
     cargo run --release --locked -p escher-gui --example window_image -- docs/images/window.png
 
+# Draw the icon of Escher into packaging/icon/, as PNG files and as the icon files of Windows and macOS
+[group('rust')]
+app-icon:
+    cargo run --release --locked -p escher-scene --example app_icon -- packaging/icon
+
 # Build the window application escher-gui in release mode and start it
 [group('rust')]
 gui:

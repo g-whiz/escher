@@ -17,6 +17,7 @@ escher-render.workspace = true
 
 [dev-dependencies]
 escher-signature.workspace = true
+png.workspace = true
 
 [lints]
 workspace = true

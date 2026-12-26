@@ -1156,6 +1156,7 @@ dependencies = [
  "escher-group",
  "escher-render",
  "escher-signature",
+ "png",
 ]
 
 [[package]]
