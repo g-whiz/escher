@@ -67,6 +67,7 @@ impl Session {
             has_lost_pictures: true,
             ..Symmetry::clone(symmetry)
         }));
+        self.outlined = None;
         self.artwork.settle(&self.arrangements);
         self.source_hold = None;
         self.end_editing();
@@ -93,9 +94,9 @@ impl Session {
 
 #[cfg(test)]
 mod tests {
-    use escher_domain::{FundamentalDomain, ShapeParameters};
     use std::sync::Arc;
 
+    use escher_domain::{FundamentalDomain, ShapeParameters};
     use escher_render::{Colour, Fill, PictureMap, RenderOptions, Renderer, View};
     use glam::DVec2;
 
@@ -422,6 +423,31 @@ mod tests {
         assert_ne!(session.source(SIZE), Some(old));
         change(&mut session);
         assert_ne!(session.artwork, before);
+    }
+
+    #[test]
+    fn frame_that_lost_its_pictures_hides_the_source_only_for_the_present_shape() {
+        let mut session = with_pictures("*22222");
+        draw(&mut session);
+        let known = session.source(SIZE);
+        assert!(known.is_some());
+        let lost = |session: &Session| Shown {
+            lost_pictures: true,
+            ..shown(session, session.laid, 1.0)
+        };
+        slide(&mut session, 0, 1.5);
+        let late = lost(&session);
+        slide(&mut session, 0, 2.0);
+        assert!(session.show(late));
+        assert_eq!(session.source(SIZE), known);
+        let present = lost(&session);
+        assert!(session.show(present));
+        assert_eq!(session.source(SIZE), None);
+        slide(&mut session, 0, 1.2);
+        assert_eq!(session.slots().pictures(), Pictures::Shown);
+        assert_eq!(session.source(SIZE), None);
+        draw(&mut session);
+        assert!(session.source(SIZE).is_some());
     }
 
     #[test]

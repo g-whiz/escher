@@ -105,7 +105,7 @@ pub(crate) struct Shown {
 
 impl Shown {
     fn has_outlines(&self) -> bool {
-        self.renderer.is_picture_map_ready()
+        !self.lost_pictures && self.renderer.is_picture_map_ready()
     }
 }
 
