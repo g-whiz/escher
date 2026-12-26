@@ -8,12 +8,13 @@ use glam::DVec3;
 
 use crate::common::{
     Entry, HEXAGONS, JPEG, PNG, TEXT, archive, domain, entries_of, hexagons, opened, placement,
-    symmetry, text_of, written,
+    ring, ring_project, symmetry, text_of, written,
 };
 
 const COLOURING: &[u8] = include_bytes!("files/colouring-1.escher");
 const POLYGONS: &[u8] = include_bytes!("files/polygons-1.escher");
 const PLAIN: &[u8] = include_bytes!("files/plain-1.escher");
+const RING: &[u8] = include_bytes!("files/ring-2.escher");
 
 const COLOURING_TABLE: [u32; 36] = [
     1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 1, 0, 0, 0, 0, 2, 0, 1, 1, 1, 1, 0, 2, 2, 2, 2, 2, 0, 1, 0, 0,
@@ -31,7 +32,11 @@ fn assert_found(found: &FoundResult, id: &str, table: &[u32]) {
 }
 
 fn assert_written_alike(file: &[u8], project: &Project) {
-    assert_eq!(text_of(&written(project)), text_of(file));
+    assert_eq!(text_of(&written(project)), in_version_2(&text_of(file)));
+}
+
+fn in_version_2(text: &str) -> String {
+    text.replacen("\"version\":1,", "\"version\":2,", 1)
 }
 
 #[test]
@@ -120,6 +125,24 @@ fn the_committed_project_with_plain_colours_keeps_its_arrangement() {
     assert_written_alike(PLAIN, &project);
 }
 
+#[test]
+fn the_committed_project_with_a_ring_opens() {
+    assert_eq!(opened(RING), Ok(ring_project()));
+    assert_written_alike(RING, &ring_project());
+}
+
+#[test]
+fn a_ring_keeps_the_values_that_are_left_to_the_program() {
+    for (text, model) in [
+        ("{}", ring(None, None)),
+        ("{\"side\":0}", ring(Some(0), None)),
+        ("{\"repeats\":255}", ring(None, Some(255))),
+    ] {
+        let project = opened_with(RING, &[("{\"side\":1,\"repeats\":9}", text)]);
+        assert_eq!(project.model(), model);
+    }
+}
+
 fn opened_with(file: &[u8], changes: &[(&str, &str)]) -> Project {
     let mut entries: Vec<Entry> = entries_of(file)
         .iter()
@@ -132,7 +155,7 @@ fn opened_with(file: &[u8], changes: &[(&str, &str)]) -> Project {
     }
     entries[0] = Entry::new(TEXT, text.as_bytes());
     let project = opened(&archive(&entries)).expect("the project opens");
-    assert_eq!(text_of(&written(&project)), text);
+    assert_eq!(text_of(&written(&project)), in_version_2(&text));
     project
 }
 

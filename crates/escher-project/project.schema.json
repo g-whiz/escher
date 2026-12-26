@@ -8,8 +8,8 @@
   "properties": {
     "format": { "const": "escher-project" },
     "version": {
-      "description": "The version of the format, written as 1 and not as 1.0. Every version has this entry with the format and the version.",
-      "const": 1
+      "description": "The version of the format, written as 2 and not as 2.0. Every version has this entry with the format and the version.",
+      "enum": [1, 2]
     },
     "symmetry": {
       "description": "The symmetry group and the shape of the tiles.",
@@ -141,24 +141,7 @@
     },
     "view": {
       "description": "The part of the tiling that the program showed.",
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["centre", "turn", "zoom", "model"],
-      "properties": {
-        "centre": {
-          "description": "The point of the tiling at the middle of the image: a point of the hyperboloid, the point (x, y, 1) of the plane, or a unit vector.",
-          "type": "array",
-          "minItems": 3,
-          "maxItems": 3,
-          "items": { "type": "number" }
-        },
-        "turn": { "description": "The counterclockwise turn in radians.", "type": "number" },
-        "zoom": { "type": "number", "minimum": 0.25, "maximum": 64 },
-        "model": {
-          "description": "The model of the hyperbolic plane, also for another geometry.",
-          "enum": ["disk", "klein", "half-plane", "band"]
-        }
-      }
+      "oneOf": [{ "$ref": "#/$defs/plain_view" }, { "$ref": "#/$defs/ring_view" }]
     },
     "page": {
       "description": "The settings of the exported image.",
@@ -185,7 +168,67 @@
       }
     }
   },
+  "oneOf": [
+    { "properties": { "version": { "const": 1 }, "view": { "$ref": "#/$defs/plain_view" } } },
+    { "properties": { "version": { "const": 2 } } }
+  ],
   "$defs": {
+    "plain_view": {
+      "description": "A view in a model without values of its own.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["centre", "turn", "zoom", "model"],
+      "properties": {
+        "centre": { "$ref": "#/$defs/centre" },
+        "turn": { "$ref": "#/$defs/turn" },
+        "zoom": { "$ref": "#/$defs/zoom" },
+        "model": {
+          "description": "The model of the hyperbolic plane, also for another geometry.",
+          "enum": ["disk", "klein", "half-plane", "band"]
+        }
+      }
+    },
+    "ring_view": {
+      "description": "A view in the ring, from version 2 on.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["centre", "turn", "zoom", "model", "ring"],
+      "properties": {
+        "centre": { "$ref": "#/$defs/centre" },
+        "turn": { "$ref": "#/$defs/turn" },
+        "zoom": { "$ref": "#/$defs/zoom" },
+        "model": {
+          "description": "The model of the hyperbolic plane, also for another geometry.",
+          "const": "ring"
+        },
+        "ring": {
+          "description": "The values of the ring. Escher chooses each one that is missing.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "side": {
+              "description": "The side of the tile whose line runs around the ring, counted from 0.",
+              "$ref": "#/$defs/whole"
+            },
+            "repeats": {
+              "description": "How often the picture repeats around the ring.",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 255
+            }
+          }
+        }
+      }
+    },
+    "centre": {
+      "description": "The point of the tiling at the middle of the image: a point of the hyperboloid, the point (x, y, 1) of the plane, or a unit vector.",
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "items": { "type": "number" }
+    },
+    "turn": { "description": "The counterclockwise turn in radians.", "type": "number" },
+    "zoom": { "type": "number", "minimum": 0.25, "maximum": 64 },
     "colour": {
       "description": "An opaque colour in sRGB. Escher writes six lower-case digits.",
       "type": "string",

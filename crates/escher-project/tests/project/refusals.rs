@@ -1,20 +1,32 @@
 use std::io::{self, Cursor, Read, Seek, SeekFrom};
 
-use escher_project::{ErrorKind, read};
+use escher_project::{ErrorKind, Project, read};
 
 use crate::common::{
     Entry, JPEG, PNG, TEXT, archive, assert_refused, coloured_project, entries, opened,
-    polygon_project, text_of, written,
+    polygon_project, ring_project, text_of, written,
 };
 
 const NOT_PROJECT: &str = "the file is not a project of Escher";
 const BAD_TEXT: &str = "the text part does not have the form of a project";
 
 fn assert_text_refused(from: &str, to: &str, kind: ErrorKind, reason: &str) {
-    let mut entries = entries(&polygon_project());
-    let text = text_of(&written(&polygon_project()));
-    assert!(text.contains(from), "{from}");
-    entries[0] = Entry::new(TEXT, text.replacen(from, to, 1).as_bytes());
+    assert_changes_refused(&polygon_project(), &[(from, to)], kind, reason);
+}
+
+fn assert_changes_refused(
+    project: &Project,
+    changes: &[(&str, &str)],
+    kind: ErrorKind,
+    reason: &str,
+) {
+    let mut entries = entries(project);
+    let mut text = text_of(&written(project));
+    for (from, to) in changes {
+        assert!(text.contains(from), "{from}");
+        text = text.replacen(from, to, 1);
+    }
+    entries[0] = Entry::new(TEXT, text.as_bytes());
     assert_refused(&archive(&entries), kind, reason);
 }
 
@@ -82,15 +94,15 @@ fn a_text_part_that_is_repeated_compressed_encrypted_or_changed_is_refused() {
 fn the_version_is_checked_before_the_other_fields_and_entries() {
     let newer = Entry::new(
         TEXT,
-        br#"{"version":2,"slots":7,"format":"escher-project"}"#,
+        br#"{"version":3,"slots":7,"format":"escher-project"}"#,
     );
     let packed = Entry::new("motifs/1.svg", b"<svg/>").both(|record| record.method = 8);
     assert_refused(
         &archive(&[newer, packed]),
-        ErrorKind::NewerVersion { version: 2 },
-        "a newer Escher made the file, in version 2 of the format",
+        ErrorKind::NewerVersion { version: 3 },
+        "a newer Escher made the file, in version 3 of the format",
     );
-    let first = "\"version\":1";
+    let first = "\"version\":2";
     for other in ["\"version\":0", "\"version\":null"] {
         assert_text_refused(
             first,
@@ -101,11 +113,11 @@ fn the_version_is_checked_before_the_other_fields_and_entries() {
     }
     for (other, cause) in [
         (
-            "\"version\":1.0",
-            "invalid type: floating point `1.0`, expected u64 at line 1 column 40",
+            "\"version\":2.0",
+            "invalid type: floating point `2.0`, expected u64 at line 1 column 40",
         ),
         (
-            "\"version\":1,\"version\":2",
+            "\"version\":2,\"version\":1",
             "duplicate field `version` at line 1 column 48",
         ),
     ] {
@@ -191,6 +203,36 @@ fn a_text_part_with_other_fields_is_refused_and_the_field_is_named() {
         let start = format!("cannot read project: {BAD_TEXT}: {cause}");
         assert!(text.starts_with(&start), "{text}");
     }
+}
+
+#[test]
+fn a_ring_belongs_to_its_model_and_to_a_version_that_has_it() {
+    let ring = ",\"ring\":{\"side\":1,\"repeats\":9}";
+    let old = ("\"version\":2", "\"version\":1");
+    for (changes, cause) in [
+        (
+            vec![(ring, "")],
+            "missing field `ring` beside the model `ring`",
+        ),
+        (
+            vec![("\"model\":\"ring\"", "\"model\":\"band\"")],
+            "surplus field `ring` beside a model other than `ring`",
+        ),
+        (vec![old], "unknown field `ring`"),
+        (
+            vec![old, ("\"model\":\"ring\"", "\"model\":\"band\"")],
+            "unknown field `ring`",
+        ),
+    ] {
+        let reason = format!("{BAD_TEXT}: {cause}");
+        assert_changes_refused(&ring_project(), &changes, ErrorKind::Damaged, &reason);
+    }
+    assert_changes_refused(
+        &ring_project(),
+        &[old, (ring, "")],
+        ErrorKind::InvalidValue,
+        "the hyperbolic model has an unknown name",
+    );
 }
 
 #[test]
@@ -547,8 +589,8 @@ fn the_checks_run_in_their_order() {
     }
     let faults: [(Fault, &str); 7] = [
         (
-            |entries| change(&mut entries[0], "\"version\":1", "\"version\":2"),
-            "a newer Escher made the file, in version 2 of the format",
+            |entries| change(&mut entries[0], "\"version\":2", "\"version\":3"),
+            "a newer Escher made the file, in version 3 of the format",
         ),
         (
             |entries| change(&mut entries[0], "\"polygons\"", "\"polygon\""),

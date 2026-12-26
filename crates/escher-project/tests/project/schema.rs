@@ -7,7 +7,7 @@ use serde_json::{Map, Value, json};
 
 use crate::common::{
     Entry, TEXT, archive, coloured_project, entries, opened, plain_project, polygon_project,
-    text_of, written,
+    ring_project, text_of, written,
 };
 use crate::round_trips::projects;
 
@@ -122,6 +122,15 @@ impl Schema {
     }
 }
 
+fn all_projects() -> [Project; 4] {
+    [
+        coloured_project(),
+        polygon_project(),
+        plain_project(),
+        ring_project(),
+    ]
+}
+
 fn value(text: &str) -> Value {
     serde_json::from_str(text).expect("the text part is JSON")
 }
@@ -145,7 +154,7 @@ fn add_names(schema: &Value, names: &mut BTreeSet<String>) {
 #[test]
 fn the_written_projects_use_every_field_of_the_schema() {
     let mut schema = Schema::new();
-    for project in [coloured_project(), polygon_project(), plain_project()] {
+    for project in all_projects() {
         assert!(schema.accepts(&value(&text_of(&written(&project)))));
     }
     let mut names = BTreeSet::new();
@@ -171,7 +180,7 @@ fn the_schema_refuses_a_missing_and_an_unknown_field_everywhere() {
             _ => {}
         }
     }
-    for project in [coloured_project(), polygon_project(), plain_project()] {
+    for project in all_projects() {
         let whole = value(&text_of(&written(&project)));
         let mut paths = Vec::new();
         objects(&whole, "", &mut paths);
@@ -186,7 +195,8 @@ fn the_schema_refuses_a_missing_and_an_unknown_field_everywhere() {
                 let mut changed = whole.clone();
                 let object = changed.pointer_mut(&path).and_then(Value::as_object_mut);
                 object.expect("the object exists").remove(&name);
-                let is_free = path == "/symmetry/shape" || name == "picture" || name == "kept";
+                let is_free = ["/symmetry/shape", "/view/ring"].contains(&&*path)
+                    || ["picture", "kept"].contains(&&*name);
                 assert_eq!(Schema::new().accepts(&changed), is_free, "{path}/{name}");
             }
         }
@@ -256,7 +266,7 @@ fn the_limits_of_the_schema_are_those_of_the_reader() {
             format!("{placement}/offset/items"),
         ),
         ("/slots/0/placement/scale", format!("{placement}/scale")),
-        ("/view/zoom", "/properties/view/properties/zoom".to_owned()),
+        ("/view/zoom", "/$defs/zoom".to_owned()),
     ] {
         let least = limit(format!("{rules}/minimum")).as_f64();
         let most = limit(format!("{rules}/maximum")).as_f64();
@@ -290,16 +300,29 @@ fn the_limits_of_the_schema_are_those_of_the_reader() {
             assert_verdict(&coloured, path, &number, accepted);
         }
     }
+    let repeats = "/$defs/ring_view/properties/ring/properties/repeats";
+    let least_repeats = limit(format!("{repeats}/minimum"));
+    let most_repeats = limit(format!("{repeats}/maximum"));
+    let ring = ring_project();
+    for (path, number, accepted) in [
+        ("repeats", least_repeats, true),
+        ("repeats", json!(0), false),
+        ("repeats", most_repeats, true),
+        ("repeats", json!(256), false),
+        ("side", least, true),
+        ("side", json!(-1), false),
+        ("side", most, true),
+        ("side", json!(more), false),
+    ] {
+        assert_verdict(&ring, &format!("/view/ring/{path}"), &number, accepted);
+    }
     let mut count = |path: String| {
         let count = limit(path).as_u64().expect("the limit is whole");
         usize::try_from(count).expect("the limit is small")
     };
     for (path, rules) in [
         ("/slots/0/placement/offset", format!("{placement}/offset")),
-        (
-            "/view/centre",
-            "/properties/view/properties/centre".to_owned(),
-        ),
+        ("/view/centre", "/$defs/centre".to_owned()),
     ] {
         let least = count(format!("{rules}/minItems"));
         assert_eq!(least, count(format!("{rules}/maxItems")));
@@ -389,7 +412,7 @@ fn the_schema_and_the_reader_agree_on_single_values() {
             false,
         ),
         (&polygons, "/look/shading", vec!["Phong", ""], false),
-        (&polygons, "/view/model", vec!["ball"], false),
+        (&polygons, "/view/model", vec!["ball", "ring"], false),
         (&polygons, "/page/shape", vec!["round"], false),
         (&polygons, "/format", vec!["other"], false),
     ] {
@@ -456,7 +479,16 @@ fn the_schema_and_the_reader_refuse_values_of_other_types() {
         assert!(!reader_accepts(&project, &whole), "{name}");
     }
     for path in ["/version", "/page/longer", "/page/samples"] {
-        assert_verdict(&polygons, path, &json!(1.0), false);
+        assert_verdict(&polygons, path, &json!(2.0), false);
+    }
+    let ring = ring_project();
+    for path in ["/view/ring", "/view/ring/side", "/view/ring/repeats"] {
+        for wrong in [json!(null), json!(true), json!([]), json!({"a": 1})] {
+            assert_verdict(&ring, path, &wrong, false);
+        }
+    }
+    for (project, accepted) in [(&polygons, true), (&ring, false)] {
+        assert_verdict(project, "/version", &json!(1), accepted);
     }
 }
 

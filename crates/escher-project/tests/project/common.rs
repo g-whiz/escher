@@ -1,4 +1,5 @@
 use core::error::Error as _;
+use core::num::NonZeroU8;
 use std::io::Cursor;
 
 use escher_domain::{FundamentalDomain, ShapeParameters, parameters};
@@ -342,6 +343,29 @@ pub(crate) fn polygon_project() -> Project {
         ),
         View::HOME,
         HyperbolicModel::Disk,
+        Page::new(PageShape::Window, 4096, [4096, 4096], 4),
+    )
+    .expect("the project is valid")
+}
+
+pub(crate) fn ring(side: Option<u32>, repeats: Option<u8>) -> HyperbolicModel {
+    HyperbolicModel::Ring {
+        side,
+        repeats: repeats.and_then(NonZeroU8::new),
+    }
+}
+
+pub(crate) fn ring_project() -> Project {
+    let slot = |colour| Slot::new(colour, None, PicturePlacement::default());
+    let colours = [[0xe9, 0xc4, 0x6a], [0x2a, 0x9d, 0x8f]];
+    let colours = colours.map(|[red, green, blue]| Colour::from_srgb8(red, green, blue));
+    Project::new(
+        symmetry("*642", &[]),
+        Tiles::Colouring(TileColouring::Parity),
+        colours.map(slot).to_vec(),
+        Look::new(0.002, Colour::BLACK, Colour::WHITE, Shading::Phong),
+        View::new(DVec3::new(0.75, 0.0, 1.25), 1.5, 2.0).expect("the view is valid"),
+        ring(Some(1), Some(9)),
         Page::new(PageShape::Window, 4096, [4096, 4096], 4),
     )
     .expect("the project is valid")
