@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Status | Living document |
-| Date | 2026-12-25 |
+| Date | 2026-12-26 |
 | Applies to | The first iteration of the GUI application of Escher, the crate `escher-gui` |
 
 ## 1. Scope
@@ -563,9 +563,9 @@ While the view moves, the outline is hidden. While a picture moves, the outline 
 
 Each symmetry holds one `PictureMap` for its shape, so the mask map is not computed again for each frame (Section 3.2 of `docs/design/render.md`). The render thread computes it before the first pass that fills the basic tiles with a picture, and the time does not count toward that of the pass. For basic tiles in plain colours, it computes the map after the first full pass that is not stopped, so that the first picture does not wait for it.
 
-The UI thread neither computes the map nor waits for it. Until `Renderer::is_picture_map_ready` returns `true`, the source panel shows no outline, and a drag or the mouse wheel does not move, resize, or turn a picture. A click on a tile does not need the map.
+The UI thread neither computes the map nor waits for it. Until `Renderer::is_picture_map_ready` returns `true` for the present shape, the source panel keeps the last known outline of the same tiles, or stays hidden when there is none, and a drag or the mouse wheel does not move, resize, or turn a picture. A click on a tile does not need the map.
 
-When the map cannot be computed, the tiles show the plain colours of their slots. Once such a frame of the present shape arrives, the window greys the pictures and gives the reason (Section 7.4), until the shape or the symmetry changes.
+When the map cannot be computed, the tiles show the plain colours of their slots. Once such a frame of the present shape arrives, the window greys the pictures and gives the reason (Section 7.4), until the shape or the symmetry changes. It also forgets the last known outline, so the source panel returns only with the outline of another shape.
 
 The render thread draws the thumbnails one at a time, after the first full pass and only while the canvas needs nothing. Any new work for the thread, also a new list of previews, stops the thumbnail in progress, which is drawn again later. Only the short building of its symmetry and its search run to their end. It also runs the searches for their colourings and arrangements, which are short for the tilings of the tabs. When the size of a thumbnail in physical pixels changes, it draws all of them again.
 
