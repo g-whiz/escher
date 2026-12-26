@@ -7,7 +7,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_style("fluent".to_owned());
     slint_build::compile_with_config("ui/main.slint", configuration)?;
     #[cfg(windows)]
-    add_windows_resources()?;
+    if std::env::var_os("CARGO_CFG_TARGET_OS").is_some_and(|system| system == "windows") {
+        add_windows_resources()?;
+    }
     Ok(())
 }
 
