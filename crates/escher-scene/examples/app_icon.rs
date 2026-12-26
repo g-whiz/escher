@@ -44,16 +44,16 @@ const LONGEST_LITERAL: usize = 128;
 
 const FILES: [u32; 8] = [16, 24, 32, 48, 64, 128, 256, 512];
 const WINDOWS: [u32; 7] = [16, 24, 32, 48, 64, 128, 256];
-const MACOS_RAW: [(&[u8; 4], u32); 2] = [(b"ic04", 16), (b"ic05", 32)];
-const MACOS_PNG: [(&[u8; 4], u32); 8] = [
-    (b"ic11", 32),
-    (b"ic12", 64),
-    (b"ic07", 128),
-    (b"ic13", 256),
-    (b"ic08", 256),
-    (b"ic14", 512),
-    (b"ic09", 512),
-    (b"ic10", 1024),
+const MACOS_RAW: [([u8; 4], u32); 2] = [(*b"ic04", 16), (*b"ic05", 32)];
+const MACOS_PNG: [([u8; 4], u32); 8] = [
+    (*b"ic11", 32),
+    (*b"ic12", 64),
+    (*b"ic07", 128),
+    (*b"ic13", 256),
+    (*b"ic08", 256),
+    (*b"ic14", 512),
+    (*b"ic09", 512),
+    (*b"ic10", 1024),
 ];
 
 struct Bird {
@@ -182,8 +182,10 @@ impl Bird {
 impl Canvas {
     fn disk_of(side: u32, tiling: &[Rgb]) -> Self {
         let from_middle = |pixel: u32| 2.0 * centre_of(pixel, side) - 1.0;
-        let source =
-            |pixel: u32| whole((from_middle(pixel) / RADIUS * REACH + 1.0) / 2.0 * f64::from(side));
+        let source = |pixel: u32| {
+            let share = f64::midpoint(from_middle(pixel) / RADIUS * REACH, 1.0);
+            whole(share * f64::from(side))
+        };
         let samples = f64::from(GRID * GRID);
         let mut pixels = Vec::new();
         for (row, column) in (0..FULL).flat_map(|row| (0..FULL).map(move |column| (row, column))) {
@@ -366,12 +368,12 @@ fn macos_file(icon: &Canvas) -> Result<Vec<u8>> {
         let image = png_file(side, &icon.reduced(side).bytes())?;
         chunks.extend(macos_chunk(kind, &image)?);
     }
-    macos_chunk(b"icns", &chunks)
+    macos_chunk(*b"icns", &chunks)
 }
 
-fn macos_chunk(kind: &[u8; 4], content: &[u8]) -> Result<Vec<u8>> {
+fn macos_chunk(kind: [u8; 4], content: &[u8]) -> Result<Vec<u8>> {
     let length = u32::try_from(content.len() + 8)?;
-    Ok([kind, length.to_be_bytes().as_slice(), content].concat())
+    Ok([&kind, length.to_be_bytes().as_slice(), content].concat())
 }
 
 fn run_lengths(values: &[u8]) -> Result<Vec<u8>> {
