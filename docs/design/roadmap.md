@@ -41,14 +41,14 @@ The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "S
 
 ## 3. Releases
 
-On 2026-12-24 the owner decided that Escher grows in several releases. Release 1 is the present window application with its graphical user interface (GUI), finished, and it comes before motif authoring, tile reshaping, and truncated tilings. It renders on the central processing unit (CPU) and does not wait for the graphics processing unit (GPU). The bent band, ring, and star models of the hyperbolic plane come immediately after release 1, before everything else. Animation comes "later down the roadmap", video after PNG stills, and Android and iOS after the first release.
+On 2026-12-24 the owner decided that Escher grows in several releases. Release 1 is the present window application with its graphical user interface (GUI), finished, and it comes before motif authoring, tile reshaping, and truncated tilings. It renders on the central processing unit (CPU) and does not wait for the graphics processing unit (GPU). The bent band and star models of the hyperbolic plane come immediately after release 1, before everything else. Animation comes "later down the roadmap", video after PNG stills, and Android and iOS after the first release. On 2026-12-26 the owner moved the ring model from release 2 into release 1, because it is complete.
 
 Everything else about the order, the contents, and the dependencies is a proposal, unless the table marks it "Owner".
 
 | Release | What an artist can newly do | Depends on | Basis |
 | --- | --- | --- | --- |
 | 1. The window | Download Escher for Linux, macOS, or Windows, and make, save, and export tilings with their own pictures | None | Owner |
-| 2. Hyperbolic models | Show a hyperbolic tiling as a bent band, a ring, or a star | Release 1 | Owner |
+| 2. Hyperbolic models | Show a hyperbolic tiling as a bent band or a star | Release 1 | Owner |
 | 3. Live rendering | See the full picture at once while moving the view, a picture, or a slider | Release 2 | Owner |
 | 4. Motifs | Draw on the tiles in Escher, across several tiles if they like, and fill tiles with patterns that Escher computes | Release 1 | Owner for the contents, proposal for the place |
 | 5. Shapes | Drag the edges of a tile, reshape more symmetries, and cut off the corners of the polygons with a slider | Release 1, `M15` for some of the symmetries, and the deformation and truncation references | Owner for reshaping and truncated tilings, proposal for the place and the joint release |
@@ -86,15 +86,17 @@ A signature with a key that Apple or Microsoft does not know does not stop the w
 
 The owner accepted Slint under `GPL-3.0-only`. Section 16.2 of `rust-ecosystem.md` infers from the GNU FAQ that the combined application is then effectively distributed under GPL version 3, while Escher's own source keeps its `-or-later` grant, and its Section 21 lists this as unverified.
 
+For the ring model, the owner decided `DEC-147`, and the planning proposes the defaults `DEC-148` and `DEC-155`. The ring has a published inverse. That it closes without a seam rests on numerical evidence and no proof (`UNV-66`), and the search for its closing has no source (`UNV-69`).
+
 If the library crates are published (Section 3.9), the planning proposes `cargo semver-checks` on them.
 
 ### 3.2. Release 2: Hyperbolic Models
 
-This release adds the bent band, ring, and star models to the disk, half-plane, straight band, and Klein models. `AGENTS.md` says which of them exist.
+This release adds the bent band and star models to the disk, half-plane, straight band, Klein, and ring models.
 
-The renderer needs the inverse of each map to find the point of the plane under each pixel. The ring has a published inverse. The bent band and the star have none, so Escher computes theirs numerically. That these maps and the inverse are right rests on numerical evidence and no proof (`UNV-66` to `UNV-68`), and the code checks each result of the inverse. The search for the closing of a ring has no source either (`UNV-69`).
+The renderer needs the inverse of each map to find the point of the plane under each pixel. The bent band and the star have no published inverse, so Escher computes theirs numerically. That these maps and the inverse are right rests on numerical evidence and no proof (`UNV-67` and `UNV-68`), and the code checks each result of the inverse.
 
-The owner decided `DEC-147`, `DEC-149`, `DEC-151`, and `DEC-156` for these models. The planning proposes the defaults `DEC-148`, `DEC-150`, `DEC-152` to `DEC-155`, and `DEC-157` to `DEC-159`, and these milestones, each of which merges by itself:
+The owner decided `DEC-149`, `DEC-151`, and `DEC-156` for these models. The planning proposes the defaults `DEC-150`, `DEC-152` to `DEC-154`, and `DEC-157` to `DEC-159`, and these milestones, each of which merges by itself:
 
 | Milestone | Result | Design | Needs |
 | --- | --- | --- | --- |

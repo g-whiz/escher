@@ -498,7 +498,7 @@ escher render '*532' --rotation 20,35,0 -o ball.png
 
 ![A shaded ball covered in teal and sand triangles, with a highlight at the upper left.](https://raw.githubusercontent.com/g-whiz/escher/main/docs/images/ball.png)
 
-`escher render --help` lists the other options, which set the border width and colour, the background, the samples in each pixel, the number of threads, and the light and shading of the ball.
+`escher render --help` lists the other options, which set the border width and colour, the background, the side and the repeats of a ring, the samples in each pixel, the number of threads, and the light and shading of the ball.
 
 ## Supported Signatures
 
