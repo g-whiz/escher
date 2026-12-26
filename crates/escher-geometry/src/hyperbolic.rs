@@ -12,7 +12,8 @@
 //! disk, which shows the whole plane inside the unit circle, is a [`DVec2`],
 //! and so is a position in the upper half-plane, band, ring, and Klein models,
 //! which [`disk_from_half_plane`], [`disk_from_band`], [`disk_from_ring`], and
-//! [`disk_from_klein`] map to the disk.
+//! [`disk_from_klein`] map to the disk. The type [`StarMap`] maps the plane to
+//! a star or a bent band and back.
 //!
 //! `matrix * point` applies an isometry. The product `a * b` of two
 //! isometries applies `b` first and is the only way to compose them, so the
@@ -22,8 +23,9 @@
 //! The types carry no proof of what they hold, so each function states its
 //! domain. Every function returns without a panic for every input. Outside
 //! its domain a function returns an unspecified value, except
-//! [`normalize_point`], [`wall_through`], [`wall_meet`], [`from_disk`], and
-//! the four functions that map a model to the disk, which check their input.
+//! [`normalize_point`], [`wall_through`], [`wall_meet`], [`from_disk`],
+//! [`StarMap`], and the four functions that map a model to the disk, which
+//! check their input.
 //! Only [`normalize_point`], [`wall_through`], and [`wall_meet`] scale their
 //! result to unit length. Rounding moves a computed point off the hyperboloid, and the
 //! caller decides when to put it back with [`normalize_point`].
@@ -35,6 +37,10 @@ use glam::{DMat2, DMat3, DVec2, DVec3};
 use num_complex::Complex64;
 
 use crate::error::{Error, Result};
+
+mod star;
+
+pub use star::{StarMap, StarPosition};
 
 /// The point at the centre of the Poincare disk, `(0, 0, 1)`.
 ///

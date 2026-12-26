@@ -2,7 +2,8 @@
 pub type Result<T> = core::result::Result<T, Error>;
 
 /// The reason why a vector is not a point of a geometry, why two points span
-/// no wall, or why two walls meet in no point.
+/// no wall, why two walls meet in no point, or why directions are not those of
+/// the arms of a star.
 ///
 /// Match on [`Error::kind`] to tell the causes apart. The
 /// [`Display`](core::fmt::Display) text starts with `cannot `, names the
@@ -59,12 +60,20 @@ impl Error {
         }
     }
 
+    pub(crate) fn invalid_arms() -> Self {
+        Self {
+            operation: "make map of star",
+            detail: Detail::InvalidArms,
+        }
+    }
+
     /// Returns the cause of the error as an [`ErrorKind`].
     #[must_use]
     pub fn kind(&self) -> ErrorKind {
         match self.detail {
             Detail::NotAPoint | Detail::NoLength => ErrorKind::NotAPoint,
             Detail::DegenerateWall | Detail::WallsDoNotMeet => ErrorKind::DegenerateWall,
+            Detail::InvalidArms => ErrorKind::InvalidArms,
         }
     }
 }
@@ -105,6 +114,9 @@ pub enum ErrorKind {
     /// NaN or infinite coordinate. In the hyperbolic plane that squared length
     /// is the form of the normal with itself.
     DegenerateWall,
+    /// The directions of the arms of a star are fewer than 2 or more than 8,
+    /// not all finite, or not all different.
+    InvalidArms,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
@@ -117,6 +129,8 @@ enum Detail {
     DegenerateWall,
     #[error("the walls do not meet in a point")]
     WallsDoNotMeet,
+    #[error("the arms do not have 2 to 8 finite and different directions")]
+    InvalidArms,
 }
 
 #[cfg(test)]
@@ -156,11 +170,20 @@ mod tests {
     }
 
     #[test]
+    fn display_of_invalid_arms_names_the_operation_and_the_cause() {
+        assert_eq!(
+            Error::invalid_arms().to_string(),
+            "cannot make map of star: the arms do not have 2 to 8 finite and different directions",
+        );
+    }
+
+    #[test]
     fn kind_matches_each_constructor() {
         assert_eq!(Error::not_a_point().kind(), ErrorKind::NotAPoint);
         assert_eq!(Error::no_length().kind(), ErrorKind::NotAPoint);
         assert_eq!(Error::degenerate_wall().kind(), ErrorKind::DegenerateWall);
         assert_eq!(Error::walls_do_not_meet().kind(), ErrorKind::DegenerateWall);
+        assert_eq!(Error::invalid_arms().kind(), ErrorKind::InvalidArms);
     }
 
     #[test]
@@ -169,5 +192,6 @@ mod tests {
         assert!(core::error::Error::source(&Error::no_length()).is_none());
         assert!(core::error::Error::source(&Error::degenerate_wall()).is_none());
         assert!(core::error::Error::source(&Error::walls_do_not_meet()).is_none());
+        assert!(core::error::Error::source(&Error::invalid_arms()).is_none());
     }
 }
