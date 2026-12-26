@@ -545,9 +545,15 @@ The actions of Section 7.2 that move the view act as follows:
 | Action | Ring | Bent band and star |
 | --- | --- | --- |
 | Drag | Turns the ring | Slides the tiling through the shape |
-| Drag with the right button, `[`, `]` | Turns the ring | Turns the tiling about the middle, and the shape stays |
+| Drag with the right button, `[`, `]` | Turns the ring | Turns the tiling about the point where the arms meet, and the shape stays |
 | Wheel, `+`, `-` | Zooms at the middle | Zooms at the pointer or the middle, together with the shape |
 | Arrow keys | Left and right turn the ring by 5 degrees. Up and down do nothing | Slide the tiling |
+
+For the bent band and the star, the half-size fast pass of Section 8.1 is not enough by itself, because the inverse of the map takes most of the time of a sample.
+
+GUI-47. In these two models, the render thread MUST draw every fast pass at half the width and height from a `StarGrid` (Section 5.42 of `docs/design/render.md`), and MUST keep the grid until the model, one of its values, the size of the picture area, or the zoom changes, because the canvas would otherwise lag behind the pointer during a drag. A zoom step or a new angle or number of arms builds a new grid, so it is slower than a drag. The full pass uses no grid, because one for its 16 samples in each pixel would take too much memory.
+
+The milestone `H3` measures whether building a grid and the full pass are fast enough (Section 7.9 of `docs/design/geometry.md`).
 
 The previews of the tiles panel show the Poincare disk while one of the three models is chosen, because a colouring that does not close has no ring, and the previews stay comparable.
 

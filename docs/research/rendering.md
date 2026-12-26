@@ -800,6 +800,8 @@ The items marked "candidate" were derived by a researcher and found in no source
     | 12 | 9.3e-12 | 2.1e+2 | 9.7e-12 |
 
     A renderer that converts $u$ to $z$ before the fold loses these digits again. The check covered no fold after the inverse, no point deeper than 12 widths, and no single precision.
+
+    A later trial of the project folded the points of one picture of 1600 by 900 pixels, whose arms ended at the hyperbolic distance 8 and whose centre lay 6.5 from the origin. Compared with the same picture drawn from a centre that was first folded into the domain, 85 of the 1.44 million pixels differed slightly. This is one measurement and no bound. With 9 samples for each pixel, a star took about 62 s of processor time, and a ring of the same size 3.7 s.
 16. Gans and hemisphere coordinate maps in the plane, beyond the maps of [CFKP] Section 7. The research derived them only.
 17. Regular $N$-gon Schwarz-Christoffel map. The constant $c_N$ is not recorded. Candidate: the power series $z\sum_k \frac{(2/N)_k}{k!\,(Nk + 1)} z^{Nk}$, whose slow convergence near the prevertices no source quantifies. An inverse suitable per pixel is also missing.
 18. Star polygons. Candidate: a general Schwarz-Christoffel disk map with alternating $\beta_k$ handles reflex vertices. No closed form was found.

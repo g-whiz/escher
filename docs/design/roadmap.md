@@ -109,9 +109,9 @@ The owner decided `DEC-147`, `DEC-149`, and `DEC-151` for these models. The plan
 | --- | --- | --- | --- |
 | `H1` | The ring in the renderer and in `escher render` | Section 7.8 of `docs/design/geometry.md`, Section 5.41 of `docs/design/render.md`, and Section 4.6 of `docs/design/cli.md` | None |
 | `H2` | The ring in the window, and version 2 of the project file | Section 7.5 of `docs/design/gui.md` and Section 6.1 of `docs/design/project.md` | `H1` |
-| `H3` | The map of the bent band and the star with its inverse, as a library function without a visible change, and the measurements that settle its tolerance | Section 7.9 of `docs/design/geometry.md` | None |
+| `H3` | The map of the bent band and the star with its inverse, as a library function without a visible change, and the measurements that settle its tolerance and its speed | Section 7.9 of `docs/design/geometry.md` | None |
 | `H4` | The bent band and the star in the renderer and in `escher render` | Section 5.42 of `docs/design/render.md` and Section 4.6 of `docs/design/cli.md` | `H3` |
-| `H5` | Both in the window, and version 3 of the project file | Section 7.5 of `docs/design/gui.md` and Section 6.1 of `docs/design/project.md` | `H2` and `H4` |
+| `H5` | Both in the window, with `StarGrid` for dragging, and version 3 of the project file | Section 7.5 of `docs/design/gui.md`, Section 5.42 of `docs/design/render.md`, and Section 6.1 of `docs/design/project.md` | `H2` and `H4` |
 | `H6` | Longer arms. Release 2 can ship without it | Section 5.43 of `docs/design/render.md` | A source or a proof of its colour rule, as `G15` of `docs/design/gui.md` |
 
 ### 3.3. Release 3: Live Rendering
