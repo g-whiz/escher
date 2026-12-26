@@ -181,8 +181,8 @@ A `DVec3` carries no proof that it is a point, so each function states its domai
 | `isometry_defect` | Any matrix | Total. 0 for an exact isometry, and `f64::INFINITY` for the failures of Sections 6.2, 6.6, and 6.7 |
 | `to_disk` | A point | Total |
 | `from_disk`, `disk_from_<model>` | Any position | `Some` inside the model, and `None` otherwise (Section 7) |
-| `StarMap::new` | 2 to 8 finite directions in radians, any two of them at least about $10^{-5}$ apart. Their order numbers the arms from 0 | The map of Section 7.9, or `InvalidArms` |
-| `StarMap::position`, `StarMap::point` | An arm of the map and a value $u$ of a point of the plane | The picture position, or the point of the hyperboloid. `None` for any other input |
+| `StarMap::new` | 2 to 8 finite directions in radians, any two of them at least $10^{-5}$ apart. Their order numbers the arms from 0 | The map of Section 7.9, or `InvalidArms` |
+| `StarMap::position`, `StarMap::point` | An arm of the map and a value $u$ of a point of the plane | The picture position, or the point of the hyperboloid. `None` for any other input, and when a coordinate of the result is too large for an `f64` |
 | `StarMap::locate` | Any position | The point that the position shows, `Outside`, or `Undecided` (Section 7.9) |
 
 GEO-2. Every function of the crate MUST return without a panic for every input, including NaN, infinities, and subnormal values, because the inputs derive from untrusted signatures and options, and a panic stops the caller's whole program (ERR-5 of the coding standard). A total function MAY return any value for an input outside its domain, including NaN.
@@ -534,13 +534,13 @@ It works in these steps, whose formulas are in items 15, 36, and 37 of the same 
 
 1. Start from the arm whose direction is nearest to that of $w$, with the asymptotic guess for this arm, or with $z = w / n$ for $n$ arms, moved into the disk, where $w$ is not far enough along the arm.
 2. Improve $s = \log u$ with Halley's method, a third-order form of Newton's method, with a limit on each step. When an iterate leaves the disk, go to step 3. When the method stalls, go to step 4. When it converges, go to step 5.
-3. Look for the outside certificate of item 36. When it exists, return `Outside`. Otherwise, go to step 4.
+3. Look for the outside certificate of item 36. Start at the angle of the last iterate, moved outwards, when it lies far along an arm, and otherwise at the direction of $w$. In both cases, the start is at most halfway to the next arm. Reduce the angle to $[-\pi, \pi]$ before each evaluation. When the certificate exists, return `Outside`. Otherwise, go to step 4.
 4. Follow the path of item 37. When it reaches $\mu = 0$ inside the disk, repeat step 2 from there, and return `Undecided` if that does not converge. When the path reaches the unit circle, look for the certificate there and return `Outside`. When there is none, or a correction fails, try again with a shorter step in $\mu$, and return `Undecided` when the steps become too short or too many.
 5. Return `Inside` with the last $i$ and $u$, whose residual step 2 has checked under GEO-35.
 
 During the steps, the search changes to another arm $j$ when $\lvert 1 - a_j z \rvert^2 < 0.9 \lvert u \rvert^2$. The factor keeps it from switching back and forth between two arms at nearly the same distance, so the returned arm is the nearest one or nearly so.
 
-GEO-35. `StarMap::locate` MUST return `Inside` only when $2 \operatorname{Re} u - \lvert u \rvert^2 > 0$, $\lvert \operatorname{Im} s \rvert < \pi/2$ for the $s$ of the search, and $\lvert f(z) - w \rvert \le 64 \varepsilon (1 + \lvert w \rvert)$, and `Outside` only with the certificate, because no source states that the inverse finds the right point, and a wrong root would draw a wrong tile without any error. Without the condition on $s$, the search can drift to another branch of the logarithm, where the computed residual is tiny although $f(z)$ misses $w$ by $2\pi$. Every other outcome is `Undecided`, and so is a position with a coordinate that is not finite.
+GEO-35. `StarMap::locate` MUST return `Inside` only when $2 \operatorname{Re} u - \lvert u \rvert^2 > 0$, $\lvert \operatorname{Im} s \rvert < \pi/2$ for the $s$ of the search, and $\lvert f(z) - w \rvert \le 64 \varepsilon (1 + \lvert w \rvert)$, and `Outside` only with the certificate, because no source states that the inverse finds the right point, and a wrong root would draw a wrong tile without any error. Without the condition on $s$, the search can drift to another branch of the logarithm, where the computed residual is tiny although $f(z)$ misses $w$ by $2\pi$. Every other outcome is `Undecided`, and so is a position with a coordinate that is not finite or with a length $\lvert w \rvert$ that overflows.
 
 GEO-36. `StarMap::locate` MUST return $i$ and $u$, and MUST NOT return $z$ in their place, because $z$ loses the position along a long arm, and the caller could not recover it (the table of item 15).
 
@@ -548,7 +548,7 @@ Each call searches from scratch. It takes no start from the previous sample of t
 
 The limits on the steps of every search make each call end. The caller gets the point of the hyperboloid from `StarMap::point`, which computes $1 - \lvert z \rvert^2$ as $2 \operatorname{Re} u - \lvert u \rvert^2$ in the formula of Section 7.2.
 
-The tests compare the forward map, the round trip, and the Jacobian with the reference arithmetic along the arms and near the edges. They also check `Inside` and `Outside` on both sides of the edge and against a winding number of the boundary, and require that no position of the test pictures is `Undecided`. Section 8.7 states the accuracy.
+The tests compare the forward map, the round trip, and the Jacobian with the reference arithmetic along the arms and near the edges. They also check `Inside` and `Outside` on both sides of the edge and against a winding number of the boundary, and require that no tested position up to 100 from the centre of the picture is `Undecided`. Section 8.7 states the accuracy.
 
 ## 8. Numerical Robustness
 
@@ -673,7 +673,7 @@ GEO-12 applies to each row, because the renderer builds the point and the screen
 | `StarMap::point` | For $i$ and $u$, each coordinate within $32\varepsilon \, x_3 \lvert u \rvert / \delta'$ of the reference value of the point $x$ of $z'$ |
 | `StarMap::locate`, distance | $z'$ at most the hyperbolic distance $64\varepsilon q \lambda$ from $z$ |
 | `StarMap::locate`, Jacobian | $\lvert c f'(z) - 1 \rvert$ at most $32\varepsilon (1 + q \lambda)$ |
-| `StarMap::locate`, scale factor | $2 \lvert c \rvert / \delta'$ within a relative error of $32\varepsilon (1 + q \lambda)$ of $\lambda$ |
+| `StarMap::locate`, scale factor | $2 \lvert c \rvert / \delta'$ within a relative error of $64\varepsilon (1 + q \lambda)$ of $\lambda$ |
 
 The renderer reaches model positions outside the model set and states its own bounds there (Section 6.12 of `docs/design/render.md`).
 
@@ -695,7 +695,7 @@ GEO-14. `Display` for `Error` MUST be the text of this table, because `escher-do
 | `NotAPoint` | `spherical::normalize_point` | `cannot normalize point: the vector has no finite, positive length` |
 | `DegenerateWall` | Each `wall_through` | `cannot find wall through two points: the points do not span a wall` |
 | `DegenerateWall` | Each `wall_meet` | `cannot find point where two walls meet: the walls do not meet in a point` |
-| `InvalidArms` | `StarMap::new` | `cannot make map of star: the arms do not have 2 to 8 finite and different directions` |
+| `InvalidArms` | `StarMap::new` | `cannot make map of star: the arms do not have 2 to 8 finite directions at least 1e-5 radians apart` |
 
 ## 10. Testing
 

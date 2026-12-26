@@ -244,7 +244,7 @@ impl Session {
         self.derivative_at(at).is_some()
     }
 
-    fn shown_tiles(&self) -> Option<&Shown> {
+    pub(super) fn shown_tiles(&self) -> Option<&Shown> {
         self.shown
             .as_ref()
             .filter(|shown| shown.number == self.laid)

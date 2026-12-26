@@ -251,6 +251,7 @@ pub enum HyperbolicModel {
 
 pub struct Ring;
 impl Ring {
+    pub fn closing_sides(domain: &FundamentalDomain, fill: &Fill) -> Result<Vec<u32>>;
     pub fn side(self) -> u32;
     pub fn repeats(self) -> NonZeroU8;
     pub fn closing_length(self) -> f64;
@@ -1466,6 +1467,8 @@ RND-98. When no side gives a ring, or the given one does not, `Renderer::new` MU
 | `RingNotClosed` | The tiling repeats along at least one of the sides tried within the limits of RND-97, but its colours or pictures do not | Another colouring or arrangement, or another side when one was given |
 | `RingTooLong` | The tiling itself does not repeat within the limits along any side tried, whatever its colours are | Another side when one was given and the tiling repeats within the limits along some side, and otherwise another model |
 | `InvalidOption` | The domain does not have the given side | A side of the domain |
+
+`Ring::closing_sides` returns every side around which `Renderer::new` draws a ring of the fill, in ascending order, or the error with which it refuses the automatic ring. Both use one search, so a front end offers exactly the sides that the renderer accepts, as long as the renderer accepts the fill in another model. For a domain that is not hyperbolic, the list is empty. A fill of another domain gives `InvalidOption`.
 
 A signature can have a ring in one colouring and none in another.
 

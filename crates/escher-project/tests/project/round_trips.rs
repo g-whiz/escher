@@ -16,7 +16,7 @@ use proptest::sample::select;
 
 use crate::common::{
     HEXAGONS, JPEG, PNG, arrangements, coloured_project, colourings, domain, entries_of, opened,
-    picture, placement, plain_project, polygon_project, symmetry, written,
+    picture, placement, plain_project, polygon_project, ring, symmetry, written,
 };
 
 static TILES: LazyLock<Vec<Tiles>> = LazyLock::new(|| {
@@ -86,19 +86,19 @@ fn looks() -> impl Strategy<Value = Look> {
 }
 
 fn views() -> impl Strategy<Value = (View, HyperbolicModel)> {
-    let models = [
+    let plain = [
         HyperbolicModel::Disk,
         HyperbolicModel::Klein,
         HyperbolicModel::HalfPlane,
         HyperbolicModel::Band,
     ];
+    let rings = any::<(Option<u32>, Option<u8>)>().prop_map(|(side, repeats)| ring(side, repeats));
+    let models = prop_oneof![4 => select(plain.to_vec()), 1 => rings];
     let centre = [number(), number(), number()];
-    (centre, number(), 0.25..=64.0, select(models.to_vec())).prop_map(
-        |(centre, turn, zoom, model)| {
-            let view = View::new(DVec3::from_array(centre), turn, zoom);
-            (view.expect("the view is valid"), model)
-        },
-    )
+    (centre, number(), 0.25..=64.0, models).prop_map(|(centre, turn, zoom, model)| {
+        let view = View::new(DVec3::from_array(centre), turn, zoom);
+        (view.expect("the view is valid"), model)
+    })
 }
 
 fn pages() -> impl Strategy<Value = Page> {
