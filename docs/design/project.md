@@ -126,6 +126,8 @@ Release 1.0.0 refuses a file of version 2 or 3 with the message of PRJ-6, also w
 
 A stored ring that no longer closes does not make the reader refuse the project. The project opens with the ring still chosen, and the window shows the hint of GUI-46 of `docs/design/gui.md`.
 
+A stored `side` that the domain does not have does not make the reader refuse the project either. It counts as automatic, and it stays in the file until the project has an unsaved change.
+
 ## 7. Reading
 
 A project file is untrusted, because artists send projects to each other.
