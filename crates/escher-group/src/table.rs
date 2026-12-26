@@ -134,6 +134,42 @@ impl CosetTable {
             .try_fold(coset, |current, &letter| self.image(current, letter))
     }
 
+    /// Returns the coset that the tile reached by `sides` moves `coset` to, or
+    /// `None` when `coset` is not below the index or a side has no generator
+    /// in the table.
+    ///
+    /// `sides` lists the sides that the fold of a point crossed on its way to
+    /// the fundamental domain, in the order of crossing. Side `i` is generator
+    /// `i` of the presentation. The result is the coset that the table reaches
+    /// from `coset` by applying, for each side from the last to the first, the
+    /// inverse of its generator. The first side of the fold therefore acts
+    /// last, and the empty slice leaves every coset below the index where it
+    /// is.
+    ///
+    /// [`Colouring::colour_of`](crate::Colouring::colour_of) is this function
+    /// from coset 0.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use escher_group::{CosetLimit, Letter, conway_presentation, enumerate};
+    /// use escher_signature::Signature;
+    ///
+    /// let presentation = conway_presentation(&"532".parse::<Signature>()?)?;
+    /// let table = enumerate(&presentation, &[], CosetLimit::DEFAULT)?;
+    /// let inner = table.image(3, Letter::inverse_of(1)).ok_or("no coset")?;
+    /// assert_eq!(table.image_by_sides(3, &[0, 1]), table.image(inner, Letter::inverse_of(0)));
+    /// assert_eq!(table.image_by_sides(3, &[]), Some(3));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[must_use]
+    pub fn image_by_sides(&self, coset: u32, sides: &[u8]) -> Option<u32> {
+        self.row(coset)?;
+        sides.iter().rev().try_fold(coset, |coset, &side| {
+            self.image(coset, Letter::inverse_of(side))
+        })
+    }
+
     /// Returns the entries of `coset`, one for each letter in the order of
     /// the columns, or `None` when `coset` is not below the index.
     ///
