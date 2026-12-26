@@ -351,6 +351,30 @@ fn render_threads_over_the_limit_is_a_usage_error() {
 }
 
 #[test]
+fn render_zero_ring_repeats_is_a_usage_error() {
+    insta::assert_snapshot!(snapshot(&[
+        "render",
+        "*732",
+        "-o",
+        NEVER_WRITTEN,
+        "--ring-repeats",
+        "0"
+    ]));
+}
+
+#[test]
+fn render_ring_repeats_over_the_limit_is_a_usage_error() {
+    insta::assert_snapshot!(snapshot(&[
+        "render",
+        "*732",
+        "-o",
+        NEVER_WRITTEN,
+        "--ring-repeats",
+        "256"
+    ]));
+}
+
+#[test]
 fn render_repeated_stats_option_is_a_usage_error() {
     insta::assert_snapshot!(snapshot(&[
         "render",

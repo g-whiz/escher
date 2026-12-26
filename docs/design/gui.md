@@ -537,9 +537,13 @@ This section is planned for the milestones `H2` (the ring) and `H5` (the bent ba
 
 Section 5.42 of `docs/design/render.md` gives the ranges of the angle, the arms, and the arm length. These values belong to the hyperbolic model, so a change of one marks the project as unsaved and makes no undo step, as a change of the model does. They stay for the next time the artist chooses the model, but the project stores only those of the present model.
 
-GUI-45. The window MUST disable "Ring", with the reason, while no side of the present tiling closes in the present colours, because the artist would otherwise get an error in place of a picture. The reason suggests another colouring (`DEC-147`).
+GUI-45. While another model is chosen and no side of the present tiling closes in the present colours, the window MUST disable "Ring", with the reason, because the artist would otherwise get an error in place of a picture. For `RingNotClosed`, the reason suggests another colouring or arrangement (`DEC-147`). For `RingTooLong`, it does not, because none can help (RND-98 of `docs/design/render.md`).
 
-GUI-46. When a change of the symmetry, the tiles, or the shape leaves a chosen ring without a line that closes, the window MUST change the model to the Poincare disk and say why, because a model must not block a change of the artwork. When only the chosen line no longer closes, "Line" returns to "Automatic".
+GUI-46. When a change of the symmetry, the tiles, or the shape leaves a chosen ring without a line that closes, the window MUST keep the change, the model, and the last picture, and MUST show the reason of GUI-45 as a hint until a picture of the present state appears, because the artist may be on the way to a colouring or a shape that closes, and a model must not block a change of the artwork. The controls stay usable, so the artist can choose another model or colouring at once. When only the chosen line no longer closes, "Line" returns to "Automatic".
+
+GUI-49. The window MUST refuse an export of the tiling while the chosen ring does not close, and MUST show the hint of GUI-46, because there is no picture of the present state to write.
+
+A drag of the ring gives no new view while the pointer is in the hole or outside the ring. The ring then stays as it is, without a message. When the pointer reaches the ring again, the ring turns by the angle from the start of the drag, so a drag straight across the hole ends with half a turn at once.
 
 When the artist chooses "Bent band" or "Star", or another number of arms, the view becomes the start view of `View::start` (Section 5.42 of `docs/design/render.md`). In these two models, "Home" returns to that view, and a view that is the start view stays so when the shape of the tiles changes. A new arm length keeps the view.
 
@@ -560,7 +564,7 @@ GUI-47. In these two models, the render thread MUST draw every fast pass at half
 
 The milestone `H3` measures whether building a grid and the full pass are fast enough (Section 7.9 of `docs/design/geometry.md`).
 
-The previews of the tiles panel show the Poincare disk while one of the three models is chosen, because a colouring that does not close has no ring, and the previews stay comparable.
+The previews of the tiles panel show the Poincare disk while one of the three models is chosen, because a colouring that does not close has no ring, and the previews stay comparable. Any other thumbnail that shows a ring has a thin border or none, because the tiles near the hole are small there and a normal border would cover them.
 
 The state tests of Section 11 cover each rule of this section, and the window tests cover the new controls.
 

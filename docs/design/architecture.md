@@ -175,7 +175,7 @@ A word in the generators is read left to right as the product left to right, so 
 
 The tile $gF$ takes the colour of the left coset $gS$, as [FRETTLOH2008] p. 3 does (Sections 2.3 and 4.1 of `docs/research/colourings.md`). Each subgroup $S$ of finite index gives its own colouring, and the command line uses one valid colouring for each conjugacy class (`DEC-37`). A colouring is valid when no two tiles that share a side have the same colour (`DEC-65`). `escher-group` tests it as the condition that no side generator lies in $S$ (GRP-42 of `docs/design/group.md`), and that the two agree is `UNV-35`.
 
-The coset tables of `escher-group` hold right cosets. For a fold that applies the sides $i_1, \ldots, i_n$ in that order, the colour of the sample is the number of the right coset $S g^{-1}$ with $g = s_{i_1} \cdots s_{i_n}$. GRP-38 of `docs/design/group.md` states the rule, and `colour_of` is its one implementation (`DEC-40`). Coset 0 is the colour of the fundamental domain itself. No source states the rule, so it is part of `UNV-17`.
+The coset tables of `escher-group` hold right cosets. For a fold that applies the sides $i_1, \ldots, i_n$ in that order, the colour of the sample is the number of the right coset $S g^{-1}$ with $g = s_{i_1} \cdots s_{i_n}$. GRP-38 of `docs/design/group.md` states the rule and its one implementation (`DEC-40`). Coset 0 is the colour of the fundamental domain itself. No source states the rule, so it is part of `UNV-17`.
 
 ### 5.5. Units
 

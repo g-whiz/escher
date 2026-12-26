@@ -1,0 +1,11 @@
+---
+source: crates/escher-cli/tests/cli/usage.rs
+expression: "snapshot(&[\"render\", \"*732\", \"-o\", NEVER_WRITTEN, \"--ring-repeats\", \"0\"])"
+---
+status: Usage
+--- stdout
+--- stderr
+error: invalid value '0' for '--ring-repeats <N>': 0 is not in 1..=255
+
+For more information, try '--help'.
+--- end

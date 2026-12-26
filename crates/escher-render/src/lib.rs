@@ -105,8 +105,9 @@
 //! square roots, so an image depends on the platform's mathematical library
 //! only through the domain, the viewing rotation, the placement of the view or
 //! of a centre corner, the complex hyperbolic tangent of each sample of the
-//! band model, the conformal map of the pictures of a hyperbolic domain, and
-//! the sRGB transfer function.
+//! band model and the ring, the logarithm and the angle of each sample of the
+//! ring, the conformal map of the pictures of a hyperbolic domain, and the sRGB
+//! transfer function.
 
 mod colour;
 mod conformal;
@@ -120,6 +121,7 @@ mod mirror_tile;
 mod options;
 mod picture_map;
 mod renderer;
+mod ring;
 mod screen;
 mod texture;
 mod view;
@@ -148,6 +150,7 @@ pub use mask::{Mask, Masks};
 pub use options::{BorderUnit, HyperbolicModel, RenderOptions, RenderOptionsBuilder, Shading};
 pub use picture_map::PictureMap;
 pub use renderer::{RenderStats, Renderer};
+pub use ring::Ring;
 pub use texture::PicturePlacement;
 pub use view::View;
 pub use whole_face::{EdgeMeeting, FaceType, WholeFace, WholeFaceFill};
@@ -158,7 +161,7 @@ mod tests {
     use super::{
         BorderUnit, Colour, CosetFill, EdgeMeeting, Error, ErrorKind, FaceType, Fill, Fold,
         HyperbolicModel, Image, Location, Mask, Masks, Paint, PictureMap, PicturePlacement,
-        PixelLayout, RenderOptions, RenderOptionsBuilder, RenderStats, Renderer, Shading,
+        PixelLayout, RenderOptions, RenderOptionsBuilder, RenderStats, Renderer, Ring, Shading,
         SrgbChunk, Tile, View, WholeFace, WholeFaceFill, Wythoff, WythoffFill,
     };
 
@@ -180,6 +183,7 @@ mod tests {
         assert_auto_traits::<BorderUnit>();
         assert_auto_traits::<Renderer>();
         assert_auto_traits::<RenderStats>();
+        assert_auto_traits::<Ring>();
         assert_auto_traits::<View>();
         assert_auto_traits::<PictureMap>();
         assert_auto_traits::<PicturePlacement>();

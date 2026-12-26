@@ -81,6 +81,7 @@ pub enum ErrorKind { NotAPoint, DegenerateWall }
 pub type Result<T> = core::result::Result<T, Error>;
 
 // escher_geometry::hyperbolic
+use core::num::NonZeroU32;
 use glam::{DMat2, DMat3, DVec2, DVec3};
 
 pub const ORIGIN: DVec3;
@@ -104,6 +105,7 @@ pub fn wall_meet(first: DVec3, second: DVec3) -> Result<DVec3>;
 #[must_use] pub fn disk_from_half_plane(position: DVec2) -> Option<(DVec2, DMat2)>;
 #[must_use] pub fn disk_from_band(position: DVec2) -> Option<(DVec2, DMat2)>;
 #[must_use] pub fn disk_from_klein(position: DVec2) -> Option<(DVec2, DMat2)>;
+#[must_use] pub fn disk_from_ring(position: DVec2, period: f64, repeats: NonZeroU32) -> Option<(DVec2, DMat2, u32)>;
 
 // escher_geometry::euclidean
 use glam::{DMat3, DVec3};
@@ -483,17 +485,17 @@ which this design states (Section 12). Near the unit circle, $d$ cancels as in `
 
 ### 7.8. Ring to Disk
 
-This section is planned for the milestone `H1` of Section 3.2 of `docs/design/roadmap.md`. The function `disk_from_ring(position, period, repeats)` takes a ring position $\zeta$, the period $P$ of the tiling along the band, and the number of repeats $k$, and returns the disk position with the Jacobian. The map is `RingToBand` of Nelson's code (Section 8.4 of `docs/research/rendering.md`), followed by the band map of Section 7.6. The function computes it in these steps:
+The function `disk_from_ring(position, period, repeats)` takes a ring position $\zeta$, the period $p$ of a repeat along the band, and the number $n$ of repeats around the ring. It returns the disk position, the Jacobian, and the number $r$ of the repeat that contains $\zeta$, from 0 for the one around the positive first axis, counterclockwise to $n - 1$. The renderer passes the plain repeat of the tiling, which can be shorter than the repeat of its colours, and uses $r$ to tell the colours apart (Section 5.41 of `docs/design/render.md`). The map is `RingToBand` of Nelson's code (Section 8.4 of `docs/research/rendering.md`), followed by the band map of Section 7.6. The function computes it in these steps:
 
 1. Return `None` when a coordinate is not finite or $\zeta$ is 0.
-2. $t = k \arg(\zeta) / (2\pi)$, and $w_1 = P (t - \operatorname{round}(t))$.
-3. $w_2 = -\frac{kP}{2\pi} \ln \lvert \zeta \rvert - 1$.
+2. $t = n \arg(\zeta) / (2\pi)$, $r = \operatorname{round}(t) \bmod n$, and $w_1 = p (t - \operatorname{round}(t))$.
+3. $w_2 = -\frac{np}{2\pi} \ln \lvert \zeta \rvert - 1$.
 4. Pass $w$ to `disk_from_band`, which returns `None` outside the ring.
-5. Multiply the Jacobian by that of the complex derivative $-\frac{ikP}{2\pi \zeta}$.
+5. Multiply the Jacobian by that of the complex derivative $-\frac{inp}{2\pi \zeta}$.
 
-GEO-34. `disk_from_ring` MUST reduce $w_1$ modulo $P$ before it calls `disk_from_band`, because the hyperbolic tangent loses the point at a large $\lvert w_1 \rvert$, and a ring with many repeats would then show a seam (item 28 of Section 13.1 of `docs/research/rendering.md`).
+GEO-34. `disk_from_ring` MUST reduce $w_1$ modulo $p$ before it calls `disk_from_band`, because the hyperbolic tangent loses the point at a large $\lvert w_1 \rvert$, and a ring with many repeats would then show a seam (item 28 of Section 13.1 of `docs/research/rendering.md`).
 
-GEO-28 to GEO-30 hold for this function too. The caller answers for $P$: the function cannot know whether the tiling has that period.
+GEO-28 to GEO-30 hold for this function too. The caller answers for $p$: the function cannot know whether the tiling has that period.
 
 ### 7.9. Bent Band and Star
 
@@ -645,6 +647,8 @@ GEO-12 applies to each row, because the renderer builds the point and the screen
 | `disk_from_klein`, Jacobian | Each entry within $16\varepsilon m / (1 - \lvert s \rvert^2)$ of its reference value |
 | Round trip, each of the three maps | The disk position that the function returns, within $16\varepsilon / (1 - \lvert z \rvert)$ of the disk position $z$ from which the model position was computed |
 
+`disk_from_ring` has a range of its own: 1 to 40 repeats, a period from 0.2 to 9, and $\lvert w_2 \rvert \le 0.99$. There, each coordinate of the position lies within $10^{-12}$ of its reference value, and each entry of the Jacobian within $10^{-10} m$.
+
 The renderer reaches model positions outside the model set and states its own bounds there (Section 6.12 of `docs/design/render.md`).
 
 ## 9. Errors
@@ -719,7 +723,7 @@ PLAN-3 of the plan requires this list. Each row names an unverified statement of
 | `UNV-25` | Correct rounding of the reference-arithmetic crate, in tests only | 10.2 | Works at 256 bits against tolerances of a few multiples of $\varepsilon$, so a wrong last bit of the reference cannot change a verdict. The self-check of `escher-reference` checks the precision and rounding arguments. Item 2 of Section 13.3 asks the owner whether a comparison with the MPFR library closes it |
 | `UNV-4` | The precision of the disk map near the limit circle, and of the band and Klein maps near the edges of their models | 7.3, 7.6, 7.7, 8.4, 8.7 | States each loss and bounds it on the range of its row. The renderer measures the effect on an image |
 | `UNV-13` | The map from the band to the disk, $\tanh(\pi w / 4)$, which only the code of [SYMMHUB] states (item 14 of Section 13.1 of `docs/research/rendering.md`). The other parts of the label are the choice of the half-plane map, which the owner made in `DEC-75`, and the band metric, which is not used | 7.6 | The round trip of Section 8.7 checks it against the forward map of [B2] and [B3], and the modulus of its Jacobian against the scale factor of [SYMMHUB] |
-| `UNV-66` | The map of the ring and its period, for `H1` | 7.8 | Reduces modulo the period. The tests check the round trip and the seam |
+| `UNV-66` | The map of the ring and its period | 7.8 | Reduces modulo the period. The tests compare the formula with the reference arithmetic, and those of `escher-render` check the seam |
 | `UNV-67`, `UNV-68` | The map of the bent band and the star is one-to-one with the stated arms, and its inverse, the outside certificate, and the path find the right answer, for `H3` | 7.9 | GEO-35 checks each result. If the map were not one-to-one, a position could still give the wrong one of two points |
 | `UNV-14` | The distance from a point to a wall on the hyperboloid as $\operatorname{arsinh}\left(\lvert \langle x, u \rangle \rvert / \sqrt{-\langle x, x \rangle}\right)$ for a unit normal $u$, with the time coordinate last, which equation (3.2.8) of [RAT] states with the time coordinate first and the norms of both vectors (item 3 of Section 15.1 of the reference). It also reads the norm $\lvert\lvert\lvert x \rvert\rvert\rvert$ of [RAT] as $\sqrt{-\langle x, x \rangle}$, which neither research document defines. The distance to a great circle as $\arcsin\left(\lvert u \cdot x \rvert / \sqrt{x \cdot x}\right)$, which item 10 of Section 13.1 of `docs/research/rendering.md` states for unit vectors. The form in the disk of item 8 of that section is not used | 5.6 | "Distance by minimization" checks both formulas, and the unit test `intrinsic_border_of_the_imaginary_axis_is_the_wedge_of_its_equidistant_curves` of `escher-render` compares the hyperbolic border with equation (7.20.3) of [BEA] |
 | This design | The distance from a Euclidean point $p$ to the line $P(a, t)$ as $\lvert a \cdot p - t \rvert$ | 5.6 | "Distance by minimization" checks it |

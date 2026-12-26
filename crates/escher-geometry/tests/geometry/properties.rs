@@ -1,11 +1,12 @@
 use core::f64::consts::{FRAC_PI_2, PI};
 use core::hint::black_box;
+use core::num::NonZeroU32;
 
 use astro_float_num::BigFloat;
 use escher_geometry::hyperbolic::{
-    ORIGIN, boost, covector, disk_from_band, disk_from_half_plane, disk_from_klein, distance, form,
-    from_disk, inverse, isometry_defect, normalize_point, reflection, rotation, side, to_disk,
-    translation, wall_distance, wall_meet, wall_through,
+    ORIGIN, boost, covector, disk_from_band, disk_from_half_plane, disk_from_klein, disk_from_ring,
+    distance, form, from_disk, inverse, isometry_defect, normalize_point, reflection, rotation,
+    side, to_disk, translation, wall_distance, wall_meet, wall_through,
 };
 use escher_geometry::{ErrorKind, euclidean, spherical};
 use glam::{DMat2, DMat3, DVec2, DVec3};
@@ -770,6 +771,17 @@ proptest! {
         prop_assert_eq!(disk_from_half_plane(position).is_some(), in_half_plane);
         let in_band = position.y.abs() < 1.0 && position.x.is_finite();
         prop_assert_eq!(disk_from_band(position).is_some(), in_band);
+        for repeats in [NonZeroU32::MIN, NonZeroU32::MAX] {
+            black_box(disk_from_ring(position, scalar, repeats));
+            let found = disk_from_ring(position, 1.0, repeats);
+            if !position.is_finite() || position == DVec2::ZERO || position.length() >= 1.0 {
+                prop_assert!(found.is_none(), "{position} {repeats}: {found:?}");
+            }
+            if let Some((disk, _, number)) = found {
+                prop_assert!(disk.length() < 1.0 + 1.0e-12, "{disk}");
+                prop_assert!(number < repeats.get(), "{number} {repeats}");
+            }
+        }
         let in_klein = 1.0 - position.length_squared() > 0.0;
         prop_assert_eq!(disk_from_klein(position).is_some(), in_klein);
         black_box(euclidean::side(x, y));

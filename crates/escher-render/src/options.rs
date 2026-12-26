@@ -1,3 +1,5 @@
+use core::num::NonZeroU8;
+
 use glam::DVec3;
 
 use crate::colour::{Colour, Fill};
@@ -13,7 +15,7 @@ pub(crate) const LARGEST_FOLD_CAP: u32 = 100_000;
 const DEFAULT_SIDE: u32 = 512;
 const DEFAULT_GRID: u32 = 4;
 const DEFAULT_BORDER_WIDTH: f64 = 1.0;
-const DEFAULT_FOLD_CAP: u32 = 1500;
+pub(crate) const DEFAULT_FOLD_CAP: u32 = 1500;
 const DEFAULT_LIGHT: DVec3 = DVec3::new(-1.0, 1.0, 2.0);
 
 /// How the renderer shades the ball of a spherical domain.
@@ -48,9 +50,10 @@ pub enum Shading {
 ///
 /// Pass it to [`RenderOptionsBuilder::model`]. The renderer reads it only for
 /// a hyperbolic domain. Every model shows the same tiling, with the centre of
-/// the domain at the centre of the image. The Klein disk has the size of the
-/// Poincare disk. The half-plane and the band fill the image, and the height
-/// of the image spans 2 units of the model.
+/// the domain at the centre of the image, except the ring, whose centre is a
+/// hole. The Klein disk and the ring have the size of the Poincare disk. The
+/// half-plane and the band fill the image, and the height of the image spans 2
+/// units of the model.
 ///
 /// # Examples
 ///
@@ -81,6 +84,36 @@ pub enum HyperbolicModel {
     /// The Klein disk, which shows the whole plane inside a circle of the size
     /// of the Poincare disk, with every wall as a straight chord.
     Klein,
+    /// The ring, which bends the band until its two ends meet, with the edges
+    /// of the band as the outer and the inner circle. The line of one side of
+    /// the domain runs around the middle of the ring, with the domain toward
+    /// the outer circle and the first corner of the side at the top. The
+    /// orientation of the tiling is kept, so nothing is mirrored. The outer
+    /// circle has the size of the Poincare disk.
+    ///
+    /// The ring shows a part of the tiling that a translation along the line
+    /// carries onto itself, with its colours and its pictures. Where no such
+    /// translation is short enough for accurate arithmetic,
+    /// [`Renderer::new`](crate::Renderer::new) returns an error, because the
+    /// ring would show a seam. A ring ignores the centre of a
+    /// [`View`] and a [`centre`](RenderOptionsBuilder::centre) corner.
+    ///
+    /// [`Renderer::ring`](crate::Renderer::ring) gives the values in use.
+    Ring {
+        /// The side of the domain whose line runs around the ring, as its
+        /// position in the sides of the domain, counted from 0. The first
+        /// corner of side `i` is vertex `i - 1`, and that of side 0 the last
+        /// vertex. With [`None`], the renderer takes the side with the
+        /// shortest repeat, and the first of several equal ones.
+        side: Option<u32>,
+        /// How often the picture repeats around the ring. The hole has
+        /// `exp(-2 pi^2 / (repeats length))` times the radius of the ring,
+        /// where `length` is that of
+        /// [`Ring::closing_length`](crate::Ring::closing_length). With
+        /// [`None`], the renderer takes the number that brings the hole
+        /// nearest to about a third of the radius, and at least 1.
+        repeats: Option<NonZeroU8>,
+    },
 }
 
 /// The unit of the border width.
