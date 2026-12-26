@@ -9,10 +9,10 @@ use slint::platform::Key;
 
 use crate::common::{Fixture, fits, has, shown_real_path};
 
-const PATH: &str = "Path of the exported file";
-const START: &str = "Export image";
+pub(crate) const PATH: &str = "Path of the exported file";
+pub(crate) const START: &str = "Export image";
 
-fn open(folder: &str) -> (Fixture, PathBuf) {
+pub(crate) fn open(folder: &str) -> (Fixture, PathBuf) {
     let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(folder);
     if folder.exists() {
         std::fs::remove_dir_all(&folder).expect("the old folder is removed");
@@ -25,7 +25,7 @@ fn open(folder: &str) -> (Fixture, PathBuf) {
     (fixture, folder)
 }
 
-fn choose(fixture: &Fixture, list: &str, steps: usize) {
+pub(crate) fn choose(fixture: &Fixture, list: &str, steps: usize) {
     fixture.click(fixture.middle_of(list));
     fixture.press(Key::Escape);
     for _ in 0..steps {
@@ -42,7 +42,7 @@ fn type_size(fixture: &Fixture, width: i32, height: i32) {
     fixture.type_into("Height", &height.to_string());
 }
 
-fn shows_the_file(window: &MainWindow, file: &Image) -> bool {
+pub(crate) fn shows_the_file(window: &MainWindow, file: &Image) -> bool {
     let canvas = window.get_canvas().to_rgb8();
     let canvas = canvas.expect("the canvas has pixels");
     let texels = file.texels().as_chunks::<4>().0;
@@ -56,12 +56,12 @@ fn shows_the_file(window: &MainWindow, file: &Image) -> bool {
             })
 }
 
-fn colours(image: &Image) -> usize {
+pub(crate) fn colours(image: &Image) -> usize {
     let texels = image.texels().as_chunks::<4>().0;
     texels.iter().collect::<BTreeSet<_>>().len()
 }
 
-fn decoded(path: &PathBuf) -> Image {
+pub(crate) fn decoded(path: &PathBuf) -> Image {
     let file = std::fs::File::open(path).expect("the file exists");
     Image::decode_png(file).expect("the file is a picture")
 }

@@ -200,7 +200,12 @@ fn model_control_changes_the_picture() {
     for _ in 0..4 {
         fixture.press(Key::Backtab);
     }
-    for (label, bounded) in [("Half-plane", false), ("Band", false), ("Klein disk", true)] {
+    for (label, bounded) in [
+        ("Half-plane", false),
+        ("Band", false),
+        ("Klein disk", true),
+        ("Ring", true),
+    ] {
         let before = window.get_canvas();
         fixture.press(Key::DownArrow);
         let shown = fixture.element("Model").accessible_value();
