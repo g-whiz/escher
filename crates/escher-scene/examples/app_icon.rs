@@ -6,7 +6,9 @@ use std::path::Path;
 
 use escher_domain::FundamentalDomain;
 use escher_group::SearchBudget;
-use escher_render::{Image, Masks, Paint, RenderOptions, Renderer};
+use escher_render::{
+    Image, Masks, Paint, PixelLayout, RenderOptions, Renderer, SrgbChunk, encode_compact_png,
+};
 use escher_scene::{ChosenColouring, ColouringChoice};
 
 type Result<T> = core::result::Result<T, Box<dyn std::error::Error>>;
@@ -34,6 +36,7 @@ const MASK_SIDE: u32 = 1024;
 const BIRD_SIDE: u32 = 2048;
 const FULL: u32 = 1024;
 const GRID: u32 = 4;
+const SAMPLED: u32 = FULL * GRID;
 const RADIUS: f64 = 0.93;
 const REACH: f64 = 0.52;
 
@@ -72,12 +75,15 @@ fn main() -> Result<()> {
     let folder = Path::new(&folder);
     let icon = draw()?;
     for side in FILES {
-        let file = png_file(side, &icon.reduced(side).bytes())?;
-        std::fs::write(folder.join(format!("{side}.png")), file)?;
+        write(&folder.join(format!("{side}.png")), &png_file(&icon, side)?)?;
     }
-    std::fs::write(folder.join("escher.ico"), windows_file(&icon)?)?;
-    std::fs::write(folder.join("escher.icns"), macos_file(&icon)?)?;
-    Ok(())
+    write(&folder.join("escher.ico"), &windows_file(&icon)?)?;
+    write(&folder.join("escher.icns"), &macos_file(&icon)?)
+}
+
+fn write(path: &Path, file: &[u8]) -> Result<()> {
+    std::fs::write(path, file)
+        .map_err(|error| format!("cannot write {}: {error}", path.display()).into())
 }
 
 fn draw() -> Result<Canvas> {
@@ -95,15 +101,14 @@ fn draw() -> Result<Canvas> {
         })
         .collect::<Result<Vec<_>>>()?;
     let fill = colouring.fill(&domain, paints, SearchBudget::DEFAULT)?;
-    let side = FULL * GRID;
     let options = RenderOptions::builder(fill)
-        .size(side, side)
+        .size(SAMPLED, SAMPLED)
         .samples(1)
         .border_width(0.0)
         .centre(CENTRE)
         .build()?;
     let (tiling, _) = Renderer::new(&domain, options)?.render();
-    Ok(Canvas::disk_of(side, tiling.as_chunks().0))
+    Canvas::disk_of(tiling.as_chunks().0)
 }
 
 fn ends_of_tile(
@@ -180,45 +185,50 @@ impl Bird {
 }
 
 impl Canvas {
-    fn disk_of(side: u32, tiling: &[Rgb]) -> Self {
-        let from_middle = |pixel: u32| 2.0 * centre_of(pixel, side) - 1.0;
+    fn disk_of(tiling: &[Rgb]) -> Result<Self> {
+        let from_middle = |pixel: u32| 2.0 * centre_of(pixel, SAMPLED) - 1.0;
         let source = |pixel: u32| {
             let share = f64::midpoint(from_middle(pixel) / RADIUS * REACH, 1.0);
-            whole(share * f64::from(side))
+            whole(share * f64::from(SAMPLED))
         };
         let samples = f64::from(GRID * GRID);
+        let row_length = usize::try_from(SAMPLED)?;
+        let sample = |x: u32, y: u32| {
+            if from_middle(x).hypot(from_middle(y)) < RADIUS {
+                let [red, green, blue] = tiling[source(y) * row_length + source(x)].map(linear);
+                [red, green, blue, 1.0]
+            } else {
+                [0.0; 4]
+            }
+        };
         let mut pixels = Vec::new();
         for (row, column) in (0..FULL).flat_map(|row| (0..FULL).map(move |column| (row, column))) {
             let mut sum = [0.0; 4];
             for (down, across) in (0..GRID).flat_map(|down| (0..GRID).map(move |a| (down, a))) {
-                let (x, y) = (column * GRID + across, row * GRID + down);
-                if from_middle(x).hypot(from_middle(y)) < RADIUS {
-                    let [red, green, blue] = tiling[source(y) * whole(side.into()) + source(x)];
-                    for (part, value) in sum.iter_mut().zip([red, green, blue].map(linear)) {
-                        *part += value / samples;
-                    }
-                    sum[3] += 1.0 / samples;
+                let seen = sample(column * GRID + across, row * GRID + down);
+                for (part, value) in sum.iter_mut().zip(seen) {
+                    *part += value / samples;
                 }
             }
             pixels.push(sum);
         }
-        Self {
+        Ok(Self {
             side: FULL,
             linear_premultiplied: pixels,
-        }
+        })
     }
 
-    fn reduced(&self, side: u32) -> Self {
+    fn reduced(&self, side: u32) -> Result<Self> {
         if side == self.side {
-            return Self {
+            return Ok(Self {
                 side,
                 linear_premultiplied: self.linear_premultiplied.clone(),
-            };
+            });
         }
         let weights: Vec<Vec<(usize, f64)>> = (0..side)
             .map(|pixel| lanczos(self.side, side, pixel))
             .collect();
-        let old = whole(self.side.into());
+        let old = usize::try_from(self.side)?;
         let mut lines = Vec::new();
         for row in &weights {
             for column in 0..old {
@@ -230,14 +240,13 @@ impl Canvas {
         let mut pixels = Vec::new();
         for line in lines.chunks_exact(old) {
             for column in &weights {
-                let pixel = weighted(column, |place| line[place]);
-                pixels.push(pixel.map(|value| value.clamp(0.0, 1.0)));
+                pixels.push(weighted(column, |place| line[place]));
             }
         }
-        Self {
+        Ok(Self {
             side,
             linear_premultiplied: pixels,
-        }
+        })
     }
 
     fn bytes(&self) -> Vec<[u8; 4]> {
@@ -274,10 +283,11 @@ fn lanczos(old: u32, new: u32, pixel: u32) -> Vec<(usize, f64)> {
             (PI * x).sin() / (PI * x)
         }
     };
-    let found: Vec<(usize, f64)> = (0..old)
-        .map(|place| (place, (f64::from(place) + 0.5 - middle) / scale))
+    let found: Vec<(usize, f64)> = (0_usize..)
+        .zip(0..old)
+        .map(|(place, sample)| (place, (f64::from(sample) + 0.5 - middle) / scale))
         .filter(|(_, distance)| distance.abs() < 2.0)
-        .map(|(place, distance)| (whole(place.into()), sinc(distance) * sinc(distance / 2.0)))
+        .map(|(place, distance)| (place, sinc(distance) * sinc(distance / 2.0)))
         .collect();
     let sum: f64 = found.iter().map(|(_, weight)| weight).sum();
     found
@@ -315,23 +325,21 @@ fn byte(share: f64) -> u8 {
 #[expect(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
-    reason = "every value is a place in an image or its side, and `as` rounds it down"
+    reason = "every value is a position inside an image, and `as` rounds it down to its pixel"
 )]
 fn whole(value: f64) -> usize {
     value as usize
 }
 
-fn png_file(side: u32, pixels: &[[u8; 4]]) -> Result<Vec<u8>> {
-    let mut file = Vec::new();
-    let mut encoder = png::Encoder::new(&mut file, side, side);
-    encoder.set_color(png::ColorType::Rgba);
-    encoder.set_source_srgb(png::SrgbRenderingIntent::Perceptual);
-    encoder.set_compression(png::Compression::High);
-    encoder.set_filter(png::Filter::NoFilter);
-    let mut writer = encoder.write_header()?;
-    writer.write_image_data(pixels.as_flattened())?;
-    writer.finish()?;
-    Ok(file)
+fn png_file(icon: &Canvas, side: u32) -> Result<Vec<u8>> {
+    let pixels = icon.reduced(side)?.bytes();
+    Ok(encode_compact_png(
+        side,
+        side,
+        pixels.as_flattened(),
+        PixelLayout::Rgba,
+        SrgbChunk::Written,
+    )?)
 }
 
 fn windows_file(icon: &Canvas) -> Result<Vec<u8>> {
@@ -342,7 +350,7 @@ fn windows_file(icon: &Canvas) -> Result<Vec<u8>> {
     }
     let first = directory.len() + 16 * WINDOWS.len();
     for side in WINDOWS {
-        let image = png_file(side, &icon.reduced(side).bytes())?;
+        let image = png_file(icon, side)?;
         let stored_side = u8::try_from(side).unwrap_or(0);
         directory.extend([stored_side, stored_side, 0, 0, 1, 0, 32, 0]);
         directory.extend(u32::try_from(image.len())?.to_le_bytes());
@@ -356,7 +364,7 @@ fn windows_file(icon: &Canvas) -> Result<Vec<u8>> {
 fn macos_file(icon: &Canvas) -> Result<Vec<u8>> {
     let mut chunks = Vec::new();
     for (kind, side) in MACOS_RAW {
-        let pixels = icon.reduced(side).bytes();
+        let pixels = icon.reduced(side)?.bytes();
         let mut packed = b"ARGB".to_vec();
         for channel in [3, 0, 1, 2] {
             let values: Vec<u8> = pixels.iter().map(|pixel| pixel[channel]).collect();
@@ -365,7 +373,7 @@ fn macos_file(icon: &Canvas) -> Result<Vec<u8>> {
         chunks.extend(macos_chunk(kind, &packed)?);
     }
     for (kind, side) in MACOS_PNG {
-        let image = png_file(side, &icon.reduced(side).bytes())?;
+        let image = png_file(icon, side)?;
         chunks.extend(macos_chunk(kind, &image)?);
     }
     macos_chunk(*b"icns", &chunks)

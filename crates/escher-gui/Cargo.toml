@@ -31,7 +31,6 @@ winresource.workspace = true
 [dev-dependencies]
 escher-reference.workspace = true
 i-slint-backend-testing.workspace = true
-png.workspace = true
 proptest.workspace = true
 rawzip.workspace = true
 
