@@ -6,8 +6,11 @@ usage() {
 usage: test-release-archive ARCHIVE
 
 Checks ARCHIVE against the SHA-256 checksum in the file beside it, unpacks it
-into a temporary folder, runs escher info and a small escher render, and starts
-escher-gui, which has to keep running for some seconds and to report no error.
+into a temporary folder, checks its icon with test-archive-icon, runs escher
+info and a small escher render, and starts escher-gui, which has to keep running
+for some seconds and to report no error. On macOS, the system also has to read
+the icon file. On Linux under X11, the window has to carry the name of its
+desktop file and the icon, which needs xwininfo and xprop.
 On Windows, a program whose window failed keeps running behind a message box, so
 its error output counts too. The window needs a display, and it keeps its
 recovery files in the temporary folder.
@@ -62,6 +65,8 @@ esac
 for text in SOURCE.txt LICENSE.txt LICENCES-CRATES.txt LICENCES-RUST.html; do
     [[ -s "${folder}/${text}" ]] || die "the archive has no ${text}"
 done
+scripts="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+python3 -I "${scripts}/test-archive-icon" "${folder}"
 "${folder}/escher" info '*642'
 "${folder}/escher" render '*642' --size 64x64 -o "${work}/tiling.png"
 [[ "$(head -c 4 "${work}/tiling.png" | tail -c 3)" == "PNG" ]] || die "escher render wrote no PNG file"
@@ -71,6 +76,7 @@ export HOME="${work}/home" XDG_STATE_HOME="${work}/home/state" LOCALAPPDATA="${w
 log="${work}/window.log"
 if [[ -d "${folder}/Escher.app" ]]; then
     codesign --verify --strict --verbose=2 "${folder}/Escher.app"
+    iconutil --convert iconset --output "${work}/icon.iconset" "${folder}/Escher.app/Contents/Resources/escher.icns"
     open -n --stderr "${log}" --env "HOME=${HOME}" "${folder}/Escher.app"
     sleep 2
     window="$(pgrep -f "$(basename "${work}")/.*/MacOS/escher-gui" || true)"
@@ -92,5 +98,14 @@ fi
 cat "${log}"
 if grep -Eq '^error: |panicked at' "${log}"; then
     die "escher-gui reported an error or a panic"
+fi
+if [[ "${file}" == *-linux-* && -n "${DISPLAY:-}" && -z "${WAYLAND_DISPLAY:-}" ]]; then
+    windows="$(xwininfo -root -tree)"
+    class='(0x[0-9a-f]+) "[^"]*": \("" "escher-gui"\)'
+    if [[ ! "${windows}" =~ ${class} ]]; then
+        die "no window has the class escher-gui: ${windows}"
+    fi
+    icon="$(xprop -id "${BASH_REMATCH[1]}" -notype _NET_WM_ICON)"
+    [[ "${icon}" == *"Icon (64 x 64)"* ]] || die "the window has no icon of 64 pixels"
 fi
 printf 'test-release-archive: %s passed\n' "${file}"

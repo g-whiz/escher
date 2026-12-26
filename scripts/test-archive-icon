@@ -1,0 +1,144 @@
+#!/usr/bin/env -S python3 -I
+import plistlib
+import struct
+import sys
+from pathlib import Path
+
+USAGE = """usage: test-archive-icon FOLDER
+
+Checks that the unpacked release archive in FOLDER holds the icon of Escher, as
+packaging/icon/ has it:
+
+  Windows  the first icon in the resources of escher-gui.exe, which Explorer
+           shows, has exactly the images of escher.ico
+  macOS    the icon file that the Info.plist of Escher.app names is escher.icns
+  Linux    the desktop file names the icon escher-gui, and the icon theme folder
+           share/icons/hicolor/ has each PNG file under that name
+
+Exits 1 when an icon is missing or differs, and 2 on wrong usage."""
+
+ICONS = Path(__file__).resolve().parent.parent / "packaging" / "icon"
+ICON, GROUP_ICON = 3, 14
+
+
+class WrongIcon(Exception):
+    pass
+
+
+def resource_tree(program):
+    """The resources of a Windows program, by type, name, and language."""
+    header = struct.unpack_from("<I", program, 0x3C)[0]
+    if program[header : header + 4] != b"PE\0\0":
+        raise WrongIcon("escher-gui.exe is not a Windows program")
+    sections, options_size = struct.unpack_from("<2xH12xH", program, header + 4)
+    options = header + 24
+    is_64_bit = struct.unpack_from("<H", program, options)[0] == 0x20B
+    root = struct.unpack_from("<I", program, options + (112 if is_64_bit else 96) + 16)[0]
+    if root == 0:
+        raise WrongIcon("escher-gui.exe has no resources")
+
+    def place(address):
+        for number in range(sections):
+            at = options + options_size + 40 * number
+            start, size, stored = struct.unpack_from("<12xIII", program, at)
+            if start <= address < start + size:
+                return address - start + stored
+        raise WrongIcon("a resource of escher-gui.exe lies outside the file")
+
+    def read(offset):
+        at = place(root + offset)
+        named, numbered = struct.unpack_from("<12xHH", program, at)
+        found = {}
+        for number in range(named + numbered):
+            name, child = struct.unpack_from("<II", program, at + 16 + 8 * number)
+            if child >> 31:
+                found[name] = read(child & 0x7FFFFFFF)
+            else:
+                address, size = struct.unpack_from("<II", program, place(root + child))
+                start = place(address)
+                found[name] = program[start : start + size]
+        return found
+
+    return read(0)
+
+
+def first(languages):
+    return next(iter(languages.values()))
+
+
+def program_images(program):
+    resources = resource_tree(program)
+    if GROUP_ICON not in resources:
+        raise WrongIcon("escher-gui.exe has no icon")
+    group = first(first(resources[GROUP_ICON]))
+    images = []
+    for number in range(struct.unpack_from("<4xH", group)[0]):
+        *sides, name = struct.unpack_from("<BB10xH", group, 6 + 14 * number)
+        images.append((sides, first(resources[ICON][name])))
+    return images
+
+
+def file_images(file):
+    images = []
+    for number in range(struct.unpack_from("<4xH", file)[0]):
+        *sides, size, start = struct.unpack_from("<BB6xII", file, 6 + 16 * number)
+        images.append((sides, file[start : start + size]))
+    return images
+
+
+def check_windows(folder):
+    program = (folder / "escher-gui.exe").read_bytes()
+    if program_images(program) != file_images((ICONS / "escher.ico").read_bytes()):
+        raise WrongIcon("the icon of escher-gui.exe is not escher.ico")
+
+
+def check_macos(folder):
+    contents = folder / "Escher.app" / "Contents"
+    name = plistlib.loads((contents / "Info.plist").read_bytes()).get("CFBundleIconFile")
+    if not name:
+        raise WrongIcon("the Info.plist of Escher.app names no icon")
+    if (contents / "Resources" / name).read_bytes() != (ICONS / "escher.icns").read_bytes():
+        raise WrongIcon("the icon of Escher.app is not escher.icns")
+
+
+def check_linux(folder):
+    entry = folder / "share" / "applications" / "escher-gui.desktop"
+    if "Icon=escher-gui" not in entry.read_text(encoding="utf-8").splitlines():
+        raise WrongIcon("escher-gui.desktop does not name the icon escher-gui")
+    theme = folder / "share" / "icons" / "hicolor"
+    images = {path.stem: path.read_bytes() for path in ICONS.glob("*.png")}
+    for side, image in images.items():
+        file = theme / f"{side}x{side}" / "apps" / "escher-gui.png"
+        if struct.unpack_from(">II", image, 16) != (int(side), int(side)):
+            raise WrongIcon(f"{side}.png does not have {side} pixels on a side")
+        if file.read_bytes() != image:
+            raise WrongIcon(f"{file} is not {side}.png")
+    if not images:
+        raise WrongIcon(f"{ICONS} has no PNG file")
+
+
+def main(arguments):
+    if arguments and arguments[0] in ("-h", "--help"):
+        print(USAGE)
+        return 0
+    if len(arguments) != 1:
+        print(USAGE, file=sys.stderr)
+        return 2
+    folder = Path(arguments[0])
+    if "-windows-" in folder.name:
+        check = check_windows
+    elif "-apple-" in folder.name:
+        check = check_macos
+    else:
+        check = check_linux
+    try:
+        check(folder)
+    except (OSError, LookupError, struct.error, WrongIcon) as error:
+        print(f"test-archive-icon: {error}", file=sys.stderr)
+        return 1
+    print(f"test-archive-icon: {folder.name} has the icon")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

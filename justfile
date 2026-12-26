@@ -8,7 +8,7 @@ default:
 
 # Run every check: prose, shell, the self-tests of the checkers, spelling, TOML formatting, workflows, references to project documents, and the Rust checks
 [group('checks')]
-check: check-prose check-shell check-commit-message-self-test check-prose-self-test check-rust-comments-self-test check-doc-headings-self-test check-doctest-attributes-self-test check-feature-docs-self-test check-workflow-pins-self-test check-doc-references-self-test pack-release-archive-self-test check-typos check-toml check-workflows check-workflow-pins check-doc-references check-rust
+check: check-prose check-shell check-commit-message-self-test check-prose-self-test check-rust-comments-self-test check-doc-headings-self-test check-doctest-attributes-self-test check-feature-docs-self-test check-workflow-pins-self-test check-doc-references-self-test pack-release-archive-self-test test-archive-icon-self-test check-typos check-toml check-workflows check-workflow-pins check-doc-references check-rust
 
 # Check the prose of Markdown files and of Rust documentation comments in the given files, or in every Markdown and Rust file when none are given
 [group('checks')]
@@ -284,6 +284,11 @@ pack-release-archive-self-test:
     done
     printf 'pack-release-archive self-test passed\n'
 
+# Check that the icon check of a release archive accepts the icon for each system and refuses a missing and a wrong one
+[group('checks')]
+test-archive-icon-self-test:
+    @python3 -I scripts/test-archive-icon-self-test
+
 # Check every file of the repository for spelling mistakes
 [group('checks')]
 check-typos:
@@ -325,7 +330,7 @@ release-archive:
 pack-release-archive FOLDER:
     @python3 -I "{{ justfile_directory() }}/scripts/pack-release-archive" "$1"
 
-# Check the SHA-256 checksum of a release archive, unpack it, run escher, and start escher-gui for some seconds, which needs a display
+# Check the SHA-256 checksum and the icon of a release archive, unpack it, run escher, and start escher-gui for some seconds, which needs a display
 [group('release')]
 [no-cd]
 test-release-archive ARCHIVE:

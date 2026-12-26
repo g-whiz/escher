@@ -1,0 +1,179 @@
+#!/usr/bin/env -S python3 -I
+import plistlib
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+USAGE = """usage: test-archive-icon-self-test
+
+Builds a small folder like that of the release archive of each system, with a
+minimal Windows program that has only resources, and checks that
+test-archive-icon accepts it. Then checks that test-archive-icon refuses it with
+a missing and with a wrong icon."""
+
+SCRIPTS = Path(__file__).resolve().parent
+PACKAGING = SCRIPTS.parent / "packaging"
+ICONS = PACKAGING / "icon"
+SECTION_ADDRESS, SECTION_START = 0x1000, 0x200
+
+
+def resource_section(resources):
+    """The resource section for a tree of tables by type, name, and language."""
+    section = bytearray()
+
+    def add(tree):
+        start = len(section)
+        if isinstance(tree, bytes):
+            entry = struct.pack("<IIII", SECTION_ADDRESS + start + 16, len(tree), 0, 0)
+            section.extend(entry + tree + bytes(-len(tree) % 8))
+            return start
+        section.extend(struct.pack("<12xHH", 0, len(tree)) + bytes(8 * len(tree)))
+        for number, (name, child) in enumerate(sorted(tree.items())):
+            place = add(child) | isinstance(child, dict) << 31
+            struct.pack_into("<II", section, start + 16 + 8 * number, name, place)
+        return start
+
+    add(resources)
+    return bytes(section)
+
+
+def program(resources):
+    section = resource_section(resources) if resources else b""
+    header = b"MZ".ljust(0x3C, b"\0") + struct.pack("<I", 0x40)
+    header += b"PE\0\0" + struct.pack("<HHIIIHH", 0x8664, 1, 0, 0, 0, 240, 0x22)
+    options = struct.pack("<H", 0x20B).ljust(128, b"\0")
+    options += struct.pack("<II", SECTION_ADDRESS if resources else 0, len(section))
+    header += options.ljust(240, b"\0")
+    header += b".rsrc\0\0\0"
+    header += struct.pack("<IIII", len(section), SECTION_ADDRESS, len(section), SECTION_START)
+    return header.ljust(SECTION_START, b"\0") + section
+
+
+def icon_resources(file):
+    count = struct.unpack_from("<4xH", file)[0]
+    group, images = file[:6], {}
+    for number in range(count):
+        entry = file[6 + 16 * number :][:16]
+        size, start = struct.unpack_from("<II", entry, 8)
+        group += entry[:12] + struct.pack("<H", number + 1)
+        images[number + 1] = {0: file[start : start + size]}
+    return {3: images, 14: {1: {0: group}}}
+
+
+def build_windows(folder):
+    folder.mkdir()
+    resources = icon_resources((ICONS / "escher.ico").read_bytes())
+    (folder / "escher-gui.exe").write_bytes(program(resources))
+
+
+def build_macos(folder):
+    resources = folder / "Escher.app" / "Contents" / "Resources"
+    resources.mkdir(parents=True)
+    shutil.copy(ICONS / "escher.icns", resources)
+    shutil.copy(PACKAGING / "Info.plist", resources.parent)
+
+
+def build_linux(folder):
+    applications = folder / "share" / "applications"
+    applications.mkdir(parents=True)
+    shutil.copy(PACKAGING / "escher-gui.desktop", applications)
+    for image in ICONS.glob("*.png"):
+        apps = folder / "share" / "icons" / "hicolor" / f"{image.stem}x{image.stem}" / "apps"
+        apps.mkdir(parents=True)
+        shutil.copy(image, apps / "escher-gui.png")
+
+
+def change_windows_image(folder):
+    resources = icon_resources((ICONS / "escher.ico").read_bytes())
+    resources[3][2] = resources[3][1]
+    (folder / "escher-gui.exe").write_bytes(program(resources))
+
+
+def drop_windows_icon(folder):
+    (folder / "escher-gui.exe").write_bytes(program({16: {1: {0: b"version"}}}))
+
+
+def drop_windows_resources(folder):
+    (folder / "escher-gui.exe").write_bytes(program({}))
+
+
+def drop_macos_key(folder):
+    path = folder / "Escher.app" / "Contents" / "Info.plist"
+    entries = plistlib.loads(path.read_bytes())
+    del entries["CFBundleIconFile"]
+    path.write_bytes(plistlib.dumps(entries))
+
+
+def swap_linux_images(folder):
+    theme = folder / "share" / "icons" / "hicolor"
+    shutil.copy(theme / "16x16/apps/escher-gui.png", theme / "32x32/apps/escher-gui.png")
+
+
+def drop_linux_key(folder):
+    path = folder / "share" / "applications" / "escher-gui.desktop"
+    text = path.read_text(encoding="utf-8")
+    path.write_text(text.replace("Icon=escher-gui\n", ""), encoding="utf-8")
+
+
+def remover(name):
+    return lambda folder: (folder / name).unlink()
+
+
+def emptier(name):
+    return lambda folder: (folder / name).write_bytes(b"")
+
+
+ICNS = "Escher.app/Contents/Resources/escher.icns"
+CASES = {
+    ("escher-windows-test", build_windows): {
+        "another image": change_windows_image,
+        "no icon": drop_windows_icon,
+        "no resources": drop_windows_resources,
+        "no program": remover("escher-gui.exe"),
+    },
+    ("escher-apple-test", build_macos): {
+        "no icon file": remover(ICNS),
+        "an empty icon file": emptier(ICNS),
+        "no key in Info.plist": drop_macos_key,
+    },
+    ("escher-linux-test", build_linux): {
+        "no image of 256 pixels": remover("share/icons/hicolor/256x256/apps/escher-gui.png"),
+        "an image of another size": swap_linux_images,
+        "no key in the desktop file": drop_linux_key,
+    },
+}
+
+
+def status(folder):
+    command = [sys.executable, "-I", str(SCRIPTS / "test-archive-icon"), str(folder)]
+    return subprocess.run(command, capture_output=True, text=True, check=False)
+
+
+def main(arguments):
+    if arguments:
+        is_help = arguments[0] in ("-h", "--help")
+        print(USAGE, file=sys.stdout if is_help else sys.stderr)
+        return 0 if is_help else 2
+    failed = 0
+    for (name, build), changes in CASES.items():
+        for change, apply in {"no change": lambda folder: None, **changes}.items():
+            with tempfile.TemporaryDirectory(prefix="archive-icon-") as work:
+                folder = Path(work) / name
+                build(folder)
+                apply(folder)
+                result = status(folder)
+            expected = 0 if change == "no change" else 1
+            if result.returncode != expected or "Traceback" in result.stderr:
+                failed += 1
+                print(f"FAIL {name}, {change}: status {result.returncode}\n{result.stderr}")
+    if failed:
+        return 1
+    print("test-archive-icon self-test passed")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
