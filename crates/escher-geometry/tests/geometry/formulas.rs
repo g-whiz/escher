@@ -1,9 +1,11 @@
-use core::f64::consts::FRAC_PI_2;
+use core::f64::consts::{FRAC_PI_2, TAU};
+use core::num::NonZeroU32;
 
 use astro_float_num::BigFloat;
 use escher_geometry::hyperbolic::{
-    ORIGIN, boost, covector, distance, form, from_disk, inverse, isometry_defect, normalize_point,
-    reflection, rotation, side, to_disk, translation, wall_distance, wall_meet, wall_through,
+    ORIGIN, boost, covector, disk_from_ring, distance, form, from_disk, inverse, isometry_defect,
+    normalize_point, reflection, rotation, side, to_disk, translation, wall_distance, wall_meet,
+    wall_through,
 };
 use escher_geometry::{euclidean, spherical};
 use glam::{DVec2, DVec3};
@@ -19,8 +21,8 @@ use crate::reference::{
     euclidean_wall_distance, spherical_wall_sine,
 };
 use escher_reference::{
-    Reference, Vector, Worst, add, cross, difference, div, dot, error, form as exact_form, int,
-    max, mul, num, scale, sqrt, squared_modulus, sub, unit, vector,
+    Complex, Reference, Vector, Worst, add, cross, difference, div, dot, error, form as exact_form,
+    int, max, mul, num, scale, sqrt, squared_modulus, sub, unit, vector,
 };
 
 const DISTANCE_SEPARATED_MINIMUM: usize = 8_000;
@@ -925,6 +927,80 @@ fn check_model_map(model: Model, bounds: &ModelBounds) {
     positions.assert_at_most(&mut reference, bounds.position);
     jacobians.assert_at_most(&mut reference, bounds.jacobian);
     trips.assert_at_most(&mut reference, MODEL_ROUND_TRIP_TOLERANCE);
+}
+
+#[test]
+fn disk_from_ring_is_within_its_bounds_of_the_reference() {
+    const POSITION_BOUND: f64 = 1.0e-12;
+    const JACOBIAN_BOUND: f64 = 1.0e-10;
+    let mut reference = Reference::new();
+    let mut rng = Rng::new(52);
+    let mut worst = [0.0_f64; 2];
+    let mut numbers = std::collections::BTreeSet::new();
+    for _ in 0..2_000 {
+        let count = 1 + u32::try_from(rng.choice(40)).unwrap_or(0);
+        let period = rng.log_uniform(0.2, 9.0);
+        let turns = rng.uniform(-0.5, 0.5);
+        let across = rng.uniform(-0.99, 0.99);
+        let scale_factor = f64::from(count) * period / TAU;
+        let position = DVec2::from_angle(TAU * turns) * (-(across + 1.0) / scale_factor).exp();
+        let repeats = NonZeroU32::new(count).unwrap_or(NonZeroU32::MIN);
+        let Some((disk, jacobian, number)) = disk_from_ring(position, period, repeats) else {
+            panic!("{position} lies outside the ring of {count} repeats of {period}");
+        };
+        let nearest = f64::from(count) * turns;
+        assert!(
+            (nearest - f64::from(number)).abs() <= 0.5 + 1.0e-9,
+            "{nearest} {number}"
+        );
+        numbers.insert(number);
+        let mut exact = |[x, y]: &Complex| {
+            let radius = sqrt(&squared_modulus(&[x.clone(), y.clone()]));
+            let two_pi = mul(&int(2), &reference.pi());
+            let half_angle = if x.is_positive() {
+                reference.atan(&div(y, &add(&radius, x)))
+            } else {
+                reference.atan(&div(&sub(&radius, x), y))
+            };
+            let turns = div(&mul(&int(2 * count), &half_angle), &two_pi);
+            let along = mul(&num(period), &sub(&turns, &num(f64::from(number))));
+            let factor = div(&mul(&int(count), &num(period)), &two_pi);
+            let across = sub(
+                &sub(&int(0), &mul(&factor, &reference.ln(&radius))),
+                &int(1),
+            );
+            reference.band_to_disk(&[along, across])
+        };
+        let at = complex(position.to_array());
+        let expected = exact(&at);
+        let columns = central_jacobian(&mut exact, &at);
+        for (value, exact) in disk.to_array().into_iter().zip(&expected) {
+            worst[0] = worst[0].max(reference.approximate(&error(value, exact)).abs());
+        }
+        let largest = jacobian
+            .to_cols_array()
+            .into_iter()
+            .fold(0.0, |a: f64, b| a.max(b.abs()));
+        for (value, exact) in jacobian
+            .to_cols_array()
+            .into_iter()
+            .zip(columns.iter().flatten())
+        {
+            let relative = reference.approximate(&error(value, exact)).abs() / largest;
+            worst[1] = worst[1].max(relative);
+        }
+    }
+    println!(
+        "largest error of the position {:e}, bound {POSITION_BOUND:e}, largest relative error of the Jacobian {:e}, bound {JACOBIAN_BOUND:e}, {} repeats met",
+        worst[0],
+        worst[1],
+        numbers.len()
+    );
+    assert!(numbers.len() > 20);
+    assert!(
+        worst[0] <= POSITION_BOUND && worst[1] <= JACOBIAN_BOUND,
+        "{worst:?}"
+    );
 }
 
 #[test]

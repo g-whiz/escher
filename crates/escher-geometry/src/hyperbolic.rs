@@ -10,9 +10,9 @@
 //! out of the region. An isometry, a map that preserves distances, is a
 //! [`DMat3`] that maps the hyperboloid to itself. A position in the Poincare
 //! disk, which shows the whole plane inside the unit circle, is a [`DVec2`],
-//! and so is a position in the upper half-plane, band, and Klein models, which
-//! [`disk_from_half_plane`], [`disk_from_band`], and [`disk_from_klein`] map
-//! to the disk.
+//! and so is a position in the upper half-plane, band, ring, and Klein models,
+//! which [`disk_from_half_plane`], [`disk_from_band`], [`disk_from_ring`], and
+//! [`disk_from_klein`] map to the disk.
 //!
 //! `matrix * point` applies an isometry. The product `a * b` of two
 //! isometries applies `b` first and is the only way to compose them, so the
@@ -23,12 +23,13 @@
 //! domain. Every function returns without a panic for every input. Outside
 //! its domain a function returns an unspecified value, except
 //! [`normalize_point`], [`wall_through`], [`wall_meet`], [`from_disk`], and
-//! the three functions that map a model to the disk, which check their input.
+//! the four functions that map a model to the disk, which check their input.
 //! Only [`normalize_point`], [`wall_through`], and [`wall_meet`] scale their
 //! result to unit length. Rounding moves a computed point off the hyperboloid, and the
 //! caller decides when to put it back with [`normalize_point`].
 
-use core::f64::consts::FRAC_PI_4;
+use core::f64::consts::{FRAC_PI_4, TAU};
+use core::num::NonZeroU32;
 
 use glam::{DMat2, DMat3, DVec2, DVec3};
 use num_complex::Complex64;
@@ -674,6 +675,77 @@ pub fn disk_from_band(position: DVec2) -> Option<(DVec2, DMat2)> {
     })
 }
 
+/// Returns the position in the Poincare disk of a position of the ring model,
+/// with the Jacobian of the map and the number of the repeat that holds the
+/// position, or [`None`] for a position outside the ring.
+///
+/// Use it to draw a pattern of the hyperbolic plane that repeats along a
+/// geodesic. The ring is the band of [`disk_from_band`], cut to `repeats`
+/// repeats of the pattern and bent until its two ends meet. The parameter
+/// `period` is the length of one repeat along the first axis of the band,
+/// which is `2 / pi` times the hyperbolic length of the translation that
+/// carries the pattern onto itself. The function cannot know whether the
+/// pattern has that period. Without it, the picture has a seam. A period that
+/// is not a finite number above 0 gives an unspecified value.
+///
+/// The ring lies between the circles of radius `exp(-4 pi / (repeats period))`
+/// and 1 about `0`. The outer circle is the edge `w.y = -1` of the band, and
+/// the inner circle the edge `w.y = 1`. The map sends the middle of the ring
+/// on the positive first axis to the centre of the disk, and a
+/// counterclockwise turn about `0` runs along the first axis of the band. It
+/// keeps orientation.
+///
+/// The disk position lies within half a repeat of the centre of the disk along
+/// the axis, because a position far along the band would lose its digits. The
+/// third result is the number of repeats, counted counterclockwise from the
+/// one about the positive first axis, that this left out. Where only a
+/// multiple of the repeat also keeps the colours of the pattern, it tells
+/// which copy the position shows.
+///
+/// The Jacobian, the matrix of the partial derivatives of the map, has the
+/// derivative in `position.x` as its first column and the derivative in
+/// `position.y` as its second, and the map is holomorphic. The result is
+/// [`None`] exactly when the band position is outside the band, which includes
+/// the position `0` and a NaN or infinite coordinate.
+///
+/// # Examples
+///
+/// ```
+/// use core::num::NonZeroU32;
+///
+/// use escher_geometry::hyperbolic::disk_from_ring;
+/// use glam::DVec2;
+///
+/// let repeats = NonZeroU32::MIN.saturating_add(3);
+/// let middle = (-core::f64::consts::TAU / 8.0).exp();
+/// let (position, _, number) = disk_from_ring(DVec2::Y * middle, 2.0, repeats).ok_or("outside")?;
+/// assert!(position.length() < 1e-15);
+/// assert_eq!(number, 1);
+/// assert_eq!(disk_from_ring(DVec2::ZERO, 2.0, repeats), None);
+/// assert_eq!(disk_from_ring(DVec2::X, 2.0, repeats), None);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+#[must_use]
+pub fn disk_from_ring(
+    position: DVec2,
+    period: f64,
+    repeats: NonZeroU32,
+) -> Option<(DVec2, DMat2, i32)> {
+    let repeats = f64::from(repeats.get());
+    let turns = repeats * position.y.atan2(position.x) / TAU;
+    let whole = turns.round();
+    let scale = repeats * period / TAU;
+    let across = -scale * position.length().ln() - 1.0;
+    let (disk, jacobian) = disk_from_band(DVec2::new(period * (turns - whole), across))?;
+    let derivative = Complex64::new(0.0, -scale) / Complex64::new(position.x, position.y);
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "the value is a whole number of at most half the repeats, which fits an i32"
+    )]
+    let whole = whole as i32;
+    Some((disk, jacobian * holomorphic_jacobian(derivative), whole))
+}
+
 /// Returns the position in the Poincare disk of a position of the Klein disk
 /// model, with the Jacobian of the map, or [`None`] for a position on or
 /// outside the unit circle.
@@ -735,13 +807,14 @@ fn holomorphic_jacobian(derivative: Complex64) -> DMat2 {
 #[cfg(test)]
 mod tests {
     use core::f64::consts::{FRAC_PI_4, SQRT_2};
+    use core::num::NonZeroU32;
 
     use glam::{DMat2, DMat3, DVec2, DVec3};
 
     use super::{
-        ORIGIN, boost, covector, disk_from_band, disk_from_half_plane, disk_from_klein, distance,
-        from_disk, isometry_defect, normalize_point, rotation, to_disk, translation, wall_distance,
-        wall_meet, wall_through,
+        ORIGIN, boost, covector, disk_from_band, disk_from_half_plane, disk_from_klein,
+        disk_from_ring, distance, from_disk, isometry_defect, normalize_point, rotation, to_disk,
+        translation, wall_distance, wall_meet, wall_through,
     };
     use crate::ErrorKind;
 
@@ -1119,6 +1192,49 @@ mod tests {
             DVec2::new(0.0, f64::INFINITY),
         ] {
             assert_eq!(disk_from_band(position), None, "{position:?}");
+        }
+    }
+
+    #[test]
+    fn disk_from_ring_returns_none_in_the_hole_outside_the_circle_and_without_a_position() {
+        let repeats = NonZeroU32::MIN.saturating_add(2);
+        let hole = (-4.0 * core::f64::consts::PI / 6.0).exp();
+        for position in [
+            DVec2::ZERO,
+            DVec2::X,
+            DVec2::NEG_Y,
+            DVec2::X * hole * 0.999,
+            DVec2::Y * 2.0,
+            DVec2::new(f64::NAN, 0.5),
+            DVec2::new(0.5, f64::INFINITY),
+        ] {
+            assert_eq!(disk_from_ring(position, 2.0, repeats), None, "{position}");
+        }
+        for radius in [hole * 1.001, 0.999] {
+            let position = DVec2::X * radius;
+            assert!(disk_from_ring(position, 2.0, repeats).is_some(), "{radius}");
+        }
+    }
+
+    #[test]
+    fn disk_from_ring_gives_the_same_position_in_every_repeat() {
+        for count in [2, 7, 255, 4000] {
+            let repeats = NonZeroU32::MIN.saturating_add(count - 1);
+            let share = core::f64::consts::TAU / f64::from(count);
+            let radius = (-share / 1.5).exp();
+            let start = DVec2::from_angle(0.2 * share) * radius;
+            let Some((expected, _, 0)) = disk_from_ring(start, 1.5, repeats) else {
+                panic!("the start lies outside the ring");
+            };
+            for number in 1..count / 2 {
+                let turn = DVec2::from_angle(f64::from(number) * share);
+                let Some((found, _, lengths)) = disk_from_ring(turn.rotate(start), 1.5, repeats)
+                else {
+                    panic!("the copy {number} lies outside the ring");
+                };
+                assert_eq!(u32::try_from(lengths), Ok(number));
+                assert!((found - expected).length() < 1.0e-11, "{count} {number}");
+            }
         }
     }
 
