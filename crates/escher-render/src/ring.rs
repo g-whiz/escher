@@ -74,16 +74,6 @@ impl Ring {
     /// [`Renderer::new`](crate::Renderer::new) accepts for the fill, if it
     /// accepts the fill in another model. The list is empty only for a domain that is not hyperbolic, which has no ring.
     ///
-    /// # Errors
-    ///
-    /// Returns the error with which [`Renderer::new`](crate::Renderer::new)
-    /// refuses the ring around any side of a hyperbolic domain, which is of
-    /// kind [`ErrorKind::RingNotClosed`](crate::ErrorKind::RingNotClosed) or
-    /// [`ErrorKind::RingTooLong`](crate::ErrorKind::RingTooLong). For every
-    /// domain, returns an error of kind
-    /// [`ErrorKind::InvalidOption`](crate::ErrorKind::InvalidOption) when the
-    /// fill was built for another domain.
-    ///
     /// # Examples
     ///
     /// ```
@@ -96,6 +86,16 @@ impl Ring {
     /// assert_eq!(sides, [0, 1, 2]);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns the error with which [`Renderer::new`](crate::Renderer::new)
+    /// refuses the ring around any side of a hyperbolic domain, which is of
+    /// kind [`ErrorKind::RingNotClosed`](crate::ErrorKind::RingNotClosed) or
+    /// [`ErrorKind::RingTooLong`](crate::ErrorKind::RingTooLong). For every
+    /// domain, returns an error of kind
+    /// [`ErrorKind::InvalidOption`](crate::ErrorKind::InvalidOption) when the
+    /// fill was built for another domain.
     pub fn closing_sides(domain: &FundamentalDomain, fill: &Fill) -> Result<Vec<u32>> {
         check_fill(domain, fill)?;
         if domain.geometry() != Geometry::Hyperbolic {
