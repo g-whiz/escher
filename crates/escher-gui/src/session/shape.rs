@@ -82,6 +82,7 @@ impl Session {
 
     fn start_shape(&mut self) {
         self.formed += 1;
+        self.ring.is_wanted = false;
         self.source_hold = None;
         self.end_editing();
         self.change_image();

@@ -7,6 +7,7 @@ use escher_signature::Signature;
 
 use super::Session;
 use crate::choices::{ChoiceSearch, Choices, Previewed, chosen};
+use crate::ring::disk_for_a_ring;
 use crate::search::Search;
 use crate::tiles::Tiles;
 
@@ -142,7 +143,7 @@ impl Session {
         }
         Some(Previewed {
             symmetry: self.artwork.symmetry.clone()?,
-            model: self.model,
+            model: disk_for_a_ring(self.model),
             tiling: self.artwork.tiles.tiling().cloned(),
             list: Arc::clone(self.selected_list()?),
         })

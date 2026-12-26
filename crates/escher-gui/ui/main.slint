@@ -108,6 +108,40 @@ component SlotButton inherits Rectangle {
     }
 }
 
+component ToolList inherits ComboBox {
+    in property <string> name;
+    horizontal-stretch: 0;
+    accessible-label: root.name;
+    changed has-focus => {
+        if self.has-focus {
+            FocusState.take(root.name, Section.toolbar);
+        } else {
+            FocusState.leave(root.name, Section.toolbar);
+        }
+    }
+}
+
+component Banner inherits Rectangle {
+    in property <string> text;
+    background: Palette.background;
+    border-width: 2px;
+    border-radius: 6px;
+    border-color: Palette.accent-background;
+    height: content.preferred-height;
+    content := VerticalLayout {
+        padding: 12px;
+        Text {
+            text: root.text;
+            font-size: 16px;
+            font-weight: 600;
+            color: Palette.foreground;
+            wrap: word-wrap;
+            horizontal-alignment: center;
+            accessible-label: "Hint on the picture: " + self.text;
+        }
+    }
+}
+
 component Hint inherits HorizontalLayout {
     in property <string> input;
     in property <string> effect;
@@ -140,9 +174,15 @@ export component MainWindow inherits Window {
     in property <bool> message-offers-home;
     in property <[string]> models;
     in property <bool> hyperbolic;
+    in property <bool> ring;
+    in property <string> ring-hint;
+    in property <[string]> repeats;
+    in property <[string]> layouts;
     in property <bool> away-from-home;
     in-out property <FieldText> signature;
     in-out property <int> model;
+    in-out property <int> repeat;
+    in-out property <int> layout;
     out property <bool> panels-shown: true;
     out property <string> project-title: ProjectState.title;
     out property <bool> project-shown: self.panels-shown && PanelState.open == Panel.project;
@@ -192,6 +232,9 @@ export component MainWindow inherits Window {
     private property <bool> over-tile;
     private property <Panel> open-panel: PanelState.open;
     private property <bool> ball: LookState.ball;
+    private property <bool> ring-shown: root.hyperbolic && root.ring;
+    private property <bool> layouts-shown: root.ring-shown && root.layouts.length > 2;
+    out property <float> canvas-opacity: root.ring-hint == "" ? 1 : 0.3;
     private property <bool> shape-offered: ShapeState.rows.length > 0;
     private property <int> shape-layouts: ShapeState.layouts;
     private property <int> first-preview-row: TilesState.first-row;
@@ -201,6 +244,8 @@ export component MainWindow inherits Window {
 
     callback signature-entered(text: string);
     callback model-chosen(index: int);
+    callback repeats-chosen(index: int);
+    callback layout-chosen(index: int);
     callback command(command: Command);
     callback grabbed(grip: Grip, x: length, y: length);
     callback dragged(x: length, y: length, straight: bool);
@@ -291,6 +336,16 @@ export component MainWindow inherits Window {
     changed hyperbolic => {
         if !root.hyperbolic {
             FocusState.end-control("Model", Section.toolbar);
+        }
+    }
+    changed ring-shown => {
+        if !root.ring-shown {
+            FocusState.end-control("Repeats", Section.toolbar);
+        }
+    }
+    changed layouts-shown => {
+        if !root.layouts-shown {
+            FocusState.end-control("Layout", Section.toolbar);
         }
     }
     changed shape-offered => {
@@ -423,21 +478,14 @@ export component MainWindow inherits Window {
                     vertical-alignment: center;
                 }
 
-                if root.hyperbolic: ComboBox {
+                if root.hyperbolic: ToolList {
+                    name: "Model";
                     width: 180px;
-                    horizontal-stretch: 0;
-                    accessible-label: "Model";
                     model: root.models;
                     current-index <=> root.model;
                     selected => {
                         root.model-chosen(self.current-index);
-                    }
-                    changed has-focus => {
-                        if self.has-focus {
-                            FocusState.take("Model", Section.toolbar);
-                        } else {
-                            FocusState.leave("Model", Section.toolbar);
-                        }
+                        self.current-value = self.model[self.current-index];
                     }
                 }
 
@@ -479,6 +527,44 @@ export component MainWindow inherits Window {
                     enabled: !root.panels-shown || PanelState.open != Panel.export;
                     clicked => {
                         root.show-beside-canvas(Panel.export);
+                    }
+                }
+            }
+
+            if root.ring-shown: HorizontalLayout {
+                padding: 8px;
+                padding-top: 0px;
+                spacing: 8px;
+                alignment: start;
+                Text {
+                    text: "Repeats around the ring";
+                    accessible-role: none;
+                    vertical-alignment: center;
+                }
+
+                ToolList {
+                    name: "Repeats";
+                    width: 140px;
+                    model: root.repeats;
+                    current-index <=> root.repeat;
+                    selected => {
+                        root.repeats-chosen(self.current-index);
+                    }
+                }
+
+                if root.layouts-shown: Text {
+                    text: "Layout of the ring";
+                    accessible-role: none;
+                    vertical-alignment: center;
+                }
+
+                if root.layouts-shown: ToolList {
+                    name: "Layout";
+                    width: 150px;
+                    model: root.layouts;
+                    current-index <=> root.layout;
+                    selected => {
+                        root.layout-chosen(self.current-index);
                     }
                 }
             }
@@ -549,7 +635,7 @@ export component MainWindow inherits Window {
 
                             Hint {
                                 input: "Drag";
-                                effect: "Move";
+                                effect: root.ring-shown ? "Turn the ring" : "Move";
                             }
 
                             Hint {
@@ -663,6 +749,7 @@ export component MainWindow inherits Window {
                             height: 100%;
                             image-fit: contain;
                             source: root.canvas;
+                            opacity: root.canvas-opacity;
                         }
 
                         Image {
@@ -672,6 +759,13 @@ export component MainWindow inherits Window {
                             width: self.source.width * 1phx;
                             height: self.source.height * 1phx;
                             source: root.outline;
+                            opacity: root.canvas-opacity;
+                        }
+
+                        if root.ring-hint != "": Banner {
+                            y: 12px;
+                            width: min(parent.width - 24px, 480px);
+                            text: root.ring-hint;
                         }
 
                         TouchArea {
