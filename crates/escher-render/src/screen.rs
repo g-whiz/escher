@@ -52,7 +52,7 @@ pub(crate) struct Lift {
     pub(crate) point: DVec3,
     pub(crate) tangents: [DVec3; 2],
     pub(crate) normal: Option<DVec3>,
-    pub(crate) lengths: i32,
+    pub(crate) lengths: u32,
 }
 
 #[derive(Clone, Debug)]
@@ -205,9 +205,6 @@ impl ScreenMap {
 
     pub(crate) fn within_pan_limit(&self, view: View) -> Option<View> {
         let placed = view.placed(self.geometry()).ok()?;
-        if let Model::Ring { .. } = self.model {
-            return Some(view);
-        }
         let limit = self.pan_limit(view.zoom());
         Some(if placed.distance() > limit {
             placed.within(limit)
@@ -235,11 +232,10 @@ impl ScreenMap {
                     HYPERBOLIC_REACH.min(ACCURATE_DISTANCE - shown)
                 }
             },
-            Model::Ring { .. } => HYPERBOLIC_REACH,
             Model::Plane { pixel, .. } => {
                 EUCLIDEAN_REACH - self.width.hypot(self.height) / 2.0 * pixel / zoom
             }
-            Model::Ball { .. } => f64::INFINITY,
+            Model::Ring { .. } | Model::Ball { .. } => f64::INFINITY,
         };
         limit.max(0.0)
     }

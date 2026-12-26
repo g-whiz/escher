@@ -3,9 +3,9 @@ use escher_geometry::{euclidean, hyperbolic, spherical};
 use escher_signature::Geometry;
 use glam::{DVec2, DVec3};
 
-use crate::colour::{Colour, Encoding, Fill, decode_table};
+use crate::colour::{Colour, CosetFill, Encoding, Fill, decode_table};
 use crate::error::{Error, Result, TILE_ROWS};
-use crate::fold::{Fold, PointSize, Wall, fold_carrying};
+use crate::fold::{Fold, PointSize, Wall, fold_carrying, side_byte};
 use crate::image::Placement;
 use crate::location::{Location, Tile, Tiles};
 use crate::options::{BorderUnit, HyperbolicModel, RenderOptions, Shading, check_rows};
@@ -86,12 +86,6 @@ pub struct Renderer {
     tiling: Tiling,
     tiles: Tiles,
     ring: Option<RingPath>,
-}
-
-struct Unfolded {
-    result: Fold,
-    lengths: i32,
-    entered: usize,
 }
 
 #[derive(Clone, Debug)]
@@ -247,7 +241,9 @@ impl Renderer {
     /// [`ErrorKind::RingNotClosed`](crate::ErrorKind::RingNotClosed) when a
     /// ring of the fill would show a seam, and of kind
     /// [`ErrorKind::RingTooLong`](crate::ErrorKind::RingTooLong) when the
-    /// domain has no ring for any fill.
+    /// tiling repeats along the given side, or along every side when the
+    /// options name none, only after a length that is too long for accurate
+    /// arithmetic.
     ///
     /// For a coset fill with an image, it returns an error of kind
     /// [`ErrorKind::Numerical`](crate::ErrorKind::Numerical) when the
@@ -315,7 +311,7 @@ impl Renderer {
                 .collect::<Result<_>>()?,
             Fill::One(_) | Fill::Parity(_) | Fill::Wythoff(_) | Fill::WholeFace(_) => Vec::new(),
         };
-        let walls = domain.sides().iter().map(|&side| Wall::new(side)).collect();
+        let walls = Wall::all(domain);
         let ring = ring_of(domain, &options)?;
         let renderer = Self {
             shown,
@@ -615,11 +611,7 @@ impl Renderer {
     #[must_use]
     pub fn locate(&self, position: DVec2, width: u32, height: u32) -> Option<Location> {
         let mut sides = Vec::new();
-        let Unfolded {
-            result,
-            lengths,
-            entered,
-        } = self.folded(position, &mut sides)?;
+        let (result, lengths) = self.folded(position, &mut sides)?;
         let point = result.point();
         let (colour, picture) = match &self.options.fill {
             Fill::One(_) => (0, self.mask_position(point, width, height)),
@@ -627,17 +619,27 @@ impl Renderer {
                 usize::from(!result.reversals().is_multiple_of(2)),
                 self.mask_position(point, width, height),
             ),
-            Fill::Cosets(fill) => (fill.coset(&sides), self.mask_position(point, width, height)),
+            Fill::Cosets(fill) => (
+                self.coset(fill, &sides, lengths),
+                self.mask_position(point, width, height),
+            ),
             Fill::Wythoff(fill) => (fill.wythoff().face_of(point), None),
             Fill::WholeFace(fill) => {
                 let face = fill.wythoff().face_of(point);
-                fill.position(face, &sides, point, width, height)
+                fill.position(
+                    self.first_coset(lengths),
+                    face,
+                    &sides,
+                    point,
+                    width,
+                    height,
+                )
             }
         };
         Some(Location::new(
             u32::try_from(colour).unwrap_or(u32::MAX),
             picture,
-            self.tile(point, &sides[entered..], lengths),
+            self.tile(point, &sides, lengths),
         ))
     }
 
@@ -772,33 +774,42 @@ impl Renderer {
         for (row, bytes) in (first_row..).zip(coverage.chunks_exact_mut(width)) {
             for (column, byte) in (0..).zip(bytes) {
                 let centre = DVec2::new(f64::from(column) + 0.5, f64::from(row) + 0.5);
-                let shown = self.folded(centre, &mut sides).and_then(|found| {
-                    self.tile(found.result.point(), &sides[found.entered..], found.lengths)
-                });
+                let shown = self
+                    .folded(centre, &mut sides)
+                    .and_then(|(result, lengths)| self.tile(result.point(), &sides, lengths));
                 *byte = u8::from(shown == Some(tile));
             }
         }
         Ok(())
     }
 
-    fn folded(&self, position: DVec2, sides: &mut Vec<u8>) -> Option<Unfolded> {
+    fn folded(&self, position: DVec2, sides: &mut Vec<u8>) -> Option<(Fold, u32)> {
         let lift = self.screen.point_at_pixel(position)?;
-        self.enter(&lift, sides);
-        let entered = sides.len();
+        sides.clear();
         let (result, _) = self.fold(&lift, |side| sides.push(side_byte(side)));
-        result.converged().then_some(Unfolded {
-            result,
-            lengths: lift.lengths,
-            entered,
-        })
+        result.converged().then_some((result, lift.lengths))
     }
 
-    fn tile(&self, point: DVec3, sides: &[u8], lengths: i32) -> Option<Tile> {
+    fn coset(&self, fill: &CosetFill, sides: &[u8], lengths: u32) -> usize {
+        let coset = fill.coset(sides);
+        match &self.ring {
+            Some(path) => path.moved(lengths, coset),
+            None => coset,
+        }
+    }
+
+    fn first_coset(&self, lengths: u32) -> u32 {
+        self.ring
+            .as_ref()
+            .map_or(0, |path| path.first_coset(lengths))
+    }
+
+    fn tile(&self, point: DVec3, sides: &[u8], lengths: u32) -> Option<Tile> {
         let mark = self.tiling.mark(point)?;
         Some(self.on_ring(self.tiles.tile(mark, sides), lengths))
     }
 
-    fn on_ring(&self, tile: Tile, lengths: i32) -> Tile {
+    fn on_ring(&self, tile: Tile, lengths: u32) -> Tile {
         match self.ring() {
             Some(ring) => tile.within_one_repeat(ring, lengths),
             None => tile,
@@ -853,7 +864,7 @@ impl Renderer {
         };
         let (result, tangents) = match &self.options.fill {
             Fill::Cosets(_) | Fill::WholeFace(_) => {
-                self.enter(&lift, sides);
+                sides.clear();
                 self.fold(&lift, |side| sides.push(side_byte(side)))
             }
             Fill::One(_) | Fill::Parity(_) | Fill::Wythoff(_) => self.fold(&lift, |_| {}),
@@ -861,7 +872,7 @@ impl Renderer {
         stats.folds = stats.folds.saturating_add(u64::from(result.steps()));
         stats.largest_fold = stats.largest_fold.max(result.steps());
         let colour = if result.converged() {
-            self.converged_colour(result, tangents, sides)
+            self.converged_colour(result, tangents, sides, lift.lengths)
         } else {
             stats.unconverged = stats.unconverged.saturating_add(1);
             self.options.border_colour
@@ -869,13 +880,6 @@ impl Renderer {
         match (lift.normal, self.options.shading) {
             (Some(normal), Shading::Phong) => shade(colour.linear(), normal, self.options.light),
             (Some(_), Shading::Flat) | (None, _) => colour.linear(),
-        }
-    }
-
-    fn enter(&self, lift: &Lift, sides: &mut Vec<u8>) {
-        sides.clear();
-        if let Some(path) = &self.ring {
-            path.enter(lift.lengths, sides);
         }
     }
 
@@ -890,14 +894,26 @@ impl Renderer {
         )
     }
 
-    fn converged_colour(&self, result: Fold, tangents: [DVec3; 2], sides: &[u8]) -> Colour {
+    fn converged_colour(
+        &self,
+        result: Fold,
+        tangents: [DVec3; 2],
+        sides: &[u8],
+        lengths: u32,
+    ) -> Colour {
         match &self.options.fill {
             Fill::Wythoff(fill) => match self.face(fill.wythoff(), result.point(), tangents) {
                 Some(face) => fill.colour(face),
                 None => self.options.border_colour,
             },
             Fill::WholeFace(fill) => match self.face(fill.wythoff(), result.point(), tangents) {
-                Some(face) => fill.value(face, sides, result.point(), self.options.background),
+                Some(face) => fill.value(
+                    self.first_coset(lengths),
+                    face,
+                    sides,
+                    result.point(),
+                    self.options.background,
+                ),
                 None => self.options.border_colour,
             },
             Fill::One(_) | Fill::Parity(_) | Fill::Cosets(_)
@@ -913,7 +929,9 @@ impl Renderer {
                     *odd
                 }
             }
-            Fill::Cosets(fill) => self.coset_colour(fill.coset(sides), result.point()),
+            Fill::Cosets(fill) => {
+                self.coset_colour(self.coset(fill, sides, lengths), result.point())
+            }
         }
     }
 
@@ -954,14 +972,6 @@ impl Renderer {
             } => on_intrinsic_border(covectors, point, half_width, distance),
         }
     }
-}
-
-#[expect(
-    clippy::expect_used,
-    reason = "a domain is a polygon of at most eight corners or two copies of one, so it has far fewer than 256 sides"
-)]
-fn side_byte(side: usize) -> u8 {
-    u8::try_from(side).expect("internal error: a side number of a domain fits a byte")
 }
 
 const AMBIENT: f64 = 0.25;
@@ -1618,7 +1628,7 @@ mod tests {
             let mut worst = String::new();
             for (domain_index, (text, domain)) in domains.iter().enumerate() {
                 let before = differing;
-                let walls: Vec<Wall> = domain.sides().iter().map(|&side| Wall::new(side)).collect();
+                let walls = Wall::all(domain);
                 let covectors: Vec<_> = walls
                     .iter()
                     .map(|wall| vector(wall.covector().to_array()))
@@ -1745,7 +1755,7 @@ mod tests {
     ) -> PlaneBorders {
         let pixel = screen_map.pixel();
         let mut borders = PlaneBorders::default();
-        let walls: Vec<Wall> = domain.sides().iter().map(|&side| Wall::new(side)).collect();
+        let walls = Wall::all(domain);
         let covectors: Vec<_> = walls
             .iter()
             .map(|wall| vector(wall.covector().to_array()))
@@ -2197,7 +2207,7 @@ mod tests {
             .iter()
             .map(|&text| {
                 let domain = domain(text);
-                let walls: Vec<Wall> = domain.sides().iter().map(|&side| Wall::new(side)).collect();
+                let walls = Wall::all(&domain);
                 let pairings: Vec<_> = domain.sides().iter().map(|side| side.pairing()).collect();
                 (text, walls, pairings, domain.centre())
             })
@@ -2629,7 +2639,7 @@ mod tests {
                 let Fill::WholeFace(fill) = &renderer.options.fill else {
                     panic!("the fill is not a whole-face fill");
                 };
-                fill.value(0, sides, point, renderer.options.background)
+                fill.value(0, 0, sides, point, renderer.options.background)
                     .linear()
             },
         );

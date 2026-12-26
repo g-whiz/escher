@@ -117,7 +117,7 @@ pub struct Tile {
 }
 
 impl Tile {
-    pub(crate) fn within_one_repeat(self, ring: Ring, lengths: i32) -> Self {
+    pub(crate) fn within_one_repeat(self, ring: Ring, lengths: u32) -> Self {
         Self {
             point: ring.within_one_repeat(self.point, lengths),
             ..self

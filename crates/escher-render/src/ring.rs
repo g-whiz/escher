@@ -3,11 +3,11 @@ use core::num::{NonZeroU8, NonZeroU32};
 
 use escher_domain::FundamentalDomain;
 use escher_geometry::hyperbolic::{ORIGIN, boost, covector, distance, form, inverse};
-use escher_group::{CosetTable, Letter};
+use escher_group::CosetTable;
 use glam::{DMat3, DVec3};
 
 use crate::error::{Error, Result};
-use crate::fold::{PointSize, Wall, fold_carrying};
+use crate::fold::{PointSize, Wall, fold_carrying, side_byte};
 use crate::options::DEFAULT_FOLD_CAP;
 use crate::screen::ACCURATE_DISTANCE;
 
@@ -101,7 +101,7 @@ impl Ring {
         TAU * self.first_corner / (f64::from(self.repeats.get()) * self.closing_length())
     }
 
-    pub(crate) fn within_one_repeat(self, point: DVec3, lengths: i32) -> DVec3 {
+    pub(crate) fn within_one_repeat(self, point: DVec3, lengths: u32) -> DVec3 {
         let along = form(self.frame.x_axis, point) / -form(self.frame.z_axis, point);
         let own = (along.atanh() / self.length - HALF_TURN_SLACK).round();
         if !own.is_finite() {
@@ -124,7 +124,7 @@ impl Ring {
 #[derive(Clone, Debug)]
 pub(crate) struct RingPath {
     ring: Ring,
-    sides: Vec<u8>,
+    powers: Vec<Vec<u32>>,
 }
 
 impl RingPath {
@@ -178,7 +178,7 @@ impl RingPath {
                 frame: DMat3::from_cols(along, normal, nearest),
                 first_corner: form(along, line_frame(domain, index).z_axis).asinh(),
             },
-            sides: closing.repeat.sides,
+            powers: closing.powers,
         })
     }
 
@@ -186,11 +186,23 @@ impl RingPath {
         self.ring
     }
 
-    pub(crate) fn enter(&self, lengths: i32, sides: &mut Vec<u8>) {
-        let to_close = i64::from(self.ring.lengths_to_close.get());
-        for _ in 0..i64::from(lengths).rem_euclid(to_close) {
-            sides.extend_from_slice(&self.sides);
-        }
+    pub(crate) fn moved(&self, lengths: u32, coset: usize) -> usize {
+        self.powers
+            .get(self.power(lengths))
+            .map_or(coset, |cosets| {
+                usize::try_from(cosets[coset]).unwrap_or(usize::MAX)
+            })
+    }
+
+    pub(crate) fn first_coset(&self, lengths: u32) -> u32 {
+        let inverse = self.powers.len() - self.power(lengths);
+        self.powers
+            .get(inverse % self.powers.len().max(1))
+            .map_or(0, |cosets| cosets[0])
+    }
+
+    fn power(&self, lengths: u32) -> usize {
+        usize::try_from(lengths % self.ring.lengths_to_close).unwrap_or(usize::MAX)
     }
 }
 
@@ -222,6 +234,7 @@ struct Closing {
     side: usize,
     repeat: Repeat,
     lengths: NonZeroU32,
+    powers: Vec<Vec<u32>>,
 }
 
 impl Closing {
@@ -241,7 +254,7 @@ impl<'a> Walk<'a> {
     fn new(domain: &'a FundamentalDomain) -> Self {
         Self {
             domain,
-            walls: domain.sides().iter().map(|&side| Wall::new(side)).collect(),
+            walls: Wall::all(domain),
             farthest: domain
                 .vertices()
                 .iter()
@@ -266,22 +279,24 @@ impl<'a> Walk<'a> {
             side: index,
             repeat,
             lengths: NonZeroU32::MIN,
+            powers: Vec::new(),
         };
         let Some(table) = table else {
             return Ok(closing);
         };
-        let moved = moved_cosets(table, &closing.repeat.sides);
-        let mut cosets = moved.clone();
-        while (0..).zip(&cosets).any(|(coset, &image)| coset != image) {
+        let mut cosets = moved_cosets(table, &[]);
+        loop {
+            closing.powers.push(cosets);
+            let word = closing.repeat.sides.repeat(closing.powers.len());
+            cosets = moved_cosets(table, &word);
+            if cosets == closing.powers[0] {
+                return Ok(closing);
+            }
             closing.lengths = closing.lengths.saturating_add(1);
             if !fits(closing.length()) {
                 return Err(Obstacle::Fill);
             }
-            for coset in &mut cosets {
-                *coset = moved[*coset];
-            }
         }
-        Ok(closing)
     }
 
     fn repeat(&self, index: usize) -> Option<Repeat> {
@@ -305,7 +320,7 @@ impl<'a> Walk<'a> {
                 point * offset.cosh() - normal * offset.sinh(),
                 [normal, point],
                 DEFAULT_FOLD_CAP,
-                |side| sides.extend(u8::try_from(side)),
+                |side| sides.push(side_byte(side)),
             );
             if !fold.converged() {
                 return None;
@@ -363,17 +378,9 @@ fn mismatch(start: DMat3, normal: DVec3) -> f64 {
     clippy::expect_used,
     reason = "the renderer checks that the table fits the domain, so every side of the domain is a generator of the table"
 )]
-fn moved_cosets(table: &CosetTable, sides: &[u8]) -> Vec<usize> {
+fn moved_cosets(table: &CosetTable, sides: &[u8]) -> Vec<u32> {
     (0..table.index())
-        .map(|coset| {
-            sides
-                .iter()
-                .rev()
-                .try_fold(u32::try_from(coset).ok()?, |coset, &side| {
-                    table.image(coset, Letter::inverse_of(side))
-                })
-                .and_then(|coset| usize::try_from(coset).ok())
-        })
+        .map(|coset| table.image_by_sides(u32::try_from(coset).ok()?, sides))
         .collect::<Option<_>>()
         .expect("internal error: every side sequence of the domain moves each coset to a coset")
 }
@@ -389,6 +396,7 @@ impl RingPath {
 
 #[cfg(test)]
 mod tests {
+    use core::f64::consts::TAU;
     use core::num::NonZeroU8;
 
     use escher_domain::{FundamentalDomain, Orientation};
@@ -398,13 +406,13 @@ mod tests {
     };
     use glam::{DMat3, DVec2};
 
-    use super::{LARGEST_MISMATCH, ROUNDING, RingPath, Walk, line_frame, mismatch};
+    use super::{LARGEST_MISMATCH, ROUNDING, Ring, RingPath, Walk, line_frame, mismatch};
     use crate::colour::{Colour, CosetFill, Fill, Paint};
     use crate::golden_images::{
         ALLOWED_PIXELS, DUAL, GOLDEN_COSET_FILL, POLYGON_DOMAINS, REGULAR, arrangements_with,
         domain_with_settings, face_picture, golden_colouring, image_paints, least_arrangements,
-        reference_walls, renderer, rotation_text, several_firsts, text, whole_face,
-        whole_face_fill, wythoff, wythoff_fill,
+        reference_walls, rotation_text, several_firsts, text, whole_face, whole_face_fill, wythoff,
+        wythoff_fill,
     };
     use crate::options::{HyperbolicModel, RenderOptions};
     use crate::renderer::Renderer;
@@ -600,17 +608,22 @@ mod tests {
         scenes
     }
 
-    fn ring_renderer(domain: &FundamentalDomain, fill: Fill, repeats: Option<u8>) -> Renderer {
+    fn ring_renderer(
+        domain: &FundamentalDomain,
+        fill: Fill,
+        side: Option<u32>,
+        repeats: Option<u8>,
+    ) -> Option<Renderer> {
         let options = RenderOptions::builder(fill)
             .size(240, 240)
             .samples(1)
             .model(HyperbolicModel::Ring {
-                side: None,
+                side,
                 repeats: repeats.and_then(NonZeroU8::new),
             })
             .build();
         match options {
-            Ok(options) => renderer(domain, options),
+            Ok(options) => Renderer::new(domain, options).ok(),
             Err(error) => panic!("{error}"),
         }
     }
@@ -619,8 +632,9 @@ mod tests {
     fn image_does_not_depend_on_the_place_of_the_cut() {
         for (name, domain, fill) in scenes() {
             for repeats in [None, Some(1)] {
-                let original = ring_renderer(&domain, fill.clone(), repeats);
-                let Some(ring) = original.ring() else {
+                let Some((original, ring)) = ring_renderer(&domain, fill.clone(), None, repeats)
+                    .and_then(|original| Some((original.clone(), original.ring()?)))
+                else {
                     panic!("{name} has no ring");
                 };
                 let (expected, stats) = original.render();
@@ -649,45 +663,68 @@ mod tests {
         }
     }
 
-    #[test]
-    fn tiles_and_pictures_agree_on_both_sides_of_every_cut() {
+    fn largest_step_of_a_picture(name: &str, original: &Renderer, ring: Ring) -> (u32, f64) {
         const BESIDE: f64 = 1.0e-9;
-        for (name, domain, fill) in scenes() {
-            let original = ring_renderer(&domain, fill, None);
-            let Some(ring) = original.ring() else {
-                panic!("{name} has no ring");
-            };
-            let path = RingPath::with_cut_moved;
-            let shifted = original
-                .clone()
-                .with_ring_path(|ring_path| path(ring_path, 0.13 * ring.closing_length()));
-            let screen = shifted.home_screen();
-            let hole = (-2.0 * core::f64::consts::TAU
-                / (f64::from(ring.periods().get()) * ring.period()))
-            .exp();
-            let (mut compared, mut worst) = (0, 0.0_f64);
-            for cut in 0..ring.periods().get() {
-                let turns = (f64::from(cut) + 0.5) / f64::from(ring.periods().get());
-                for step in 1..40 {
-                    let radius = hole + (1.0 - hole) * f64::from(step) / 40.0;
-                    let [before, after] = [-BESIDE, BESIDE].map(|beside| {
-                        let angle = core::f64::consts::TAU * turns + beside;
-                        let at = screen.ring_position(DVec2::from_angle(angle) * radius);
-                        shifted.locate(at, 3, 2)
-                    });
-                    let (Some(before), Some(after)) = (before, after) else {
-                        panic!("{name}: no tile beside the cut {cut} at {radius}");
-                    };
-                    assert_eq!(before.colour(), after.colour(), "{name} {cut} {radius}");
-                    assert_eq!(before.tile(), after.tile(), "{name} {cut} {radius}");
-                    if let (Some(first), Some(second)) = (before.picture(), after.picture()) {
+        let by = 0.13 * ring.closing_length();
+        let shifted = original
+            .clone()
+            .with_ring_path(|path: RingPath| path.with_cut_moved(by));
+        let screen = shifted.home_screen();
+        let periods = ring.periods().get();
+        let hole = (-2.0 * TAU / (f64::from(periods) * ring.period())).exp();
+        let (mut compared, mut worst) = (0, 0.0_f64);
+        for cut in 0..periods {
+            let turns = (f64::from(cut) + 0.5) / f64::from(periods);
+            for step in 1..40 {
+                let radius = hole + (1.0 - hole) * f64::from(step) / 40.0;
+                let [before, after] = [-BESIDE, BESIDE].map(|beside| {
+                    let direction = DVec2::from_angle(TAU * turns + beside);
+                    shifted.locate(screen.ring_position(direction * radius), 3, 2)
+                });
+                let (Some(before), Some(after)) = (before, after) else {
+                    panic!("{name}: no tile beside the cut {cut} at {radius}");
+                };
+                assert_eq!(before.colour(), after.colour(), "{name} {cut} {radius}");
+                assert_eq!(before.tile(), after.tile(), "{name} {cut} {radius}");
+                match (before.picture(), after.picture()) {
+                    (Some(first), Some(second)) => {
                         worst = worst.max((first - second).length());
                         compared += 1;
                     }
+                    (None, None) => {}
+                    one => panic!("{name} {cut} {radius}: one side has no picture: {one:?}"),
                 }
             }
-            println!("{name}: {compared} pictures, largest difference {worst:e}");
-            assert!(worst <= 1.0e-4, "{name}: {worst:e}");
         }
+        (compared, worst)
+    }
+
+    #[test]
+    fn tiles_and_pictures_agree_on_both_sides_of_every_cut_for_every_side() {
+        let mut others = 0;
+        for (name, domain, fill) in scenes() {
+            let has_pictures = !matches!(fill, Fill::Wythoff(_));
+            let automatic = ring_renderer(&domain, fill.clone(), None, None)
+                .and_then(|renderer| renderer.ring())
+                .map(Ring::side);
+            assert!(automatic.is_some(), "{name} has no ring");
+            for side in (0..).take(domain.sides().len()) {
+                let Some(original) = ring_renderer(&domain, fill.clone(), Some(side), None) else {
+                    assert_ne!(Some(side), automatic, "{name}");
+                    continue;
+                };
+                let Some(ring) = original.ring() else {
+                    panic!("{name} has no ring");
+                };
+                assert_eq!(ring.side(), side, "{name}");
+                let (compared, worst) = largest_step_of_a_picture(&name, &original, ring);
+                println!("{name}, side {side}: {compared} pictures, largest difference {worst:e}");
+                assert!(worst <= 1.0e-4, "{name}: {worst:e}");
+                assert_eq!(compared > 0, has_pictures, "{name}: {compared}");
+                others += u32::from(Some(side) != automatic);
+            }
+        }
+        println!("{others} rings around a side that is not the automatic one");
+        assert!(others > 20, "{others}");
     }
 }

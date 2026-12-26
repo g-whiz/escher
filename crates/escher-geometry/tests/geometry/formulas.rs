@@ -948,9 +948,12 @@ fn disk_from_ring_is_within_its_bounds_of_the_reference() {
         let Some((disk, jacobian, number)) = disk_from_ring(position, period, repeats) else {
             panic!("{position} lies outside the ring of {count} repeats of {period}");
         };
+        assert!(number < count, "{number} {count}");
         let nearest = f64::from(count) * turns;
+        let around = ((nearest - f64::from(number)) / f64::from(count)).round();
+        let unwrapped = f64::from(number) + around * f64::from(count);
         assert!(
-            (nearest - f64::from(number)).abs() <= 0.5 + 1.0e-9,
+            (nearest - unwrapped).abs() <= 0.5 + 1.0e-9,
             "{nearest} {number}"
         );
         numbers.insert(number);
@@ -963,7 +966,7 @@ fn disk_from_ring_is_within_its_bounds_of_the_reference() {
                 reference.atan(&div(&sub(&radius, x), y))
             };
             let turns = div(&mul(&int(2 * count), &half_angle), &two_pi);
-            let along = mul(&num(period), &sub(&turns, &num(f64::from(number))));
+            let along = mul(&num(period), &sub(&turns, &num(unwrapped)));
             let factor = div(&mul(&int(count), &num(period)), &two_pi);
             let across = sub(
                 &sub(&int(0), &mul(&factor, &reference.ln(&radius))),

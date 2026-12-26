@@ -773,7 +773,14 @@ proptest! {
         prop_assert_eq!(disk_from_band(position).is_some(), in_band);
         for repeats in [NonZeroU32::MIN, NonZeroU32::MAX] {
             black_box(disk_from_ring(position, scalar, repeats));
-            black_box(disk_from_ring(position, 1.0, repeats));
+            let found = disk_from_ring(position, 1.0, repeats);
+            if !position.is_finite() || position == DVec2::ZERO || position.length() >= 1.0 {
+                prop_assert!(found.is_none(), "{position} {repeats}: {found:?}");
+            }
+            if let Some((disk, _, number)) = found {
+                prop_assert!(disk.length() < 1.0 + 1.0e-12, "{disk}");
+                prop_assert!(number < repeats.get(), "{number} {repeats}");
+            }
         }
         let in_klein = 1.0 - position.length_squared() > 0.0;
         prop_assert_eq!(disk_from_klein(position).is_some(), in_klein);

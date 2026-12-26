@@ -680,8 +680,9 @@ pub fn disk_from_band(position: DVec2) -> Option<(DVec2, DMat2)> {
 /// position, or [`None`] for a position outside the ring.
 ///
 /// Use it to draw a pattern of the hyperbolic plane that repeats along a
-/// geodesic. The ring is the band of [`disk_from_band`], cut to `repeats`
-/// repeats of the pattern and bent until its two ends meet. The parameter
+/// geodesic, a straight line of the hyperbolic plane. The ring is the band of
+/// [`disk_from_band`], cut to `repeats` repeats of the pattern and bent until
+/// its two ends meet. The parameter
 /// `period` is the length of one repeat along the first axis of the band,
 /// which is `2 / pi` times the hyperbolic length of the translation that
 /// carries the pattern onto itself. The function cannot know whether the
@@ -697,14 +698,15 @@ pub fn disk_from_band(position: DVec2) -> Option<(DVec2, DMat2)> {
 ///
 /// The disk position lies within half a repeat of the centre of the disk along
 /// the axis, because a position far along the band would lose its digits. The
-/// third result is the number of repeats, counted counterclockwise from the
-/// one about the positive first axis, that this left out. Where only a
-/// multiple of the repeat also keeps the colours of the pattern, it tells
-/// which copy the position shows.
+/// third result is the number of the repeat that holds the position, from 0 for
+/// the one about the positive first axis, counterclockwise to one less than
+/// `repeats`. Where only a multiple of the repeat also keeps the colours of
+/// the pattern, it tells which copy the position shows.
 ///
 /// The Jacobian, the matrix of the partial derivatives of the map, has the
 /// derivative in `position.x` as its first column and the derivative in
-/// `position.y` as its second, and the map is holomorphic. The result is
+/// `position.y` as its second. The map is holomorphic, which means that it
+/// only turns and scales a small neighbourhood of each position. The result is
 /// [`None`] exactly when the band position is outside the band, which includes
 /// the position `0` and a NaN or infinite coordinate.
 ///
@@ -730,7 +732,7 @@ pub fn disk_from_ring(
     position: DVec2,
     period: f64,
     repeats: NonZeroU32,
-) -> Option<(DVec2, DMat2, i32)> {
+) -> Option<(DVec2, DMat2, u32)> {
     let repeats = f64::from(repeats.get());
     let turns = repeats * position.y.atan2(position.x) / TAU;
     let whole = turns.round();
@@ -740,10 +742,11 @@ pub fn disk_from_ring(
     let derivative = Complex64::new(0.0, -scale) / Complex64::new(position.x, position.y);
     #[expect(
         clippy::cast_possible_truncation,
-        reason = "the value is a whole number of at most half the repeats, which fits an i32"
+        clippy::cast_sign_loss,
+        reason = "the remainder is a whole number from 0 to one less than the repeats, which are a u32"
     )]
-    let whole = whole as i32;
-    Some((disk, jacobian * holomorphic_jacobian(derivative), whole))
+    let number = whole.rem_euclid(repeats) as u32;
+    Some((disk, jacobian * holomorphic_jacobian(derivative), number))
 }
 
 /// Returns the position in the Poincare disk of a position of the Klein disk
@@ -1226,13 +1229,13 @@ mod tests {
             let Some((expected, _, 0)) = disk_from_ring(start, 1.5, repeats) else {
                 panic!("the start lies outside the ring");
             };
-            for number in 1..count / 2 {
+            for number in 1..count {
                 let turn = DVec2::from_angle(f64::from(number) * share);
                 let Some((found, _, lengths)) = disk_from_ring(turn.rotate(start), 1.5, repeats)
                 else {
                     panic!("the copy {number} lies outside the ring");
                 };
-                assert_eq!(u32::try_from(lengths), Ok(number));
+                assert_eq!(lengths, number);
                 assert!((found - expected).length() < 1.0e-11, "{count} {number}");
             }
         }
