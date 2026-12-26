@@ -25,6 +25,9 @@ slint.workspace = true
 [build-dependencies]
 slint-build.workspace = true
 
+[target.'cfg(windows)'.build-dependencies]
+winresource.workspace = true
+
 [dev-dependencies]
 escher-reference.workspace = true
 i-slint-backend-testing.workspace = true
