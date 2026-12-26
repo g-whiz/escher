@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Status | Living document |
-| Date | 2026-12-25 |
+| Date | 2026-12-26 |
 | Applies to | The root `README.md`, and the `README.md` of each crate once a crate has its own |
 
 ## 1. Scope
@@ -29,7 +29,7 @@ The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "S
 - home: The one place where a fact is stated in full.
 - pointer: One sentence that names a fact and links to its home.
 - alert: A block quote that starts with a marker such as `> [!WARNING]`, which GitHub and crates.io render as a highlighted box.
-- status notice: The alert that states the status of the project or a crate.
+- status notice: The alert that states the status of a crate in its crate README.
 - hosted API documentation: A rustdoc site that a workflow builds from each release tag. The repository has none, and the change that makes the first publication of a crate decides its host and address.
 
 ## 3. Readers and Purpose
@@ -50,18 +50,18 @@ Table 1. Where each fact lives.
 
 | Fact | Home | Elsewhere |
 | --- | --- | --- |
-| The status of the project: a proof of concept, nothing published, and commands, options, and output that can change in any commit | Section `Status` of the root README | From the first publication of a crate, the status notice of its crate README (Section 6.3) |
+| The status of the project: the latest release, what is not published, and what can change in a later version | Section `Status` of the root README | From the first publication of a crate, the status notice of its crate README (Section 6.3) |
 | Every command, option, output line, diagnostic, and exit status of `escher` | `docs/design/cli.md` | Commands and their output as examples in `Command-Line Tool` and `Command-Line Examples` of the root README, and a link in `Documentation` |
 | The behaviour of the window, with its controls, keys, limits, and messages | `docs/design/gui.md` | `Getting Started` and `Using the Window` of the root README, as steps for a task and as facts that the window itself does not explain |
 | The signatures that have a fundamental domain, and the shape parameters of each with their ranges and defaults | `docs/design/domain.md` | `Supported Signatures` of the root README, as a table by geometry with examples and the limits on corner orders, and a list of the signatures that take each shape parameter, without ranges or defaults |
-| Minimum supported Rust version (MSRV) | `Requirements` of the root README, matching `rust-version` in the workspace manifest | None |
+| Minimum supported Rust version (MSRV) | `Getting Started` of the root README, under `Building From Source`, matching `rust-version` in the workspace manifest | None |
 | Supported operating systems | `Requirements` of the root README | From the first publication of a crate, `Requirements` of its crate README states only what differs for it |
 | Licence of the project | `Licence` of the root README, matching the `license` field of the workspace manifest | From the first publication of a crate, `Licence` of its crate README |
 | The API, errors, and Cargo features of a library crate | Crate-level and item documentation of the crate | None |
 | How the crates are built and why | Design documents under `docs/design/` | A link in `Documentation` of the root README |
 | The mathematics that the code implements, with its sources | Research documents under `docs/research/` | A link in `Documentation` of the root README |
 | The rules of the repository for contributors | `AGENTS.md` | A link in `Documentation` of the root README |
-| Changes between releases | From the first publication of a crate, the GitHub release of each tag | None |
+| Changes between releases | The GitHub release of each tag | None |
 
 ### 4.2. Pointers
 
@@ -91,11 +91,11 @@ Table 2. Sections of the root README.
 | --- | --- | --- | --- |
 | 1 | `# Escher` | Required | The title, optionally followed by the badge of Section 8.6 |
 | 2 | None | Required | The opening paragraph of Section 5.2, with the image of the window (RDM-29) |
-| 3 | `## Status` | Required | The status notice of Section 5.3 |
-| 4 | `## Requirements` | Required | The MSRV, what the first build downloads, the supported platforms, and what `escher-gui` needs beyond them |
+| 3 | `## Status` | Required | The status of Section 5.3 |
+| 4 | `## Requirements` | Required | The supported platforms, and what `escher-gui` needs beyond them |
 | 5 | `## Getting Started` | Required | The first step of Section 5.5 |
 | 6 | `## Using the Window` | Required | One subsection for each task of the window, with what the window itself does not explain |
-| 7 | `## Command-Line Tool` | Required | How to build `escher`, and its first render (Section 5.5) |
+| 7 | `## Command-Line Tool` | Required | Where `escher` is, how to build it, and its first render (Section 5.5) |
 | 8 | `## Command-Line Examples` | Optional | Commands of `escher` in the form that RDM-23 gives, each with the output that RDM-19 allows or the image that RDM-29 requires |
 | 9 | `## Supported Signatures` | Required | The summary of the signatures and shape parameters that Table 1 allows |
 | 10 | `## Crates` | Required | The table of Section 5.4 |
@@ -116,9 +116,9 @@ Escher is an application for artists that makes symmetric tilings from your own 
 
 ### 5.3. Status
 
-RDM-7. The section `Status` MUST hold one alert of type `WARNING` that states that Escher is a proof of concept, that no crate or binary is published, and that the commands, options, and output can change in any commit. A visitor who expects a stable tool otherwise builds a script on output that the next commit changes.
+RDM-7. The section `Status` MUST name the latest release, and MUST state on which systems nobody has tried it by hand, that no library crate is published, and that the commands, options, and output of `escher` can change in a later version. A visitor who expects a stable tool otherwise builds a script on output that the next version changes.
 
-From the first publication of a crate, the alert also states that the published crates are pre-releases and that a dependent names the full pre-release version, such as `"0.2.0-alpha.1"`. Cargo matches a pre-release only from a requirement that names a pre-release, so a dependent who writes `"0.2"` gets a resolution error.
+From the first publication of a crate, the section also states that the published crates are pre-releases and that a dependent names the full pre-release version, such as `"0.2.0-alpha.1"`. Cargo matches a pre-release only from a requirement that names a pre-release, so a dependent who writes `"0.2"` gets a resolution error.
 
 ### 5.4. Crates
 
@@ -128,7 +128,7 @@ The rows start with the programs that a visitor runs, `escher-gui` and then `esc
 
 ### 5.5. Getting Started
 
-RDM-9. The section `Getting Started` MUST show, as commands in a `sh` block, how to download and start `escher-gui`, and MUST then lead to an exported image with the reader's own picture on the tiles. The section `Command-Line Tool` MUST show in the same form how to build `escher` from a clone, and one command that renders a first image. A visitor who cannot try a program from the page has no way to judge whether it fits. From the first publication of `escher-cli`, the section `Command-Line Tool` also shows the command that installs the published tool with its full version.
+RDM-9. The section `Getting Started` MUST show how to download the latest release and open `escher-gui` on each supported system, including the way past a warning of the system, which RDM-4 would otherwise keep out. It MUST then lead to an exported image with the reader's own picture on the tiles, and only after that show how to check the download and how to build from source. The section `Command-Line Tool` MUST say where the download holds `escher`, and MUST show, as commands in a `sh` block, how to build it from a clone, and one command that renders a first image. A visitor who cannot try a program from the page has no way to judge whether it fits. From the first publication of `escher-cli`, the section `Command-Line Tool` also shows the command that installs the published tool with its full version.
 
 Checked by: judgement, for Sections 5.1 to 5.5. A tool could check the headings and their order, but no configured tool does.
 
@@ -214,11 +214,11 @@ A README example that no build compiles goes stale with the next change to the A
 
 RDM-21. A crate MUST NOT use a README as its crate-level documentation, such as with `#![doc = include_str!("../README.md")]`. The two pages serve different readers with different link forms: a README needs absolute URLs and visible example lines, while crate-level documentation needs intra-doc links and the sections of Section 7.4 of the writing guide. The checkers of that guide also do not read documentation written as a `#[doc]` attribute, so their enforced rules would become judgement rules.
 
-RDM-22. The root README MUST NOT hold a Rust code block, because no crate includes it, so nothing compiles that code. It holds `sh`, `text`, and `toml` blocks only.
+RDM-22. The root README MUST NOT hold a Rust code block, because no crate includes it, so nothing compiles that code. It holds `sh`, `powershell`, `text`, and `toml` blocks only.
 
 ### 7.3. Commands
 
-RDM-23. Every command in a README MUST be exact, in a `sh` block, with a lead-in that says what it does and the directory it runs from. A block of several commands MAY instead have one lead-in that names the directory, with a comment line above each command that says what it does. A section of several commands MAY name the directory once, in the lead-in of the section. An author MUST run every command that a change adds or alters before the change is done, because no tool runs README commands and a reader runs them as written.
+RDM-23. Every command in a README MUST be exact, in a `sh` block, or in a `powershell` block for a command that only Windows has, with a lead-in that says what it does and the directory it runs from. A block of several commands MAY instead have one lead-in that names the directory, with a comment line above each command that says what it does. A section of several commands MAY name the directory once, in the lead-in of the section. An author MUST run every command that a change adds or alters before the change is done, because no tool runs README commands and a reader runs them as written.
 
 A signature that contains `*`, `(`, or `)` is in single quotes in every command, because a POSIX shell treats these characters as special and would otherwise pass other arguments to `escher`.
 
@@ -255,7 +255,7 @@ RDM-26. A README MAY link to a heading of the same page with `#<anchor>` and to 
 
 ### 8.4. Alerts
 
-RDM-27. A README MUST use an alert for its status notice and MAY use one more alert, only for a fact whose omission harms the reader. GitHub and crates.io both render alerts [CRATESIO-MD], and a page with many alerts teaches the reader to skip them.
+RDM-27. A README MUST use an alert for the status notice of a crate README and MAY use one more alert, only for a fact whose omission harms the reader. GitHub and crates.io both render alerts [CRATESIO-MD], and a page with many alerts teaches the reader to skip them.
 
 ### 8.5. HTML
 
@@ -281,7 +281,7 @@ Checked by: judgement, for Sections 8.1 to 8.6. A tool could check absolute URLs
 
 RDM-31. A README MUST NOT contain any of these items, because each goes stale with the next change, and from the first publication of a crate a published copy stays stale until the next release:
 
-- Progress records, as Section 3.6 of the writing guide defines them. The status notice of RDM-7 and the summary of `Supported Signatures` state what a user can do now, and they are not progress records.
+- Progress records, as Section 3.6 of the writing guide defines them. The section `Status` of RDM-7 and the summary of `Supported Signatures` state what a user can do now, and they are not progress records.
 - A changelog, which belongs in the GitHub release of each tag.
 - API reference material, which belongs in the crate documentation.
 - Marketing adjectives, such as the promotional adjectives of `docs/avoiding-claudelish.md` and `simple`, `easy`, `modern`, and `production-ready`. A README states a property as a fact the reader can check.
