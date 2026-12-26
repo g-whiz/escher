@@ -4,8 +4,8 @@ use core::num::NonZeroU8;
 use escher_domain::FundamentalDomain;
 use escher_group::Colouring;
 use escher_reference::{
-    Reference, Vector, add, cross, difference, div, dot, form, int, mul, normalize, num, scale,
-    sqrt, squared_modulus, sub, vector,
+    Reference, Vector, add, cross, difference, disk_to_hyperboloid, div, dot, form, int, modulus,
+    mul, normalize, num, scale, sub, vector,
 };
 use escher_render::{
     BorderUnit, Colour, ErrorKind, Fill, HyperbolicModel, Renderer, Ring, View, WythoffFill,
@@ -17,7 +17,7 @@ use crate::golden_images::{
     renderer, wythoff,
 };
 use crate::locations::{BACKGROUND, Tiling, build, centres, plain, solid};
-use crate::reference::{fold_exact, from_disk_exact};
+use crate::reference::fold_exact;
 
 const RIM: f64 = 15.0 / 16.0;
 
@@ -107,7 +107,7 @@ fn compared_with_the_unbroken_line(
             continue;
         }
         let [x, y] = at.to_array().map(num);
-        let radius = sqrt(&squared_modulus(&[x.clone(), y.clone()]));
+        let radius = modulus(&[x.clone(), y.clone()]);
         let half_angle = reference.atan(&div(&sub(&int(0), &x), &add(&radius, &y)));
         let unit = div(&int(2), &reference.pi());
         let band = [
@@ -120,8 +120,7 @@ fn compared_with_the_unbroken_line(
                 &int(1),
             ),
         ];
-        let [first, second] = reference.band_to_disk(&band);
-        let local = from_disk_exact(&first, &second);
+        let local = disk_to_hyperboloid(&reference.band_to_disk(&band));
         let point: Vector = [0, 1, 2].map(|row| {
             dot(
                 &[

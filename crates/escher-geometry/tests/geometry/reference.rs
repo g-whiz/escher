@@ -1,8 +1,9 @@
 use astro_float_num::BigFloat;
 use escher_reference::{
-    Complex, Matrix, Reference, Vector, add, column, complex_mul, complex_sub, div, dot, form, int,
-    mul, normalize, num, product, rotation_matrix, scale, sqrt, squared_modulus, sub, unit,
+    Complex, Matrix, Reference, Vector, add, column, complex_mul, complex_one, complex_sub, div,
+    dot, form, int, modulus, mul, normalize, num, product, rotation_matrix, scale, sqrt, sub, unit,
 };
+use glam::DVec2;
 
 const STEP_EXPONENT: i32 = -100;
 
@@ -32,6 +33,13 @@ pub(crate) fn epsilon() -> BigFloat {
 
 pub(crate) fn complex(value: [f64; 2]) -> Complex {
     value.map(num)
+}
+
+pub(crate) fn rounded(reference: &mut Reference, value: &Complex) -> DVec2 {
+    DVec2::new(
+        reference.approximate(&value[0]),
+        reference.approximate(&value[1]),
+    )
 }
 
 pub(crate) fn central_jacobian(
@@ -207,12 +215,8 @@ pub(crate) trait ReferenceExt {
 impl ReferenceExt for Reference {
     fn band_scale_factor(&mut self, w: &Complex) -> BigFloat {
         let tanh = self.band_to_disk(w);
-        let one = [int(1), int(0)];
-        let difference = complex_sub(&one, &complex_mul(&tanh, &tanh));
-        mul(
-            &div(&self.pi(), &int(4)),
-            &sqrt(&squared_modulus(&difference)),
-        )
+        let difference = complex_sub(&complex_one(), &complex_mul(&tanh, &tanh));
+        mul(&div(&self.pi(), &int(4)), &modulus(&difference))
     }
 
     fn hyperbolic_wall_distance(&mut self, c: &Vector, x: &Vector) -> BigFloat {

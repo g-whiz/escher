@@ -6,23 +6,12 @@
 use astro_float_num::BigFloat;
 use escher_reference::{
     Complex, Matrix, Reference, Vector, add, apply, cross, difference, disk_to_half_plane,
-    disk_to_klein, div, dot, form, half_plane_to_disk, int, klein_to_disk, max, mul, normalize,
-    num, product, scale, sqrt, sub, unit, vector,
+    disk_to_hyperboloid, disk_to_klein, div, dot, form, half_plane_to_disk, int, klein_to_disk,
+    max, mul, normalize, num, product, scale, sqrt, sub, unit, vector,
 };
 
 pub(crate) fn from_disk(position: [f64; 2]) -> Vector {
-    let [first, second] = position.map(num);
-    from_disk_exact(&first, &second)
-}
-
-pub(crate) fn from_disk_exact(first: &BigFloat, second: &BigFloat) -> Vector {
-    let squared = add(&mul(first, first), &mul(second, second));
-    let denominator = sub(&int(1), &squared);
-    [
-        div(&mul(&int(2), first), &denominator),
-        div(&mul(&int(2), second), &denominator),
-        div(&add(&int(1), &squared), &denominator),
-    ]
+    disk_to_hyperboloid(&position.map(num))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -288,7 +277,9 @@ impl ReferenceExt for Reference {
     }
 
     fn tangents(&mut self, position: [f64; 2], pixel: f64) -> [Vector; 2] {
-        central_differences(self, position, pixel, from_disk_exact)
+        central_differences(self, position, pixel, |first, second| {
+            disk_to_hyperboloid(&[first.clone(), second.clone()])
+        })
     }
 
     fn model_to_disk(&mut self, model: Model, w: &Complex) -> Complex {
@@ -313,10 +304,7 @@ impl ReferenceExt for Reference {
         let step = self.parse("1e-40");
         let half = div(&num(pixel), &mul(&int(2), &step));
         let [first, second] = position.map(num);
-        let mut embed = |w: Complex| {
-            let [z1, z2] = self.model_to_disk(model, &w);
-            from_disk_exact(&z1, &z2)
-        };
+        let mut embed = |w: Complex| disk_to_hyperboloid(&self.model_to_disk(model, &w));
         let mut partial = |ahead: Complex, behind: Complex| {
             let plus = embed(ahead);
             let minus = embed(behind);

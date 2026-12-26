@@ -21,8 +21,9 @@ use crate::reference::{
     euclidean_wall_distance, spherical_wall_sine,
 };
 use escher_reference::{
-    Complex, Reference, Vector, Worst, add, cross, difference, div, dot, error, form as exact_form,
-    int, max, mul, num, scale, sqrt, squared_modulus, sub, unit, vector,
+    Complex, Reference, Vector, Worst, add, cross, difference, disk_to_hyperboloid, div, dot,
+    error, form as exact_form, int, max, modulus, mul, num, scale, sqrt, squared_modulus, sub,
+    unit, vector,
 };
 
 const DISTANCE_SEPARATED_MINIMUM: usize = 8_000;
@@ -768,14 +769,9 @@ fn check_from_disk(worst: &mut Worst, z: DVec2) {
     let Some(computed) = from_disk(z) else {
         panic!("from_disk rejects {z:?}");
     };
-    let (z1, z2) = (num(z.x), num(z.y));
-    let s = add(&mul(&z1, &z1), &mul(&z2, &z2));
-    let d = sub(&int(1), &s);
-    let exact = [
-        div(&mul(&int(2), &z1), &d),
-        div(&mul(&int(2), &z2), &d),
-        div(&add(&int(1), &s), &d),
-    ];
+    let position = complex(z.to_array());
+    let d = sub(&int(1), &squared_modulus(&position));
+    let exact = disk_to_hyperboloid(&position);
     for (value, exact) in computed.to_array().into_iter().zip(&exact) {
         let scale = div(&mul(&epsilon(), &exact.abs()), &d);
         worst.record(&error(value, exact), &scale, || format!("{z:?}"));
@@ -918,7 +914,7 @@ fn check_model_map(model: Model, bounds: &ModelBounds) {
                 jacobians.record(&error(value, exact), &scale, input);
             }
         }
-        let gap = sub(&int(1), &sqrt(&squared_modulus(&complex(disk.to_array()))));
+        let gap = sub(&int(1), &modulus(&complex(disk.to_array())));
         let scale = div(&epsilon(), &gap);
         for (value, exact) in computed.to_array().into_iter().zip(disk.to_array()) {
             trips.record(&error(value, &num(exact)), &scale, input);
@@ -958,7 +954,7 @@ fn disk_from_ring_is_within_its_bounds_of_the_reference() {
         );
         numbers.insert(number);
         let mut exact = |[x, y]: &Complex| {
-            let radius = sqrt(&squared_modulus(&[x.clone(), y.clone()]));
+            let radius = modulus(&[x.clone(), y.clone()]);
             let two_pi = mul(&int(2), &reference.pi());
             let half_angle = if x.is_positive() {
                 reference.atan(&div(y, &add(&radius, x)))

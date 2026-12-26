@@ -296,6 +296,19 @@ pub fn complex_scale(factor: &BigFloat, value: &Complex) -> Complex {
     [mul(factor, &value[0]), mul(factor, &value[1])]
 }
 
+/// Returns the conjugate of a complex number, with the opposite imaginary part.
+#[must_use]
+pub fn conjugate(value: &Complex) -> Complex {
+    [value[0].clone(), value[1].neg()]
+}
+
+/// Returns the modulus of a complex number, the square root of
+/// [`squared_modulus`].
+#[must_use]
+pub fn modulus(value: &Complex) -> BigFloat {
+    sqrt(&squared_modulus(value))
+}
+
 /// Returns the squared modulus of a complex number, the sum of the squares of
 /// its two parts.
 #[must_use]
@@ -303,12 +316,30 @@ pub fn squared_modulus(value: &Complex) -> BigFloat {
     add(&mul(&value[0], &value[0]), &mul(&value[1], &value[1]))
 }
 
-fn complex_one() -> Complex {
+/// Returns the complex number 1.
+#[must_use]
+pub fn complex_one() -> Complex {
     [int(1), int(0)]
 }
 
 fn complex_i() -> Complex {
     [int(0), int(1)]
+}
+
+/// Returns the point `(2x, 2y, 1 + |z|^2) / (1 - |z|^2)` of the hyperboloid
+/// that represents the point `z = x + i y` of the Poincare disk.
+///
+/// The point must lie inside the unit circle. The result has the [`form`]
+/// `-1` with itself.
+#[must_use]
+pub fn disk_to_hyperboloid(z: &Complex) -> Vector {
+    let squared = squared_modulus(z);
+    let denominator = sub(&int(1), &squared);
+    [
+        div(&mul(&int(2), &z[0]), &denominator),
+        div(&mul(&int(2), &z[1]), &denominator),
+        div(&add(&int(1), &squared), &denominator),
+    ]
 }
 
 /// Returns the point `(i w + 1) / (w + i)` of the Poincare disk that
@@ -773,9 +804,10 @@ pub fn not_unicode(start: &str, end: &str) -> OsString {
 #[cfg(test)]
 mod tests {
     use super::{
-        Reference, Vector, Worst, apply, column, cross, difference, div, dot, error, form, int,
-        largest_magnitude, matrix, mul, normalize, not_unicode, num, product, rotation_matrix,
-        sqrt, sub, unit, vector,
+        Reference, Vector, Worst, apply, column, complex_mul, complex_one, conjugate, cross,
+        difference, disk_to_hyperboloid, div, dot, error, form, int, largest_magnitude, matrix,
+        modulus, mul, normalize, not_unicode, num, product, rotation_matrix, sqrt, sub, unit,
+        vector,
     };
 
     fn vector_error(x: &Vector, y: &Vector) -> astro_float_num::BigFloat {
@@ -789,6 +821,16 @@ mod tests {
         let shown = name.to_string_lossy();
         assert!(shown.starts_with("a\u{fffd}"), "{shown}");
         assert!(shown.ends_with("\u{fffd}b.png"), "{shown}");
+    }
+
+    #[test]
+    fn complex_helpers_and_disk_to_hyperboloid_give_exact_values() {
+        let z = [num(0.375), num(-0.5)];
+        assert_eq!(conjugate(&z), [num(0.375), num(0.5)]);
+        assert_eq!(modulus(&z), num(0.625));
+        assert_eq!(complex_mul(&complex_one(), &z), z);
+        let half = [num(0.5), num(-0.5)];
+        assert_eq!(disk_to_hyperboloid(&half), vector([2.0, -2.0, 3.0]));
     }
 
     #[test]

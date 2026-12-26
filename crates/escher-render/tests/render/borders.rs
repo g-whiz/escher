@@ -1,7 +1,9 @@
 use astro_float_num::BigFloat;
 use escher_geometry::hyperbolic::{distance, from_disk, inverse};
 use escher_geometry::{euclidean, spherical};
-use escher_reference::{Reference, Vector, add, int, mul, num, sqrt, sub, vector};
+use escher_reference::{
+    Reference, Vector, add, disk_to_hyperboloid, int, mul, num, sqrt, sub, vector,
+};
 use escher_render::{BorderUnit, Colour, Fill, HyperbolicModel, RenderOptions, Shading, fold};
 use glam::{DVec2, DVec3};
 
@@ -552,11 +554,10 @@ impl Picture {
             Self::Model(map) => {
                 let position = map.position(width, height, column, row);
                 (map.to_disk)(position).and_then(|(disk, _)| from_disk(disk))?;
-                let [first, second] =
-                    reference.model_to_disk(map.exact, &position.to_array().map(num));
+                let disk = reference.model_to_disk(map.exact, &position.to_array().map(num));
                 Some(Centre {
-                    point: reference::from_disk_exact(&first, &second),
-                    rim: Some(rim_distance(reference, &first, &second)),
+                    point: disk_to_hyperboloid(&disk),
+                    rim: Some(rim_distance(reference, &disk[0], &disk[1])),
                 })
             }
             Self::Plane => {

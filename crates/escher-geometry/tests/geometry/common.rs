@@ -10,7 +10,7 @@ use escher_reference::{
 };
 use glam::{DMat2, DMat3, DVec2, DVec3};
 
-use crate::reference::complex;
+use crate::reference::{complex, rounded};
 
 pub(crate) const CASES: usize = 100_000;
 
@@ -626,10 +626,7 @@ impl Model {
             Self::Band => reference.disk_to_band(&z),
             Self::Klein => disk_to_klein(&z),
         };
-        let position = DVec2::new(
-            reference.approximate(&exact[0]),
-            reference.approximate(&exact[1]),
-        );
+        let position = rounded(reference, &exact);
         ModelSample { disk, position }
     }
 
