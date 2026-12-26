@@ -76,6 +76,8 @@ pub(super) fn show(session: &Session, window: &MainWindow) {
     let model = models.position(|&(model, _)| kind(model) == kind(session.model()));
     window.set_model(index(model));
     window.set_ring(is_ring(session.model()));
+    let hint = session.open_ring().and(session.ring_hint());
+    window.set_ring_hint(hint.unwrap_or_default().into());
     let choice = present_lines(session);
     show_list(texts(&choice), &window.get_lines(), |list| {
         window.set_lines(list);

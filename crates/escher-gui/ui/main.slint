@@ -121,6 +121,27 @@ component ToolList inherits ComboBox {
     }
 }
 
+component Banner inherits Rectangle {
+    in property <string> text;
+    background: Palette.background;
+    border-width: 2px;
+    border-radius: 6px;
+    border-color: Palette.accent-background;
+    height: content.preferred-height;
+    content := VerticalLayout {
+        padding: 12px;
+        Text {
+            text: root.text;
+            font-size: 16px;
+            font-weight: 600;
+            color: Palette.foreground;
+            wrap: word-wrap;
+            horizontal-alignment: center;
+            accessible-label: "Hint on the picture: " + self.text;
+        }
+    }
+}
+
 component Hint inherits HorizontalLayout {
     in property <string> input;
     in property <string> effect;
@@ -154,6 +175,7 @@ export component MainWindow inherits Window {
     in property <[string]> models;
     in property <bool> hyperbolic;
     in property <bool> ring;
+    in property <string> ring-hint;
     in property <[string]> repeats;
     in property <[string]> lines;
     in property <bool> away-from-home;
@@ -211,6 +233,8 @@ export component MainWindow inherits Window {
     private property <Panel> open-panel: PanelState.open;
     private property <bool> ball: LookState.ball;
     private property <bool> ring-shown: root.hyperbolic && root.ring;
+    private property <bool> layouts-shown: root.ring-shown && root.lines.length > 2;
+    out property <float> canvas-opacity: root.ring-hint == "" ? 1 : 0.3;
     private property <bool> shape-offered: ShapeState.rows.length > 0;
     private property <int> shape-layouts: ShapeState.layouts;
     private property <int> first-preview-row: TilesState.first-row;
@@ -316,7 +340,11 @@ export component MainWindow inherits Window {
     changed ring-shown => {
         if !root.ring-shown {
             FocusState.end-control("Repeats", Section.toolbar);
-            FocusState.end-control("Line", Section.toolbar);
+        }
+    }
+    changed layouts-shown => {
+        if !root.layouts-shown {
+            FocusState.end-control("Layout", Section.toolbar);
         }
     }
     changed shape-offered => {
@@ -523,14 +551,14 @@ export component MainWindow inherits Window {
                     }
                 }
 
-                Text {
-                    text: "Line through the middle";
+                if root.layouts-shown: Text {
+                    text: "Layout of the ring";
                     accessible-role: none;
                     vertical-alignment: center;
                 }
 
-                ToolList {
-                    name: "Line";
+                if root.layouts-shown: ToolList {
+                    name: "Layout";
                     width: 150px;
                     model: root.lines;
                     current-index <=> root.line;
@@ -606,7 +634,7 @@ export component MainWindow inherits Window {
 
                             Hint {
                                 input: "Drag";
-                                effect: "Move";
+                                effect: root.ring-shown ? "Turn the ring" : "Move";
                             }
 
                             Hint {
@@ -720,6 +748,7 @@ export component MainWindow inherits Window {
                             height: 100%;
                             image-fit: contain;
                             source: root.canvas;
+                            opacity: root.canvas-opacity;
                         }
 
                         Image {
@@ -729,6 +758,13 @@ export component MainWindow inherits Window {
                             width: self.source.width * 1phx;
                             height: self.source.height * 1phx;
                             source: root.outline;
+                            opacity: root.canvas-opacity;
+                        }
+
+                        if root.ring-hint != "": Banner {
+                            y: 12px;
+                            width: min(parent.width - 24px, 480px);
+                            text: root.ring-hint;
                         }
 
                         TouchArea {

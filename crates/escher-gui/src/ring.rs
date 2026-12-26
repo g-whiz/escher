@@ -159,12 +159,9 @@ pub(crate) fn repeats(
 }
 
 pub(crate) fn lines(chosen: Option<u32>, closing: &[u32]) -> Choice<Option<u32>> {
-    let mut sides: Vec<u32> = closing.iter().copied().chain(chosen).collect();
-    sides.sort_unstable();
-    sides.dedup();
-    let items = sides
-        .into_iter()
-        .map(|side| (Some(side), format!("Along side {}", side.saturating_add(1))));
+    let items = closing
+        .iter()
+        .map(|&side| (Some(side), format!("Layout {}", side.saturating_add(1))));
     let automatic = (None, "Automatic".to_owned());
     Choice::new([automatic].into_iter().chain(items).collect(), chosen)
 }
