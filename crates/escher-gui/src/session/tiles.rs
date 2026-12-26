@@ -2,8 +2,8 @@ use std::sync::Arc;
 
 use escher_scene::PolygonTiling;
 
-use super::Session;
 use super::choices::Known;
+use super::{FrameProblem, Session};
 use crate::fit::Fits;
 use crate::gallery::Entry;
 use crate::search::{Finding, Search};
@@ -151,7 +151,9 @@ impl Session {
 
     pub(super) fn start_tiles(&mut self) {
         self.at_pan_limit = false;
-        self.frame_problem = None;
+        self.frame_problem
+            .take_if(|problem| matches!(problem, FrameProblem::Other(_)));
+        self.ring.is_wanted = false;
         self.missing = None;
         self.follow_tiles();
     }

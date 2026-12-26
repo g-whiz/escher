@@ -25,13 +25,14 @@ export global ExportState {
     in property <string> size;
     in property <string> size-problem;
     in property <bool> waiting;
+    in property <string> image-refusal;
     in-out property <FieldText> path;
     in-out property <string> note;
     in-out property <ExportStage> stage;
     in-out property <string> message;
     in-out property <int> progress;
     out property <float> share: self.mask-count > 0 ? self.progress / self.mask-count : self.progress / 100;
-    out property <bool> startable: !self.waiting && (self.masks ? self.mask-side-problem == "" && self.mask-refusal == "" : self.size != "");
+    out property <bool> startable: !self.waiting && (self.masks ? self.mask-side-problem == "" && self.mask-refusal == "" : self.size != "" && self.image-refusal == "");
     out property <bool> busy: self.stage == ExportStage.running || self.stage == ExportStage.cancelling;
     out property <string> status: self.stage == ExportStage.cancelling ? "Cancelling the export" : self.stage != ExportStage.running ? self.message : self.share >= 1 ? (self.mask-count > 1 ? "Writing the files" : "Writing the file") : self.mask-count > 0 ? "Drawing mask " + (self.progress + 1) + " of " + self.mask-count : "Drawing the image: " + self.progress + "%";
 
@@ -291,6 +292,11 @@ export component ExportPanel inherits ScrollView {
         if ExportState.waiting && !ExportState.busy: Note {
             quiet: false;
             text: "The export can start when the arrangement of the pictures is found.";
+        }
+
+        if !ExportState.masks && ExportState.image-refusal != "" && !ExportState.busy: Note {
+            quiet: false;
+            text: ExportState.image-refusal;
         }
 
         if ExportState.masks && ExportState.mask-refusal != "": Note {

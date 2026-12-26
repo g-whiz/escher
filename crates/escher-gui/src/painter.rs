@@ -16,7 +16,8 @@ use crate::mailbox::{Delivery, Mailbox};
 use crate::news::NewsSender;
 use crate::outline::{Outline, Seen, Spot, Target, Trace, middle_pixel};
 use crate::preview::{self, Event, Outcome, Pass, Stage};
-use crate::session::{Failure, Request, Shown};
+use crate::ring::{Lines, Refusal, around_any_side};
+use crate::session::{Failure, FrameProblem, Request, Shown};
 use crate::symmetry::{Symmetry, explained};
 use crate::threads::spawn;
 use crate::thumbnail;
@@ -71,6 +72,7 @@ impl Painter {
             pool,
             drawn: None,
             traced: None,
+            lined: None,
             gallery: None,
             previews: None,
         };
@@ -95,6 +97,7 @@ struct RenderWorker {
     pool: ThreadPool,
     drawn: Option<Drawn>,
     traced: Option<(u64, u64)>,
+    lined: Option<(u64, u64)>,
     gallery: Option<Gallery>,
     previews: Option<Previews>,
 }
@@ -206,15 +209,34 @@ impl RenderWorker {
         true
     }
 
-    fn frame(&self, request: &Request, pass: Pass) -> core::result::Result<Option<Frame>, String> {
+    fn tell_lines(&mut self, request: &Request) {
+        let place = (request.number, request.formed);
+        if self.lined != Some(place) {
+            self.lined = Some(place);
+            if let Some(lines) = Lines::of(&without_pictures(request)) {
+                self.sender.tell(|news| news.lines = Some(lines));
+            }
+        }
+    }
+
+    fn frame(
+        &self,
+        request: &Request,
+        pass: Pass,
+    ) -> core::result::Result<Option<Frame>, FrameProblem> {
         let (width, height) = match pass {
             Pass::Fast | Pass::Full => (request.width, request.height),
             Pass::FastHalfSize => (request.width.div_ceil(2), request.height.div_ceil(2)),
         };
-        let failed = |reason| format!("Escher cannot draw the tiling: {reason}.");
+        let failed =
+            |reason| FrameProblem::Other(format!("Escher cannot draw the tiling: {reason}."));
         let fill = request.fill().map_err(failed)?;
-        let (renderer, view) = renderer(request, &fill, pass.into(), width, height)
-            .map_err(|error| failed(explained(&error)))?;
+        let (renderer, view) = renderer(request, &fill, pass.into(), width, height).map_err(
+            |error| match Refusal::of(&error) {
+                Some(refusal) => FrameProblem::OpenRing(refusal),
+                None => failed(explained(&error)),
+            },
+        )?;
         let mut pixels = SharedPixelBuffer::new(width, height);
         let bytes = pixels.make_mut_bytes();
         let stops = || pass == Pass::Full && self.canvas_is_outdated();
@@ -321,6 +343,7 @@ impl Stage for RenderWorker {
             }
             return outcome;
         }
+        self.tell_lines(request);
         let settled = self.drawn.is_some_and(|drawn| drawn.place == request.place);
         let outcome = self.show(request, pass);
         if settled {
@@ -414,7 +437,7 @@ pub(crate) fn renderer(
         border if border > 0.0 => border.max(quality.thinnest_border),
         none => none,
     };
-    let build = |view| {
+    let build = |view, model| {
         let options = RenderOptions::builder(fill.clone())
             .size(width, height)
             .samples(quality.samples)
@@ -422,15 +445,21 @@ pub(crate) fn renderer(
             .border_colour(look.border_colour)
             .background(look.background)
             .shading(look.shading)
-            .model(request.model)
+            .model(model)
             .view(view)
             .build()?;
         let symmetry = &request.symmetry;
         Renderer::with_picture_map(&symmetry.domain, options, &symmetry.picture_map)
     };
-    let renderer = build(request.view)?;
+    let (renderer, model) = match (
+        build(request.view, request.model),
+        around_any_side(request.model),
+    ) {
+        (Err(_), Some(model)) => (build(request.view, model)?, model),
+        (renderer, _) => (renderer?, request.model),
+    };
     match renderer.within_pan_limit(request.view) {
-        Some(view) if view != request.view => Ok((build(view)?, view)),
+        Some(view) if view != request.view => Ok((build(view, model)?, view)),
         _ => Ok((renderer, request.view)),
     }
 }
@@ -459,7 +488,7 @@ mod tests {
     use crate::news::NewsSender;
     use crate::outline::Target;
     use crate::preview::{Event, Outcome, Pass, Stage as _};
-    use crate::session::Request;
+    use crate::session::{FrameProblem, Request};
     use crate::symmetry::Symmetry;
     use crate::thumbnail::Thumbnail;
     use crate::tiles::Tiles;
@@ -474,6 +503,7 @@ mod tests {
                 .expect("the threads start"),
             drawn: None,
             traced: None,
+            lined: None,
             gallery: None,
             previews: None,
         }
@@ -549,7 +579,8 @@ mod tests {
         assert!(
             failure
                 .as_ref()
-                .is_some_and(|failure| failure.number == 1 && failure.problem.starts_with(start)),
+                .is_some_and(|failure| failure.number == 1
+                    && matches!(&failure.problem, FrameProblem::Other(problem) if problem.starts_with(start))),
             "{failure:?}"
         );
     }

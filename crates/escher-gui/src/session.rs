@@ -4,6 +4,7 @@ mod document;
 mod history;
 mod pictures;
 mod requests;
+mod ring;
 mod shape;
 mod tiles;
 
@@ -20,6 +21,7 @@ use crate::masks::MaskRequest;
 use crate::outline::Target;
 use crate::page::{Page, Shape, Size};
 use crate::project::Missing;
+use crate::ring::Refusal;
 use crate::search::Search;
 use crate::setup::Setup;
 use crate::slots::Pictures;
@@ -38,6 +40,7 @@ use history::History;
 pub(crate) use pictures::Marked;
 use pictures::{Edited, Hold};
 use requests::{Requests, Subject};
+use ring::RingMemory;
 use tiles::Arrangements;
 
 const CLICK_REACH: f64 = 4.0;
@@ -56,6 +59,7 @@ pub(crate) struct Session {
     fits: Fits,
     search: Option<Search>,
     model: HyperbolicModel,
+    ring: RingMemory,
     view: View,
     page: Page,
     canvas: Size,
@@ -64,7 +68,8 @@ pub(crate) struct Session {
     outlined: Option<Shown>,
     gesture: Option<Gesture>,
     at_pan_limit: bool,
-    frame_problem: Option<String>,
+    frame_problem: Option<FrameProblem>,
+    pictured: Option<u64>,
     next_tiles: NextTiles,
     laid: u64,
     changed: bool,
@@ -112,7 +117,13 @@ impl Shown {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Failure {
     pub(crate) number: u64,
-    pub(crate) problem: String,
+    pub(crate) problem: FrameProblem,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum FrameProblem {
+    OpenRing(Refusal),
+    Other(String),
 }
 
 #[derive(Clone, Debug)]
@@ -191,6 +202,7 @@ impl Session {
             fits: Fits::default(),
             search: None,
             model,
+            ring: RingMemory::default(),
             view,
             page,
             canvas: Size {
@@ -203,6 +215,7 @@ impl Session {
             gesture: None,
             at_pan_limit: false,
             frame_problem: None,
+            pictured: None,
             next_tiles: NextTiles::Same,
             laid: 0,
             changed: false,
@@ -235,8 +248,11 @@ impl Session {
         if self.at_pan_limit {
             return Message::PanLimit;
         }
-        if let Some(problem) = &self.frame_problem {
+        if let Some(FrameProblem::Other(problem)) = &self.frame_problem {
             return Message::Problem(problem.clone());
+        }
+        if let Some(hint) = self.ring_hint() {
+            return Message::Problem(hint.to_owned());
         }
         if let Some(missing) = self.missing {
             return Message::Missing(missing);
@@ -326,6 +342,8 @@ impl Session {
         let current = shown.number == self.laid;
         if current {
             self.frame_problem = None;
+            self.pictured = Some(self.document_number);
+            self.follow_line(&shown);
             if self.is_of_present_shape(&shown)
                 && self.view == shown.asked
                 && self.view != shown.view
@@ -352,6 +370,10 @@ impl Session {
         if number == self.laid {
             self.frame_problem = Some(problem);
         }
+    }
+
+    pub(crate) fn has_picture(&self) -> bool {
+        self.pictured == Some(self.document_number)
     }
 
     pub(crate) fn take_request(&mut self) -> Option<Request> {
@@ -416,7 +438,7 @@ impl Session {
     }
 
     pub(crate) fn image_request(&self) -> Option<Request> {
-        if self.awaits_arrangement() {
+        if self.awaits_arrangement() || self.open_ring().is_some() {
             return None;
         }
         let Size { width, height } = self.image_size(self.page).ok()?;
@@ -456,14 +478,6 @@ impl Session {
 
     pub(crate) fn model(&self) -> HyperbolicModel {
         self.model
-    }
-
-    pub(crate) fn choose_model(&mut self, model: HyperbolicModel) {
-        if self.model != model {
-            self.model = model;
-            self.change_place();
-            self.restart_gesture();
-        }
     }
 
     pub(crate) fn command(&mut self, command: Command) {
@@ -541,6 +555,10 @@ impl Session {
             self.place_picture(hold.slot(), hold.dragged(at - from, path));
             return;
         }
+        if self.shows_ring() {
+            self.drag_ring(last, at);
+            return;
+        }
         match grip {
             Grip::Slide | Grip::Pan => self.slide(view, from, at),
             Grip::Turn => {
@@ -574,7 +592,12 @@ impl Session {
     }
 
     fn go(&mut self, direction: DVec2) {
-        if !self.nudge(direction) {
+        if self.nudge(direction) {
+            return;
+        }
+        if self.shows_ring() {
+            self.step_around(direction);
+        } else {
             self.pan(direction);
         }
     }
@@ -665,7 +688,7 @@ mod tests {
     use escher_signature::Geometry;
     use glam::DVec2;
 
-    use super::{Action, Area, DragPath, Failure, Message, Session, Shown};
+    use super::{Action, Area, DragPath, Failure, FrameProblem, Message, Session, Shown};
     use crate::look::Look;
     use crate::page::{Page, Shape, Size};
     use crate::search::Search;
@@ -732,7 +755,7 @@ mod tests {
     pub(super) fn failure(number: u64) -> Failure {
         Failure {
             number,
-            problem: "no frame".to_owned(),
+            problem: FrameProblem::Other("no frame".to_owned()),
         }
     }
 

@@ -1,6 +1,7 @@
 mod export;
 mod look;
 mod project;
+mod ring;
 mod shape;
 mod symmetry;
 mod tiles;
@@ -15,7 +16,7 @@ use escher_render::{HyperbolicModel, PicturePlacement, View};
 use escher_scene::parse_colour;
 use escher_signature::{Geometry, Signature};
 use glam::DVec2;
-use slint::{BackendSelector, ComponentHandle as _, Image, ModelRc, SharedString, VecModel, Weak};
+use slint::{BackendSelector, ComponentHandle as _, Image, SharedString, Weak};
 
 use crate::error::{Error, Result};
 use crate::files::{Chosen, Files, Opened, Question, typed_path};
@@ -24,6 +25,7 @@ use crate::painter::Painter;
 use crate::panel::{Panel, picked_colour, shown_text, source_size};
 use crate::project::Missing;
 use crate::recovery::recovery_folder;
+use crate::ring::AUTOMATIC;
 use crate::search::Searcher;
 use crate::session::{Action, Area, DragPath, Message, NextTiles, Session};
 use crate::slots::Picture;
@@ -50,11 +52,12 @@ const NO_KEPT_ARRANGEMENT: &str =
     "Escher did not find the arrangement that the project keeps for its pictures.";
 const BACKEND_VARIABLE: &str = "SLINT_BACKEND";
 
-const MODELS: [(HyperbolicModel, &str); 4] = [
+const MODELS: [(HyperbolicModel, &str); 5] = [
     (HyperbolicModel::Disk, "Poincare disk"),
     (HyperbolicModel::HalfPlane, "Half-plane"),
     (HyperbolicModel::Band, "Band"),
     (HyperbolicModel::Klein, "Klein disk"),
+    (AUTOMATIC, "Ring"),
 ];
 
 /// The window of Escher with its state and its threads.
@@ -193,8 +196,6 @@ fn assemble(recovery_folder: Option<PathBuf>) -> Result<(MainWindow, Rc<Controll
         panel: Panel::new(&window),
         typed_opening: Cell::default(),
     });
-    let labels: Vec<SharedString> = MODELS.iter().map(|&(_, label)| label.into()).collect();
-    window.set_models(ModelRc::new(VecModel::from(labels)));
     connect(&window, &controller);
     controller.measure();
     window.set_signature(shown_text(FIRST_SIGNATURE));
@@ -299,15 +300,6 @@ fn connect(window: &MainWindow, controller: &Rc<Controller>) {
     let handler = Rc::clone(controller);
     window.on_signature_entered(move |text| handler.enter(&text));
     let handler = Rc::clone(controller);
-    window.on_model_chosen(move |index| {
-        let model = usize::try_from(index)
-            .ok()
-            .and_then(|index| MODELS.get(index));
-        if let Some(&(model, _)) = model {
-            handler.act(Action::Single, |session| session.choose_model(model));
-        }
-    });
-    let handler = Rc::clone(controller);
     window.on_command(move |command| {
         handler.act(action_of(command), |session| session.command(command));
     });
@@ -347,6 +339,7 @@ fn connect(window: &MainWindow, controller: &Rc<Controller>) {
     export::connect(window, controller);
     look::connect(window, controller);
     project::connect(window, controller);
+    ring::connect(window, controller);
     shape::connect(window, controller);
     symmetry::connect(window, controller);
     tiles::connect(window, controller);
@@ -631,6 +624,7 @@ impl Controller {
             built,
             frame,
             trace,
+            lines,
             pictures,
             finding,
             thumbnails,
@@ -656,8 +650,16 @@ impl Controller {
                     }
                 });
             }
-            Some(Err(failure)) => self.change(|session| session.report(failure)),
+            Some(Err(failure)) => self.change(|session| {
+                session.report(failure);
+                if !session.has_picture() {
+                    window.set_canvas(Image::default());
+                }
+            }),
             None => {}
+        }
+        if let Some(lines) = lines {
+            self.change(|session| session.receive_lines(lines));
         }
         if let Some(trace) = trace {
             self.change(|session| session.receive_trace(trace));
@@ -769,10 +771,7 @@ fn describe(session: &Session, window: &MainWindow) {
         .symmetry()
         .map(|symmetry| symmetry.domain.geometry());
     window.set_hyperbolic(geometry == Some(Geometry::Hyperbolic));
-    let model = MODELS
-        .iter()
-        .position(|&(model, _)| model == session.model());
-    window.set_model(index(model));
+    ring::show(session, window);
     if let Some(symmetry) = session.symmetry() {
         let surface = match symmetry.domain.geometry() {
             Geometry::Hyperbolic => "hyperbolic plane",

@@ -8,6 +8,7 @@ use escher_render::{HyperbolicModel, View};
 use super::Session;
 use super::artwork::Artwork;
 use super::history::History;
+use super::ring::RingMemory;
 use super::tiles::Arrangements;
 use crate::page::Page;
 use crate::project::{Contents, LoadedSlot};
@@ -237,6 +238,8 @@ impl Session {
             look,
         };
         self.model = model;
+        self.ring = RingMemory::default();
+        self.frame_problem = None;
         self.page = page;
         self.selected = 0;
         self.start_symmetry(view);

@@ -13,6 +13,7 @@ use crate::mailbox::{Delivery, Mailbox};
 use crate::masks::{ExportedMasks, MaskExport};
 use crate::news::NewsSender;
 use crate::painter::{Quality, draw_rows, renderer, rows_of};
+use crate::ring::Refusal;
 use crate::save::{Destination, Part, PathKind, Stop};
 use crate::session::Request;
 use crate::symmetry::explained;
@@ -150,7 +151,11 @@ impl Export {
         let request = &self.request;
         let fill = request.fill().map_err(Stop::Failed)?;
         let quality = Quality::exact(self.samples);
-        let failed = |error| Stop::Failed(explained(&error));
+        let failed = |error| {
+            let hint = Refusal::of(&error).map(|refusal| refusal.hint(&request.tiles));
+            let hint = hint.map(|hint| hint.trim_end_matches('.').to_owned());
+            Stop::Failed(hint.unwrap_or_else(|| explained(&error)))
+        };
         let (renderer, _) =
             renderer(request, &fill, quality, request.width, request.height).map_err(failed)?;
         let [columns, rows] =

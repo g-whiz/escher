@@ -108,6 +108,19 @@ component SlotButton inherits Rectangle {
     }
 }
 
+component ToolList inherits ComboBox {
+    in property <string> name;
+    horizontal-stretch: 0;
+    accessible-label: root.name;
+    changed has-focus => {
+        if self.has-focus {
+            FocusState.take(root.name, Section.toolbar);
+        } else {
+            FocusState.leave(root.name, Section.toolbar);
+        }
+    }
+}
+
 component Hint inherits HorizontalLayout {
     in property <string> input;
     in property <string> effect;
@@ -140,9 +153,14 @@ export component MainWindow inherits Window {
     in property <bool> message-offers-home;
     in property <[string]> models;
     in property <bool> hyperbolic;
+    in property <bool> ring;
+    in property <[string]> repeats;
+    in property <[string]> lines;
     in property <bool> away-from-home;
     in-out property <FieldText> signature;
     in-out property <int> model;
+    in-out property <int> repeat;
+    in-out property <int> line;
     out property <bool> panels-shown: true;
     out property <string> project-title: ProjectState.title;
     out property <bool> project-shown: self.panels-shown && PanelState.open == Panel.project;
@@ -192,6 +210,7 @@ export component MainWindow inherits Window {
     private property <bool> over-tile;
     private property <Panel> open-panel: PanelState.open;
     private property <bool> ball: LookState.ball;
+    private property <bool> ring-shown: root.hyperbolic && root.ring;
     private property <bool> shape-offered: ShapeState.rows.length > 0;
     private property <int> shape-layouts: ShapeState.layouts;
     private property <int> first-preview-row: TilesState.first-row;
@@ -201,6 +220,8 @@ export component MainWindow inherits Window {
 
     callback signature-entered(text: string);
     callback model-chosen(index: int);
+    callback repeats-chosen(index: int);
+    callback line-chosen(index: int);
     callback command(command: Command);
     callback grabbed(grip: Grip, x: length, y: length);
     callback dragged(x: length, y: length, straight: bool);
@@ -290,6 +311,12 @@ export component MainWindow inherits Window {
     changed hyperbolic => {
         if !root.hyperbolic {
             FocusState.end-control("Model", Section.toolbar);
+        }
+    }
+    changed ring-shown => {
+        if !root.ring-shown {
+            FocusState.end-control("Repeats", Section.toolbar);
+            FocusState.end-control("Line", Section.toolbar);
         }
     }
     changed shape-offered => {
@@ -422,21 +449,14 @@ export component MainWindow inherits Window {
                     vertical-alignment: center;
                 }
 
-                if root.hyperbolic: ComboBox {
+                if root.hyperbolic: ToolList {
+                    name: "Model";
                     width: 180px;
-                    horizontal-stretch: 0;
-                    accessible-label: "Model";
                     model: root.models;
                     current-index <=> root.model;
                     selected => {
                         root.model-chosen(self.current-index);
-                    }
-                    changed has-focus => {
-                        if self.has-focus {
-                            FocusState.take("Model", Section.toolbar);
-                        } else {
-                            FocusState.leave("Model", Section.toolbar);
-                        }
+                        self.current-value = self.model[self.current-index];
                     }
                 }
 
@@ -478,6 +498,44 @@ export component MainWindow inherits Window {
                     enabled: !root.panels-shown || PanelState.open != Panel.export;
                     clicked => {
                         root.show-beside-canvas(Panel.export);
+                    }
+                }
+            }
+
+            if root.ring-shown: HorizontalLayout {
+                padding: 8px;
+                padding-top: 0px;
+                spacing: 8px;
+                alignment: start;
+                Text {
+                    text: "Repeats around the ring";
+                    accessible-role: none;
+                    vertical-alignment: center;
+                }
+
+                ToolList {
+                    name: "Repeats";
+                    width: 140px;
+                    model: root.repeats;
+                    current-index <=> root.repeat;
+                    selected => {
+                        root.repeats-chosen(self.current-index);
+                    }
+                }
+
+                Text {
+                    text: "Line through the middle";
+                    accessible-role: none;
+                    vertical-alignment: center;
+                }
+
+                ToolList {
+                    name: "Line";
+                    width: 150px;
+                    model: root.lines;
+                    current-index <=> root.line;
+                    selected => {
+                        root.line-chosen(self.current-index);
                     }
                 }
             }
