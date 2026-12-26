@@ -179,12 +179,26 @@ fn ring_of(domain: &FundamentalDomain, options: &RenderOptions) -> Result<Option
     if domain.geometry() != Geometry::Hyperbolic {
         return Ok(None);
     }
-    let table = match &options.fill {
-        Fill::Cosets(fill) => Some(fill.table()),
-        Fill::WholeFace(fill) => Some(fill.table()),
-        Fill::One(_) | Fill::Parity(_) | Fill::Wythoff(_) => None,
-    };
-    RingPath::new(domain, table, side, repeats).map(Some)
+    RingPath::new(domain, options.fill.table(), side, repeats).map(Some)
+}
+
+pub(crate) fn check_fill(domain: &FundamentalDomain, fill: &Fill) -> Result<()> {
+    match fill {
+        Fill::Cosets(fill)
+            if domain.side_presentation().ok().as_ref() != Some(fill.presentation()) =>
+        {
+            Err(Error::other_presentation())
+        }
+        Fill::Wythoff(fill) if !fill.wythoff().fits(domain) => Err(Error::other_domain()),
+        Fill::WholeFace(fill) if !fill.wythoff().fits(domain) => {
+            Err(Error::other_whole_face_domain())
+        }
+        Fill::One(_)
+        | Fill::Parity(_)
+        | Fill::Cosets(_)
+        | Fill::Wythoff(_)
+        | Fill::WholeFace(_) => Ok(()),
+    }
 }
 
 const fn wall_distance(geometry: Geometry) -> fn(DVec3, DVec3) -> f64 {
@@ -276,21 +290,7 @@ impl Renderer {
             .view
             .map(|view| view.placed(domain.geometry()))
             .transpose()?;
-        if let Fill::Cosets(fill) = &options.fill
-            && domain.side_presentation().ok().as_ref() != Some(fill.presentation())
-        {
-            return Err(Error::other_presentation());
-        }
-        if let Fill::Wythoff(fill) = &options.fill
-            && !fill.wythoff().fits(domain)
-        {
-            return Err(Error::other_domain());
-        }
-        if let Fill::WholeFace(fill) = &options.fill
-            && !fill.wythoff().fits(domain)
-        {
-            return Err(Error::other_whole_face_domain());
-        }
+        check_fill(domain, &options.fill)?;
         if !map.fits(domain) {
             return Err(Error::other_map());
         }

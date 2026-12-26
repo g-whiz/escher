@@ -1,14 +1,18 @@
 use core::f64::consts::{FRAC_2_PI, TAU};
 use core::num::{NonZeroU8, NonZeroU32};
+use core::ops::Range;
 
 use escher_domain::FundamentalDomain;
 use escher_geometry::hyperbolic::{ORIGIN, boost, covector, distance, form, inverse};
 use escher_group::CosetTable;
+use escher_signature::Geometry;
 use glam::{DMat3, DVec3};
 
+use crate::colour::Fill;
 use crate::error::{Error, Result};
 use crate::fold::{PointSize, Wall, fold_carrying, side_byte};
 use crate::options::DEFAULT_FOLD_CAP;
+use crate::renderer::check_fill;
 use crate::screen::ACCURATE_DISTANCE;
 
 const LONGEST_REPEAT: f64 = 14.0;
@@ -61,6 +65,49 @@ enum Obstacle {
 }
 
 impl Ring {
+    /// Returns the sides of a domain whose lines can run around the middle of
+    /// a ring of the fill, as positions in the sides of the domain, counted
+    /// from 0, in ascending order.
+    ///
+    /// Use it to offer the values of `side` in
+    /// [`HyperbolicModel::Ring`](crate::HyperbolicModel::Ring) that
+    /// [`Renderer::new`](crate::Renderer::new) accepts for the fill, if it
+    /// accepts the fill in another model. The list is empty only for a domain that is not hyperbolic, which has no ring.
+    ///
+    /// # Errors
+    ///
+    /// Returns the error with which [`Renderer::new`](crate::Renderer::new)
+    /// refuses the ring around any side of a hyperbolic domain, which is of
+    /// kind [`ErrorKind::RingNotClosed`](crate::ErrorKind::RingNotClosed) or
+    /// [`ErrorKind::RingTooLong`](crate::ErrorKind::RingTooLong). For every
+    /// domain, returns an error of kind
+    /// [`ErrorKind::InvalidOption`](crate::ErrorKind::InvalidOption) when the
+    /// fill was built for another domain.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use escher_domain::FundamentalDomain;
+    /// use escher_render::{Colour, Fill, Ring};
+    /// use escher_signature::Signature;
+    ///
+    /// let domain = FundamentalDomain::build(&"*642".parse::<Signature>()?)?;
+    /// let sides = Ring::closing_sides(&domain, &Fill::One(Colour::WHITE))?;
+    /// assert_eq!(sides, [0, 1, 2]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn closing_sides(domain: &FundamentalDomain, fill: &Fill) -> Result<Vec<u32>> {
+        check_fill(domain, fill)?;
+        if domain.geometry() != Geometry::Hyperbolic {
+            return Ok(Vec::new());
+        }
+        let closings = closings(domain, fill.table(), 0..domain.sides().len())?;
+        Ok(closings
+            .iter()
+            .map(|closing| u32::try_from(closing.side).unwrap_or(u32::MAX))
+            .collect())
+    }
+
     /// Returns the side of the domain whose line runs around the middle of the
     /// ring, as its position in the sides of the domain, counted from 0.
     #[must_use]
@@ -121,6 +168,28 @@ impl Ring {
     }
 }
 
+fn closings(
+    domain: &FundamentalDomain,
+    table: Option<&CosetTable>,
+    candidates: Range<usize>,
+) -> Result<Vec<Closing>> {
+    let walk = Walk::new(domain);
+    let mut closings = Vec::new();
+    let mut refusal: fn() -> Error = Error::ring_too_long;
+    for index in candidates {
+        match walk.closing(index, table) {
+            Ok(closing) => closings.push(closing),
+            Err(Obstacle::Fill) => refusal = Error::ring_not_closed,
+            Err(Obstacle::Length) => {}
+        }
+    }
+    if closings.is_empty() {
+        Err(refusal())
+    } else {
+        Ok(closings)
+    }
+}
+
 #[derive(Clone, Debug)]
 pub(crate) struct RingPath {
     ring: Ring,
@@ -145,26 +214,15 @@ impl RingPath {
                 index..index + 1
             }
         };
-        let walk = Walk::new(domain);
-        let (closings, obstacles): (Vec<_>, Vec<_>) = candidates
-            .map(|index| walk.closing(index, table))
-            .partition(core::result::Result::is_ok);
+        let closings = closings(domain, table, candidates)?;
         let shortest = closings
             .iter()
-            .flatten()
             .map(Closing::length)
             .fold(f64::INFINITY, f64::min);
-        let Some(closing) = closings
+        let closing = closings
             .into_iter()
-            .flatten()
             .find(|closing| closing.length() <= shortest + EQUAL_LENGTHS)
-        else {
-            return Err(if obstacles.contains(&Err(Obstacle::Fill)) {
-                Error::ring_not_closed()
-            } else {
-                Error::ring_too_long()
-            });
-        };
+            .ok_or_else(Error::ring_too_long)?;
         let index = closing.side;
         let normal = domain.sides()[index].normal();
         let nearest = on_line(ORIGIN, normal);

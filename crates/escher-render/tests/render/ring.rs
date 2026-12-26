@@ -622,6 +622,67 @@ fn ring_that_cannot_close_is_refused_with_its_reason() {
 }
 
 #[test]
+fn closing_sides_are_those_that_the_renderer_accepts() {
+    let mut cases = tilings();
+    cases.extend([
+        Tiling::basic("*433", "10a"),
+        Tiling::basic("*642", "11a"),
+        Tiling::faces("*732", [true, true, true], 1),
+    ]);
+    let (mut partial, mut refused) = (0, 0);
+    for tiling in cases {
+        let domain = &tiling.domain;
+        let fill = tiling.fill(colour_paint);
+        let result = |side| {
+            let options = plain(fill.clone()).model(ring_model(side, None)).build();
+            Renderer::new(domain, options.unwrap_or_else(|error| panic!("{error}")))
+        };
+        let count = u32::try_from(domain.sides().len()).unwrap_or(u32::MAX);
+        let accepted: Vec<u32> = (0..count)
+            .filter(|&side| result(Some(side)).is_ok())
+            .collect();
+        partial += usize::from(!accepted.is_empty() && accepted.len() < domain.sides().len());
+        match (Ring::closing_sides(domain, &fill), result(None)) {
+            (Ok(sides), Ok(_)) => assert_eq!(sides, accepted),
+            (Err(found), Err(expected)) => {
+                assert_eq!(accepted, [0_u32; 0]);
+                assert_eq!(
+                    (found.kind(), found.to_string()),
+                    (expected.kind(), expected.to_string())
+                );
+                refused += 1;
+            }
+            (found, _) => panic!("the two disagree: {found:?}"),
+        }
+    }
+    assert!(partial > 0 && refused > 1, "{partial} {refused}");
+}
+
+#[test]
+fn closing_sides_are_refused_for_another_domain_and_absent_without_a_ring() {
+    let long = domain_with_settings("*(100)(100)(100)", &[]);
+    let found = Ring::closing_sides(&long, &Fill::One(Colour::WHITE));
+    assert_eq!(
+        found.map_err(|error| error.kind()),
+        Err(ErrorKind::RingTooLong)
+    );
+    let plane = domain_with_settings("*632", &[]);
+    let found = Ring::closing_sides(&plane, &Fill::One(Colour::WHITE));
+    assert_eq!(found.map_err(|error| error.kind()), Ok(Vec::new()));
+    for tiling in [
+        Tiling::basic("*732", "2a"),
+        Tiling::faces("*732", REGULAR, 1),
+    ] {
+        for signature in ["*642", "*632"] {
+            let other = domain_with_settings(signature, &[]);
+            let found = Ring::closing_sides(&other, &tiling.fill(colour_paint));
+            let kind = found.map_err(|error| error.kind());
+            assert_eq!(kind, Err(ErrorKind::InvalidOption), "{signature}");
+        }
+    }
+}
+
+#[test]
 fn ring_has_no_effect_on_a_euclidean_or_spherical_domain() {
     for signature in ["*632", "*532"] {
         let domain = domain_with_settings(signature, &[]);

@@ -109,6 +109,16 @@ pub enum Fill {
     WholeFace(WholeFaceFill),
 }
 
+impl Fill {
+    pub(crate) fn table(&self) -> Option<&CosetTable> {
+        match self {
+            Self::Cosets(fill) => Some(fill.table()),
+            Self::WholeFace(fill) => Some(fill.table()),
+            Self::One(_) | Self::Parity(_) | Self::Wythoff(_) => None,
+        }
+    }
+}
+
 /// The fill of one coset of a [`CosetFill`] or of one picture of a
 /// [`WholeFaceFill`]: a solid colour or an image.
 ///
