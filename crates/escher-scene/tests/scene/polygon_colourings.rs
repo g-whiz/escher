@@ -218,7 +218,8 @@ fn an_arrangement_is_valid_exactly_when_no_picture_meets_itself_in_the_image() {
         let tiling = tiling(signature, name);
         let face = whole_face(&domain(signature), tiling.marks()).expect("the polygons exist");
         for arrangement in listed(&tiling, pictures) {
-            let is_valid = is_valid_arrangement(&face, &arrangement).expect("it fits");
+            let edges = face.edges(&arrangement).expect("it fits");
+            let is_valid = is_valid_arrangement(&face, &arrangement, &edges);
             let meets = meets_itself_in_the_image(signature, &tiling, &arrangement, pictures);
             let id = arrangement.id();
             assert_eq!(is_valid, !meets, "{signature} {name} {id}");
@@ -239,6 +240,7 @@ fn every_arrangement_with_as_many_pictures_as_kinds_is_valid() {
     assert_eq!(found.len(), 7);
     for arrangement in found {
         assert!(meets_itself_in_the_image("*632", &tiling, &arrangement, 1));
-        assert_eq!(is_valid_arrangement(&face, &arrangement).ok(), Some(true));
+        let edges = face.edges(&arrangement).expect("it fits");
+        assert!(is_valid_arrangement(&face, &arrangement, &edges));
     }
 }

@@ -35,13 +35,12 @@ pub struct PolygonColourings {
 ///     return Err("the squares have one colouring with two pictures".into());
 /// };
 /// assert_eq!(colouring.turnings().len(), 6);
-/// assert!(colouring.turnings().contains(colouring.default_turning()));
+/// assert_eq!(colouring.turnings()[0].pictures().count(), 2);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct PolygonColouring {
     turnings: Vec<PolygonArrangement>,
-    default: usize,
 }
 
 impl PolygonColourings {
@@ -64,7 +63,10 @@ impl PolygonColourings {
             }
         }
         Self {
-            list: groups.into_iter().map(PolygonColouring::new).collect(),
+            list: groups
+                .into_iter()
+                .map(|turnings| PolygonColouring { turnings })
+                .collect(),
             is_complete,
         }
     }
@@ -87,27 +89,16 @@ impl PolygonColourings {
 }
 
 impl PolygonColouring {
-    fn new(turnings: Vec<PolygonArrangement>) -> Self {
-        let default = turnings
-            .iter()
-            .position(|arrangement| !arrangement.has_mirrored_neighbour())
-            .unwrap_or(0);
-        Self { turnings, default }
-    }
-
     /// Returns the arrangements that give the colouring, by id. There is at
     /// least one.
+    ///
+    /// Use the first one to show the pictures upright, with
+    /// [`PolygonArrangement::upright_fill`]. All of them put equal pictures on
+    /// the same polygons, up to a symmetry of the tiling and the names of the
+    /// pictures.
     #[must_use]
     pub fn turnings(&self) -> &[PolygonArrangement] {
         &self.turnings
-    }
-
-    /// Returns the arrangement to use when the user has chosen no turning: the
-    /// first one in which no neighbour of a picture is mirrored, or the first
-    /// of all when each has a mirrored neighbour.
-    #[must_use]
-    pub fn default_turning(&self) -> &PolygonArrangement {
-        &self.turnings[self.default]
     }
 }
 
@@ -117,21 +108,33 @@ struct Row {
     pictures: Vec<usize>,
 }
 
+#[expect(
+    clippy::expect_used,
+    reason = "every coset table has a coset, so there is a class to start from"
+)]
 fn least_table(face: &WholeFace, arrangement: &Colouring) -> Vec<Row> {
     let table = image_rows(arrangement);
     let pictures = pictures_at_cosets(face.face_types(), &table);
     let classes = classes_of_cosets(&table, &pictures);
     let least = (0..classes.len()).map(|start| numbered_from(&classes, start));
-    least.min().unwrap_or_default()
+    least
+        .min()
+        .expect("internal error: a coset table has a coset")
 }
 
+#[expect(
+    clippy::expect_used,
+    reason = "the table of an arrangement is complete and has the three sides of the triangle as its generators"
+)]
 fn image_rows(arrangement: &Colouring) -> Vec<[usize; 3]> {
     let image = |coset, side| {
         let image = arrangement.table().image(coset, Letter::generator(side));
-        image.and_then(|image| usize::try_from(image).ok())
+        image
+            .and_then(|image| usize::try_from(image).ok())
+            .expect("internal error: every side of every coset has an image")
     };
     (0..arrangement.colours())
-        .filter_map(|coset| Some([image(coset, 0)?, image(coset, 1)?, image(coset, 2)?]))
+        .map(|coset| [0, 1, 2].map(|side| image(coset, side)))
         .collect()
 }
 

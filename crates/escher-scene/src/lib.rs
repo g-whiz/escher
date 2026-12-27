@@ -18,9 +18,12 @@
 //! of a triangle, [`wythoff_fill`] gives each kind of polygon a colour.
 //! [`whole_face`], [`picture_count`], and [`whole_face_fill`] put pictures on
 //! the polygons, and [`arrangement_indices`] and [`arrangements_of_index`]
-//! list the ways to do so. [`PolygonTiling`] lists the tilings by
-//! polygons that a domain offers, lists the arrangements of each, and finds
-//! the one to use when the user has chosen none. [`table_entries`] and
+//! list the ways to do so, of which [`is_valid_arrangement`] tells the ones to
+//! offer. An [`ArrangementChoice`] names one, or upright pictures.
+//! [`PolygonTiling`] lists the tilings by polygons that a domain offers. For
+//! each, [`PolygonTiling::upright_fill`] draws the pictures of a user who has
+//! chosen no arrangement, and [`PolygonTiling::colourings`] lists the
+//! [colourings](PolygonColouring) to choose from. [`table_entries`] and
 //! [`find_by_table`] store a found colouring or arrangement and find it again.
 //!
 //! The crate starts no threads and opens no files. Its [`Error`] holds the

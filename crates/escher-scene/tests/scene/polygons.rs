@@ -1,8 +1,9 @@
 use escher_group::{ColouringId, SearchBudget};
 use escher_render::{FaceType, Paint};
 use escher_scene::{
-    ArrangementChoice, ErrorKind, PolygonColouring, PolygonColourings, PolygonTiling,
-    arrangements_of_index, default_colours, whole_face, whole_face_fill,
+    ArrangementChoice, ErrorKind, PolygonArrangement, PolygonColouring, PolygonColourings,
+    PolygonTiling, arrangements_of_index, default_colours, picture_count, whole_face,
+    whole_face_fill,
 };
 
 use crate::common::{budget, domain, kind_of};
@@ -263,36 +264,50 @@ fn colourings_keep_equal_pictures_apart_and_count_the_turnings_as_one() {
 }
 
 #[test]
-fn the_default_turning_is_the_first_one_without_a_mirrored_neighbour() {
-    let mut mirrored = 0;
+fn turnings_are_valid_and_in_the_order_of_their_ids() {
     for (signature, name, pictures) in [
         ("*632", "{6,3}", 1),
-        ("*442", "{4,4}", 1),
         ("*442", "{4,4}", 2),
         ("*442", "{4,4}", 4),
         ("*632", "{3,6}", 6),
     ] {
         for colouring in colourings(signature, name, pictures).list() {
             let turnings = colouring.turnings();
-            let expected = turnings
-                .iter()
-                .find(|turning| !turning.has_mirrored_neighbour())
-                .unwrap_or(&turnings[0]);
-            assert_eq!(colouring.default_turning(), expected);
-            mirrored += u32::from(expected.has_mirrored_neighbour());
-            let ids: Vec<ColouringId> = turnings
-                .iter()
-                .map(escher_scene::PolygonArrangement::id)
-                .collect();
+            let ids: Vec<ColouringId> = turnings.iter().map(PolygonArrangement::id).collect();
             assert!(ids.is_sorted(), "{signature} {name} {ids:?}");
-            assert!(
-                turnings
-                    .iter()
-                    .all(escher_scene::PolygonArrangement::is_valid)
-            );
+            assert!(turnings.iter().all(PolygonArrangement::is_valid));
         }
     }
-    assert!(mirrored > 0);
+}
+
+#[test]
+fn several_upright_pictures_keep_the_pictures_of_the_id_and_check_the_number_of_paints() {
+    for (signature, name, count) in [
+        ("*442", "{4,4}", 2),
+        ("*732", "{3,7}", 3),
+        ("*632", "001", 3),
+    ] {
+        let tiling = tiling(signature, name);
+        let found = tiling.arrangements(count, SearchBudget::DEFAULT);
+        let found = found.expect("the search runs").list()[0].clone();
+        let found = tiling.arrangement(found).expect("the arrangement fits");
+        let face = whole_face(&domain(signature), tiling.marks()).expect("the polygons exist");
+        let choice = ArrangementChoice::UprightIn(found.id());
+        assert_eq!(picture_count(&face, choice).ok(), Some(count));
+        let fill = |given, budget| {
+            let face = face.clone();
+            kind_of(whole_face_fill(face, choice, paints(given), budget))
+        };
+        let upright = kind_of(found.upright_fill(paints(count)));
+        assert_eq!(upright, fill(count, SearchBudget::DEFAULT));
+        assert_ne!(upright, kind_of(found.fill(paints(count))));
+        let refused = Err(ErrorKind::PaintCount {
+            needed: count,
+            given: paints(count + 1).len(),
+        });
+        assert_eq!(kind_of(found.upright_fill(paints(count + 1))), refused);
+        assert_eq!(fill(count + 1, budget(1)), refused);
+    }
 }
 
 #[test]
@@ -337,7 +352,11 @@ fn arrangements_lists_those_of_the_index_with_that_number_of_pictures() {
         let tiling = tiling(signature, name);
         let face = whole_face(&domain(signature), tiling.marks()).expect("the polygons exist");
         let counts = tiling.picture_counts();
-        assert!(numbers.iter().all(|(number, _)| counts.contains(number)));
+        let kinds = tiling.upright_pictures().count();
+        let further = numbers.iter().map(|&(number, _)| number);
+        let further = further.filter(|&number| number > kinds);
+        let expected: Vec<_> = core::iter::once(kinds).chain(further).collect();
+        assert_eq!(counts[..expected.len()], expected, "{signature} {name}");
         for &(number, index) in numbers {
             let found = tiling.arrangements(number, SearchBudget::DEFAULT);
             let found = found.expect("the search runs");

@@ -398,8 +398,8 @@ fn listed_arrangements(
     }
     let mut valid = Vec::new();
     for arrangement in found.list() {
-        if is_valid_arrangement(face, arrangement).map_err(|error| cause_text(&error))? {
-            let edges = face.edges(arrangement).map_err(|error| error.to_string())?;
+        let edges = face.edges(arrangement).map_err(|error| error.to_string())?;
+        if is_valid_arrangement(face, arrangement, &edges) {
             valid.push((arrangement.id(), edges));
         }
     }

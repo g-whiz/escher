@@ -1,6 +1,6 @@
 use escher_group::{ColouringsOfIndex, SearchBudget};
 use escher_scene::{
-    PolygonTiling, arrangements_of_index, colourings_with, find_by_table, table_entries,
+    ErrorKind, PolygonTiling, arrangements_of_index, colourings_with, find_by_table, table_entries,
 };
 
 use crate::common::{budget, domain, regular_face, several_faces};
@@ -51,10 +51,18 @@ fn find_by_table_refuses_a_table_that_no_result_has() {
 fn an_arrangement_from_the_list_of_a_tiling_is_found_again_by_its_table() {
     let domain = domain("*632");
     for tiling in PolygonTiling::all(&domain).expect("the polygons exist") {
-        let mut searches = tiling
-            .picture_counts()
-            .into_iter()
-            .filter_map(|pictures| tiling.arrangements(pictures, SearchBudget::DEFAULT).ok());
+        let mut searches =
+            tiling.picture_counts().into_iter().filter_map(|pictures| {
+                match tiling.arrangements(pictures, SearchBudget::DEFAULT) {
+                    Err(error)
+                        if pictures == tiling.upright_pictures().count()
+                            && error.kind() == ErrorKind::InvalidPictureCount { pictures } =>
+                    {
+                        None
+                    }
+                    found => Some(found.expect("the search runs")),
+                }
+            });
         let found = searches.next().expect("an arrangement can exist");
         assert_each_is_found_by_its_table(&found);
         for listed in found.list() {

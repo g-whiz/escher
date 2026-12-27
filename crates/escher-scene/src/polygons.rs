@@ -2,13 +2,13 @@ use core::fmt;
 
 use escher_domain::FundamentalDomain;
 use escher_group::{Colouring, ColouringId, ColouringsOfIndex, IndexLimit, SearchBudget};
-use escher_render::{EdgeMeeting, FaceType, Fill, Paint, WholeFace};
+use escher_render::{EdgeMeeting, FaceType, Fill, Paint, WholeFace, WholeFaceFill};
 
 use crate::colour::{MOST_DEFAULT_COLOURS, default_colours};
 use crate::error::{Error, ErrorKind, Result};
 use crate::faces::{
-    Pictures, arranged_fill, arrangement_indices, arrangements_of_index, build_whole_face,
-    is_regular, is_searchable, is_valid, picture_count, upright_fill,
+    BuildFill, Pictures, arranged_fill, arrangement_indices, arrangements_of_index,
+    build_whole_face, is_regular, is_searchable, is_valid_arrangement, picture_count, upright_fill,
 };
 use crate::polygon_colourings::PolygonColourings;
 
@@ -267,7 +267,8 @@ impl PolygonTiling {
     /// let tilings = PolygonTiling::all(&domain)?;
     /// let hexagons = tilings.first().ok_or("no tiling")?;
     /// let colourings = hexagons.colourings(3, SearchBudget::DEFAULT)?;
-    /// let chosen = colourings.list().first().ok_or("no colouring")?.default_turning();
+    /// let chosen = colourings.list().first().ok_or("no colouring")?;
+    /// let chosen = &chosen.turnings()[0];
     /// let stored = (chosen.id(), table_entries(chosen.colouring()));
     ///
     /// let pictures = hexagons.pictures_with(stored.0)?;
@@ -361,7 +362,38 @@ impl PolygonTiling {
         if is_upright && self.index_with(pictures).is_none() {
             return Ok(PolygonColourings::none());
         }
-        let found = self.arrangements(pictures, budget)?;
+        self.colourings_among(&self.arrangements(pictures, budget)?)
+    }
+
+    /// Returns the colourings that the arrangements of a finished search give
+    /// the polygons, as [`PolygonTiling::colourings`] does.
+    ///
+    /// Use this when the program also needs the arrangements themselves, such
+    /// as to find a stored one that is not valid, so that one search serves
+    /// both.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use escher_domain::FundamentalDomain;
+    /// use escher_group::SearchBudget;
+    /// use escher_scene::PolygonTiling;
+    ///
+    /// let domain = FundamentalDomain::build(&"*632".parse()?)?;
+    /// let tilings = PolygonTiling::all(&domain)?;
+    /// let hexagons = tilings.first().ok_or("no tiling")?;
+    /// let found = hexagons.arrangements(3, SearchBudget::DEFAULT)?;
+    /// let colourings = hexagons.colourings_among(&found)?;
+    /// assert_eq!((found.list().len(), colourings.list().len()), (14, 1));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`Error`] of kind [`ErrorKind::Library`] when
+    /// [`WholeFace::edges`] rejects an arrangement, because it is none of this
+    /// tiling.
+    pub fn colourings_among(&self, found: &ColouringsOfIndex) -> Result<PolygonColourings> {
         let mut valid = Vec::new();
         for arrangement in found.list() {
             let arrangement = self.arrangement(arrangement.clone())?;
@@ -515,7 +547,7 @@ impl PolygonArrangement {
     /// of choices.
     #[must_use]
     pub fn is_valid(&self) -> bool {
-        is_valid(&self.face, self.arrangement.colours(), &self.edges)
+        is_valid_arrangement(&self.face, &self.arrangement, &self.edges)
     }
 
     pub(crate) const fn face(&self) -> &WholeFace {
@@ -570,7 +602,44 @@ impl PolygonArrangement {
     ///   [`WholeFaceFill::new`](escher_render::WholeFaceFill::new) rejects the
     ///   paints.
     pub fn fill(&self, paints: Vec<Paint>) -> Result<Fill> {
-        arranged_fill(FILL, self.face.clone(), self.arrangement.clone(), paints)
+        self.built(WholeFaceFill::new, paints)
+    }
+
+    /// Returns the fill that puts the same paints on the same polygons as
+    /// [`PolygonArrangement::fill`], but never mirrored and turned as near to
+    /// upright as the polygons allow.
+    ///
+    /// Use this for pictures that are easy to read. It runs no search. The
+    /// edges of neighbouring pictures do not match in general.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use escher_domain::FundamentalDomain;
+    /// use escher_group::SearchBudget;
+    /// use escher_render::{Colour, Paint};
+    /// use escher_scene::PolygonTiling;
+    ///
+    /// let domain = FundamentalDomain::build(&"*442".parse()?)?;
+    /// let tilings = PolygonTiling::all(&domain)?;
+    /// let squares = tilings.first().ok_or("no tiling")?;
+    /// let found = squares.colourings(2, SearchBudget::DEFAULT)?;
+    /// let chessboard = &found.list().first().ok_or("no colouring")?.turnings()[0];
+    /// let paints = vec![Paint::Solid(Colour::BLACK), Paint::Solid(Colour::WHITE)];
+    /// assert!(chessboard.upright_fill(paints).is_ok());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`PolygonArrangement::fill`].
+    pub fn upright_fill(&self, paints: Vec<Paint>) -> Result<Fill> {
+        self.built(WholeFaceFill::upright_in, paints)
+    }
+
+    fn built(&self, build: BuildFill, paints: Vec<Paint>) -> Result<Fill> {
+        let (face, arrangement) = (self.face.clone(), self.arrangement.clone());
+        arranged_fill(FILL, build, face, arrangement, paints)
     }
 }
 
