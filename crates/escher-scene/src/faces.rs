@@ -627,7 +627,11 @@ pub(crate) fn is_regular(face: &WholeFace) -> bool {
     face.face_types().len() == 1
 }
 
-pub(crate) fn is_within_limit(index: u32) -> bool {
+pub(crate) fn is_searchable(face: &WholeFace, index: u32) -> bool {
+    is_within_limit(index) && (!is_regular(face) || IndexLimit::new(index).is_ok())
+}
+
+fn is_within_limit(index: u32) -> bool {
     (1..=ColouringId::MAX_ARRANGEMENT_INDEX).contains(&index)
 }
 

@@ -8,7 +8,7 @@ use crate::colour::{MOST_DEFAULT_COLOURS, default_colours};
 use crate::error::{Error, ErrorKind, Result};
 use crate::faces::{
     Pictures, arranged_fill, arrangement_indices, arrangements_of_index, build_whole_face,
-    is_regular, is_valid, is_within_limit, picture_count, upright_fill,
+    is_regular, is_searchable, is_valid, picture_count, upright_fill,
 };
 use crate::polygon_colourings::PolygonColourings;
 
@@ -242,7 +242,7 @@ impl PolygonTiling {
     fn indices(&self) -> impl Iterator<Item = u32> {
         let indices = arrangement_indices(&self.face, IndexLimit::MAX).into_iter();
         indices.filter(|&index| {
-            is_within_limit(index)
+            is_searchable(&self.face, index)
                 && Pictures::unchecked(&self.face, index).count() <= MOST_DEFAULT_COLOURS.into()
         })
     }

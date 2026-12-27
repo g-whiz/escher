@@ -123,6 +123,16 @@ fn all_lists_regular_polygons_with_any_number_of_sides() {
 }
 
 #[test]
+fn polygons_with_too_many_sides_for_a_search_offer_the_upright_pictures_only() {
+    let domain = domain("*(33)32");
+    let tilings = PolygonTiling::all(&domain).expect("the tilings are listed");
+    assert_eq!(tilings[0].picture_counts(), [1]);
+    let found = tilings[0].colourings(1, SearchBudget::DEFAULT);
+    let found = found.expect("nothing is searched");
+    assert!(found.is_complete() && found.list().is_empty());
+}
+
+#[test]
 fn all_is_empty_for_a_domain_that_is_no_triangle_of_mirrors() {
     for signature in ["732", "*55", "*2222", "3*3", "o", "1"] {
         assert_eq!(names(signature), [""; 0], "{signature}");
