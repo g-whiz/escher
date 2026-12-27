@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Status | Living document |
-| Date | 2026-12-26 |
+| Date | 2026-12-27 |
 | Applies to | `crates/escher-render` |
 
 ## 1. Scope
@@ -183,6 +183,7 @@ impl WholeFace {
     pub fn face_types(&self) -> &[FaceType];
     pub fn edges(&self, arrangement: &Colouring) -> Result<Vec<EdgeMeeting>>;
     pub fn render_mask(&self, arrangement: &Colouring, picture: u32, width: u32, height: u32) -> Result<Vec<u8>>;
+    pub fn render_upright_mask(&self, picture: u32, width: u32, height: u32) -> Result<Vec<u8>>;
 }
 
 pub struct FaceType;
@@ -202,6 +203,7 @@ impl EdgeMeeting {
 pub struct WholeFaceFill;
 impl WholeFaceFill {
     pub fn new(face: WholeFace, arrangement: Colouring, paints: Vec<Paint>) -> Result<Self>;
+    pub fn upright(face: WholeFace, paints: Vec<Paint>) -> Result<Self>;
     pub fn picture_outline(&self, picture: u32, width: u32, height: u32) -> Option<Vec<DVec2>>;
     pub fn picture_fit(&self, picture: u32, width: u32, height: u32) -> Option<f64>;
     pub fn picture_mask(&self, picture: u32, width: u32, height: u32) -> Result<Mask>;
@@ -406,7 +408,7 @@ This table states what the signatures do not show:
 | `Renderer::with_picture_map` | The renderer of `new`, with the same bytes, from a map that the caller holds |
 | `Renderer::is_picture_map_ready` | Whether `locate` and `picture_outline` answer without computing the map. It is also `true` after a failed computation, and when the domain has no mask polygon or the fill needs no map |
 | `Masks::count` | The colour count of the colouring. `Masks::render` and `Masks::mask` take a colour below it |
-| `Masks::render`, `WholeFace::render_mask` | A buffer in the layout of `Renderer::render_rows`, with a fixed 4 by 4 sample grid |
+| `Masks::render`, `WholeFace::render_mask`, `WholeFace::render_upright_mask` | A buffer in the layout of `Renderer::render_rows`, with a fixed 4 by 4 sample grid |
 | `Mask` | One mask at one size, from `Masks::mask` or `WholeFaceFill::picture_mask`, for a caller that draws on several threads or lets a user cancel. `Mask::render_rows` takes a band under the rules of `Renderer::render_rows`, and the bands of a mask of `Masks::mask` join to the buffer of `Masks::render` |
 | `Wythoff::face_types` | 1, 2, or 3. `WythoffFill::new` takes one colour for each, in the order of the corners |
 | `WholeFace::stabilizer` | The stabilizer words other than the identity, in the order of step 6 of Section 5.29. With several face types, those of each type in turn (Section 5.35) |
@@ -414,6 +416,7 @@ This table states what the signatures do not show:
 | `WholeFace::edges` | One `EdgeMeeting` for each edge of each picture, by picture and then by edge |
 | `EdgeMeeting::picture`, `partner` | The picture across the edge, 0 for A, and its edge that lies there |
 | `WholeFaceFill::new` | Takes one paint for each picture, in the order of the picture numbers (Sections 5.30 and 5.36) |
+| `WholeFaceFill::upright` | Takes one paint for each face type, in the order of `face_types()`. The number of a picture is the position of its type there (Section 5.44) |
 
 The number of pictures of an arrangement is the sum over `face_types()` of the colour count divided by twice the order of each type.
 
@@ -584,7 +587,7 @@ RND-10. The renderer MUST give each sample the colour of the first row of this t
 | `Fill::Parity([c_0, c_1])` | $c_0$ for an even parity and $c_1$ for an odd parity |
 | `Fill::Cosets(fill)` | The paint at the index of the coset colour (RND-37): its colour, or the value of its image (Section 5.20) |
 | `Fill::Wythoff(fill)` | The colour of the face type (Sections 5.25 and 5.27) |
-| `Fill::WholeFace(fill)` | The value of the picture (Sections 5.31 and 5.37) |
+| `Fill::WholeFace(fill)` | The value of the picture (Sections 5.31, 5.37, and 5.44) |
 
 With `Fill::Wythoff` and `Fill::WholeFace`, Section 5.26 decides the border samples. On the ball, every sample that is not an outside sample is then shaded (Section 5.10).
 
@@ -1052,7 +1055,7 @@ RND-70. A change to the Wythoff fill MUST NOT change any decision, colour, or st
 
 ### 5.29. Whole Faces
 
-A whole-face fill puts a picture on every face of a tiling, turned or mirrored as an arrangement says (`DEC-110` to `DEC-113`). An arrangement can use one picture for every face or several (`DEC-124`). The user paints each picture on its face mask, and nothing inside it has to be symmetric.
+A whole-face fill puts a picture on every face of a tiling, turned or mirrored as an arrangement says (`DEC-110` to `DEC-113`), or upright (Section 5.44). An arrangement can use one picture for every face or several (`DEC-124`). The user paints each picture on its face mask, and nothing inside it has to be symmetric.
 
 `WholeFace::new` accepts the regular constructions (`DEC-120`), which this section and Sections 5.30 to 5.32 treat, and the constructions with two or three face types, which Section 5.35 treats (`DEC-140`). A regular construction has exactly one face type, at a corner $c$ with one active side through it and $n_c \ge 3$, on a triangle whose corner 2 has the order 2 and whose corner $g = 1 - c$ has an order of at least 3. These are the marks `010`, with $c = 0$, and `100`, with $c = 1$, on `*pq2` with $p \ge q \ge 3$. Every other construction with one face type is refused, such as the dihedral tilings of `*n22` that the proposal `DEC-81` keeps out (point 58 of Section 12.3).
 
@@ -1151,7 +1154,7 @@ The value of a converged sample that is not a border sample comes from these ste
 
 RND-59 and RND-60 hold for this value. The picture is whole on each face: it neither splits, doubles, nor bends at the mirrors through the centre of the face. It also continues across an edge as the masks laid edge to edge show, for which the two faces must read their common edge alike (`UNV-58`). That the steps give the right point of the picture is `UNV-46` for one picture and `UNV-53` for several.
 
-RND-73. With `Fill::WholeFace`, the renderer MUST compute the value of each sample by the steps of this section, or of Section 5.37, from the folded point, the side sequence, the start coset, and the fill only, through one private function of `whole_face.rs`, because a picture that the render read through another map would not continue across the edges as the face mask shows.
+RND-73. With `Fill::WholeFace`, the renderer MUST compute the value of each sample by the steps of this section, of Section 5.37, or of Section 5.44, from the folded point, the side sequence, the start coset, and the fill only, through one private function of `whole_face.rs`, because a picture that the render read through another map would not continue across the edges as the face mask shows.
 
 RND-78. `WholeFaceFill::new` and `WholeFace::render_mask` MUST compute $\psi_X$ from the base word of the picture and from the geometry, the vertices, and the pairings that `WholeFace::new` copied from the domain, reading no render option, and the fill MUST read the image of picture $X$ only through the placement of $Q_X$ of Section 5.32, because the mask and the render must turn a picture by one angle for it to appear the same way up on both.
 
@@ -1448,7 +1451,7 @@ The ring closes only when its repeat is a translation along that line that prese
 
 1. Start at the middle of the side with the normal of its line and the point on the line, and move the point along the line in steps of a quarter of the side. After each step, fold a point that lies slightly inside the domain beside the line, carry the normal and the point along, and append the applied sides to a word. Put the point back onto the line of the normal, so that rounding does not collect.
 2. When the normal is again that of the side and the direction is the first one, with an even number of reversals, the word names a candidate $T$. Compute $T$ as the product of the pairings, and its length $L$ from $\operatorname{tr} T = 1 + 2 \cosh L$ for the 3 by 3 matrix. Stop without a result beyond a length of 14.
-3. For a coset fill or a whole-face fill, trace the word of $T^{-1}$ from every coset of the table. $j$ is the least power that returns every coset to itself. For every other fill, $j = 1$, because a translation preserves the parity and the face types.
+3. For a coset fill or the whole-face fill of an arrangement, trace the word of $T^{-1}$ from every coset of the table. $j$ is the least power that returns every coset to itself. For every other fill, $j = 1$, because a translation preserves the parity and the face types.
 4. The closing length is $jL$, and its period along the band is $P = 2jL/\pi$. The plain repeat $L$ has the period $p = 2L/\pi$, so the ring holds $kj$ plain repeats.
 
 RND-97. `Renderer::new` MUST accept a ring only when all of these hold, because the ring would otherwise show a seam, or its samples would lie outside the range of accuracy:
@@ -1480,7 +1483,7 @@ The ring has the scale and the margin of the disk. A sample is mapped in these s
 2. Call `hyperbolic::disk_from_ring` with the plain period $p$ and $kj$ repeats (Section 7.8 of the geometry design), which also returns the number $r$ of the plain repeat. On `None` the sample is an outside sample.
 3. Follow steps 4 and 5 of Section 5.16.
 4. Apply the orientation-preserving isometry that takes the first axis of the disk to the line of the side and the centre of the disk to the point of the line nearest to the origin, with the domain toward the outer circle. The samples then stay as near the origin as the line allows. An isometry that reverses the orientation would mirror the tiling.
-5. With $m = r \bmod j$, a coset fill takes the coset colour of the fold through the permutation of $T^m$, and a whole-face fill starts the trace of Section 5.31 at the coset `trace(0, T^m)`. The result is that of the word of $T$ put $m$ times before the side sequence, so the colours of the plain repeats follow each other as in the unbroken tiling. `Renderer::new` computes the permutations once.
+5. With $m = r \bmod j$, a coset fill takes the coset colour of the fold through the permutation of $T^m$, and the whole-face fill of an arrangement starts the trace of Section 5.31 at the coset `trace(0, T^m)`. The result is that of the word of $T$ put $m$ times before the side sequence, so the colours of the plain repeats follow each other as in the unbroken tiling. `Renderer::new` computes the permutations once.
 
 RND-99. For a ring, the renderer MUST ignore the centre of the `View` and MUST NOT apply the placement of Section 5.34, because any other place of the tiling opens the ring. A centre corner has no effect either. The centre stays in the `View`, so the disk shows the same place again.
 
@@ -1583,6 +1586,33 @@ This section is planned for the milestone `H6` of Section 3.2 of `docs/design/ro
 RND-102. The renderer MUST NOT convert $u$ or $u'$ to $z$ before step 3, because a sample far along an arm would then lose its place in the tiling (item 15 of Section 13.1 of the rendering reference).
 
 Two neighbouring frames differ by an element of the group up to rounding near the origin, so the picture continues from one stretch of an arm to the next. Far along an arm, all of it can differ from the exact tiling, because the direction of the arm is itself rounded. This design accepts that difference, because the picture has no seam. No source states either claim.
+
+### 5.44. Upright Pictures
+
+`WholeFaceFill::upright` puts one picture on every face of a type and needs no arrangement (`DEC-161`, `DEC-163`). Each face shows its picture unmirrored, in the one of its $N_k$ turns that is nearest to upright. The edges of neighbours do not match in general. The pictures are fixed to the tiling, so a drag moves them along.
+
+Upright is carried by parallel transport along the straight line from the centre of the first face, the reference face of the first face type in the order of the corners. Let $S$ be the inverse of the translation that takes $(0, 0, 1)$ to that centre.
+
+For a converged sample that is not a border sample, with the folded point $x$, the side sequence $i_1, \ldots, i_n$, and the face type at corner $k$ from Section 5.25, the renderer takes these steps:
+
+1. Carry the centre $V_k$ and the midpoint $F_{m_k}$ of edge 0 (Section 5.35) from the reference face to the face of the sample: apply the pairing matrices of $i_n, \ldots, i_1$ in this order to each point, and then $S$. This gives $C$ and $F$.
+2. $\theta$ is the angle from the first axis of the first two coordinates of $T(C)^{-1} F$, with $T$ the translation of Section 5.34. On the ball, when $C_3 < 0$ and $C$ lies within $10^{-6}$ of the third axis, the diagonal matrix $(1, -1, -1)$ takes the place of $T(C)^{-1}$, because no single line leads to the opposite point.
+3. $\theta_k$ is $\theta$ for the empty side sequence. With $\beta = 2\pi / N_k$ and the tie margin $\eta = \max(10^{-6}, \ 256 \varepsilon C_3^2)$, the turn is
+   $$t = \beta \left\lceil \frac{\theta - \theta_k}{\beta} - \frac12 - \eta \right\rceil$$
+4. The picture point is $q = R(\theta_k + t) \, D \, R(-\psi_k) \, M_k(x)$, with $D$ the reflection in the first axis for a side sequence of odd length and the identity otherwise. It is a point of $Q_k$ turned to the angle $\theta_k$.
+5. Take the paint of the face type at $q$ as step 5 of Section 5.31 does. The fallback of $M_k(x)$ is that of Section 5.31.
+
+Many faces lie exactly halfway between two turns. The margin gives all of them the turn on the same side, and it grows with the distance because the rounding of $\theta$ does.
+
+A ring uses another direction as upright, because the rule above cuts pictures where the plain repeats meet. In step 2, the translation that takes $C$ back runs first along the perpendicular from $C$ to the line of the ring and then along that line to its starting point, and the frame is the one in which the line lies on the first axis and the outer circle in the direction of the second axis. $S$ carries the line of the ring too. The direction toward the outer circle is therefore upright. $\theta_k$ keeps its value without a ring, because the masks do not depend on the model. A translation along the line does not change $\theta$, so $j = 1$ in step 3 of Section 5.41 and no permutation is needed.
+
+RND-104. The renderer MUST compute the turn of an upright picture by the steps of this section from the side sequence, the domain, and in a ring its line, and MUST NOT read the `View`, the centre corner, or the image size, because all samples of one face must agree on its turn, and a drag would otherwise turn pictures.
+
+The masks are those of Section 5.32 with these polygons, at the placement for as many pictures as there are face types. Because no edges are paired, every border is grey, (128, 128, 128) in 8-bit sRGB, without marks and without a tick. `WholeFace::render_upright_mask` draws the mask that matches `escher render`, and `WholeFaceFill::picture_mask` the one for a caller that uses the fit.
+
+RND-105. The support of upright pictures MUST NOT change any result of the other fills or any mask of an arrangement, for the reason of RND-32.
+
+That all samples of one face give the same turn is `UNV-70`.
 
 ## 6. Numerical Behaviour
 
@@ -1741,7 +1771,7 @@ RND-18. `Display` for `Error` MUST be `cannot `, the operation, `: `, and the te
 | `InvalidOption` | `build whole face` | Step 1, 2, or 4 of Section 5.29, or step 1 of Section 5.35, refuses |
 | `InvalidOption` | `read edge pairing`, `render face mask`, `build whole-face fill` | A check of Section 5.30 or 5.36 fails |
 | `InvalidOption`, `LimitExceeded` | `render face mask` | After those checks, a picture at or above the number of pictures, and then a size outside Section 4.1 |
-| `InvalidOption` | `build whole-face fill` | After those checks, another number of paints than the arrangement has pictures |
+| `InvalidOption` | `build whole-face fill` | After those checks, another number of paints than the arrangement has pictures, or for upright pictures than there are face types |
 
 No text names a path or the id of a colouring or arrangement, because the crate gets neither, and the command line names them in its own diagnostic. `fold` returns no error and reports a failure as an unconverged result.
 
@@ -1771,6 +1801,7 @@ The tests form these layers:
 | Wythoff constructions | The face rule and the regions of the faces in the reference, on whole images | A wrong face rule or generator point, and a face or border on the wrong side |
 | Exchanged corners | The mirror image of the tiling before the marks of two corners of equal order are exchanged, pixel by pixel | A pair of marks that contradicts `UNV-60`. The test is evidence for that statement and no proof |
 | Whole faces, with one and several face types | A walk over the faces and the projection of a whole face in the reference, orbits computed from the coset table without the code of the crate, and arrangements worked by hand | A wrong stabilizer, picture, meeting, or flag, a picture split, doubled, or turned, and a mask at a scale of its own |
+| Upright pictures | The turn at several samples of one face, in each geometry, at each distance up to the range of accuracy, and on both sides of every cut of a ring. The centre and edge of each face carried in the reference. For the hexagons of `*632` and the squares of `*442`, the image of the arrangement by translations | A picture split by a tie or by a cut, a mirrored picture, and a turn that is not the nearest |
 | Centred views | The position of the corner and of the centre in the reference | A placement on the fold side, by the inverse, or in the wrong order with the viewing rotation |
 | Views and movements | The held point at the pointer after a drag or a zoom, the character of each movement, the bytes of the canonical view, the image of a centre corner, and the same view moved near the origin by a group element | A wrong movement, order of factors, sign, or model map, a needless product, and a pan limit that is too wide |
 | sRGB table | `encode`, near every threshold and cell end and on random inputs | A changed output byte |
@@ -1897,6 +1928,7 @@ PLAN-3 of the plan requires this list. Each row names a statement that the code 
 | `UNV-54`, `UNV-55`, `UNV-56` | As `UNV-51`, `UNV-52`, and `UNV-53`, for several face types | 5.36, 5.37 |
 | `UNV-57` | The projection of a hyperbolic or spherical face from its centre is its flat face polygon, and takes the stabilizer to the flat matrices | 5.31, 5.35 |
 | `UNV-58` | Two hyperbolic or spherical faces that share an edge read it alike | 5.31, 5.32, 5.37 |
+| `UNV-70` | All samples of one face give an upright picture the same turn | 5.44 |
 | `UNV-59` | A valid JPEG file has at least one byte for each 1024 pixels, rounded down | 5.21 |
 | `UNV-61`, `UNV-62` | Under the conformal map, two paired edges of a double read a point of the seam alike, and a picture crosses the seam without a bend | 5.19, 5.23, 5.40 |
 | `UNV-63` | The nearest singularity of the conformal map around a corner, on which the reach of the cells and the corner series rests | 5.40 |

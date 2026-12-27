@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Status | Living document |
-| Date | 2026-12-26 |
+| Date | 2026-12-27 |
 | Applies to | The workspace crates, the conventions between them, and the decisions that bind them |
 
 ## 1. Scope
@@ -132,7 +132,7 @@ Averaging in linear light is a project convention that no research source backs.
 These options replace parts of the steps, and the cited sections of `docs/design/render.md` specify them:
 
 - `--wythoff`: Step 4 builds the Wythoff construction from the marks, with no search. In step 5, the perpendiculars of the construction take the place of the sides for the border, and the face type of the folded point gives the colour (Sections 5.24 to 5.27).
-- `--arrangement`: Step 4 builds the whole face of each face type, and one run of `free_classes_of_index` at the index of the id lists the arrangements, among which the id selects one (`DEC-115`). In step 5, the coset of the forward trace of the side sequence names the picture and the stabilizer element that carry the folded point to a point of the flat face polygon, where the renderer samples the paint (Sections 5.29 to 5.31 and 5.35).
+- `--arrangement`: Step 4 builds the whole face of each face type, and one run of `free_classes_of_index` at the index of the id lists the arrangements, among which the id selects one (`DEC-115`). With `upright`, no search runs, and Section 5.44 replaces the coset in the next step. In step 5, the coset of the forward trace of the side sequence names the picture and the stabilizer element that carry the folded point to a point of the flat face polygon, where the renderer samples the paint (Sections 5.29 to 5.31 and 5.35).
 - `--centre`: In step 5.2, the view applies to the point and its screen tangents the translation that maps the origin to the named corner. The fold and every later step run unchanged (Section 5.34).
 
 The command `render-masks` runs steps 1 to 3 and chooses the colouring or the arrangement as in step 4. `escher-render` then draws one mask for each colour or picture, and the command line writes each to its own file (`DEC-87`, `DEC-127`, `DEC-144`).
@@ -417,6 +417,8 @@ Labelled decisions:
 - `DEC-149`, arms of the star, 2026-12-26: a star has 3 to 8 arms, all equal. The owner chose "All equal" when shown this range (Section 5.42 of `docs/design/render.md`).
 - `DEC-151`, dragging in the star and the bent band, 2026-12-26: dragging moves the pattern, and the shape stays in place (Section 5.42 of `docs/design/render.md`).
 - `DEC-156`, ends of the arms of the star and the bent band, 2026-12-26: "Rounded arms are fine, but the arm length should be configurable". The arms end in rounded tips, and the user sets their length (Section 5.42 of `docs/design/render.md`).
+- `DEC-161`, equal pictures side by side, 2026-12-27: "The only situation in which the same pictures can touch is when one chooses the number of pictures that correspond to the number of distinct polygons in the picture." Heptagons alone can take one picture, and pentagons with octagons two. `DEC-65` therefore also holds for pictures on polygons (Sections 6.2 to 6.4 of `docs/design/scene.md`).
+- `DEC-162`, previews of the arrangements, 2026-12-27: "I do not like the use of the F letters in the arrangement previews, it looks very weird. In general, for the arrangements, you should just show colorings" (GUI-27 of `docs/design/gui.md`). The owner answered "Looks good" to pictures of these previews and of upright pictures (`DEC-163`).
 
 ### 10.2. Proposed Defaults
 
@@ -498,11 +500,11 @@ Every entry of this table is a proposal of an agent. It holds until the owner ch
 | `DEC-116` | Picture of a sample | The face mask map at the folded point, which projects the whole polygon in the plane as well, followed by the flat matrix of the stabilizer element of the coset that the forward trace reaches (Section 5.31 of `docs/design/render.md`) | One trace and one table entry for each sample |
 | `DEC-117` | Flat face polygon | A regular $n$-gon with the edges numbered counterclockwise, edge 0 holding the half edge of the domain, placed by the mask placement of `DEC-98` and turned as `DEC-122` states | One numbering for `010` and `100` |
 | `DEC-118` | Face mask | A polygon mask of `DEC-98` of the flat face polygon, with one code colour for each pair of edges that meet and for each edge paired with itself, written by `render-masks` to `--output` itself (Section 5.32 of `docs/design/render.md`) | It reuses the drawing of the polygon masks |
-| `DEC-119` | Command line of the whole-face fills | `--wythoff` on `info` lists the arrangements with their ids and edge pairings. `--arrangement <ID>` on `render` and `render-masks` takes an id, only with `--wythoff` (Sections 4.6 and 5.10 of `docs/design/cli.md`) | It adds one option and reuses the marks, the id form, and the image items |
+| `DEC-119` | Command line of the whole-face fills | `--wythoff` on `info` lists the arrangements with their ids and edge pairings. `--arrangement` on `render` and `render-masks` takes an id or `upright` (`DEC-165`), only with `--wythoff` (Sections 4.6 and 5.10 of `docs/design/cli.md`) | It adds one option and reuses the marks, the id form, and the image items |
 | `DEC-120` | Scope of a regular construction | `WholeFace::new` counts `010` and `100` on `*pq2` with $p \ge q \ge 3$ as the regular tilings and refuses every other construction with one face type, `*n22` included | It keeps to the range of `DEC-81` |
 | `DEC-121` | Milestones after `M24` | `M25` for several pictures of one polygon, and `M26` for several kinds of polygon (Sections 5.30 and 5.35 of `docs/design/render.md`) | They lift different refusals |
 | `DEC-125` | Reading the pictures | A picture is an orbit of the stabilizer on the cosets. Picture A holds coset 0, and each further picture starts at the first coset of a breadth-first traversal that the earlier ones do not hold. Each mask shows its reference face as the default view shows it (Sections 5.30 and 5.31 of `docs/design/render.md`) | It reads the pictures from the table that the search returns and keeps every mask unmirrored |
-| `DEC-126` | Listing of several pictures | `info --wythoff` lists the arrangements with $m$ pictures for $m$ from 1 up to the colour limit of `--max-colours` and the largest $m$ whose index $2nm$ is at most 64, one search for each $m$, and stops after the first search that stops at a limit. The number of an id is its index (Section 5.10 of `docs/design/cli.md`) | It adds no option and no limit, by the likeness of a picture to a colour (`DEC-129`) |
+| `DEC-126` | Listing of several pictures | `info --wythoff` lists the valid arrangements (`DEC-165`) with $m$ pictures for $m$ from 1 up to the colour limit of `--max-colours` and the largest $m$ whose index $2nm$ is at most 64, one search for each $m$, and stops after the first search that stops at a limit. The number of an id is its index (Section 5.10 of `docs/design/cli.md`) | It adds no option and no limit, by the likeness of a picture to a colour (`DEC-129`) |
 | `DEC-127` | Masks and images of several pictures | One face mask for each picture, named as the polygon masks with the number of the picture from 0, and one item of `--colours` for each picture in the order A, B, C. The code colours are taken over all pictures | It reuses the naming rule and the colour items |
 | `DEC-128` | Diagnostics of several pictures | Every diagnostic of an id that does not exist names the number of pictures of the id (Sections 6.8 and 6.10 of `docs/design/cli.md`) | Every count in a diagnostic says which arrangements it counts |
 | `DEC-134` | Positions of the corners | `--centre <N>` takes the position of a vertex from 0 in the order of `vertices()`, flat vertices included. A position that the domain does not have is refused (Section 5.34 of `docs/design/render.md`) | Each printed angle has exactly one position |
@@ -525,6 +527,9 @@ Every entry of this table is a proposal of an agent. It holds until the owner ch
 | `DEC-157` | Length of the arms | One length for all arms, the hyperbolic distance from the point where they meet to their tips: 5 to 11 in whole steps, 8 by default (Section 5.42 of `docs/design/render.md`) | At 4, the arms of a bent band of 30 degrees would stand out by less than half their width. Above 11, less than about three tiles of `*732` of room to drag would remain. A step is about one such tile. 8 is the length in the pictures that the owner approved |
 | `DEC-158` | Longer arms after a drag | The pattern moves back just as far as the new length requires, and returns when the arms get shorter again. A change of the length makes no undo step (GUI-48 of `docs/design/gui.md`) | The artist can try a length without losing the place, and a change of the model makes no undo step either |
 | `DEC-159` | Place of the shape in the image | The whole bent band or star, tips included, is centred in the image and fits it (Section 5.42 of `docs/design/render.md`) | The shape is as large as the image allows at every length |
+| `DEC-163` | One picture for each kind of polygon | Each picture stands in the turn nearest to upright and is never mirrored. This is always offered first, and it is the default for pictures on polygons (Section 5.44 of `docs/design/render.md`) | It needs no search, works for every tiling by polygons, and keeps lettering and figures readable. The edges of neighbours do not match in general |
+| `DEC-164` | List of arrangements | The window lists each colouring of the polygons once. The arrangements with that colouring are its turnings, a second choice (Section 6.4 of `docs/design/scene.md`) | With plain previews, the turnings of one colouring look the same |
+| `DEC-165` | Command line of the arrangements | `info --wythoff` lists the valid arrangements only, with gaps in the ids. `--arrangement` still takes every id, and `upright` for `DEC-163`, which is the default of `render-masks` and of `render` with an image (Sections 4.6 and 5.10 of `docs/design/cli.md`) | Every id keeps its meaning |
 
 ## 11. Security Considerations
 

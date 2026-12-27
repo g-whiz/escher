@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Status | Living document |
-| Date | 2026-12-26 |
+| Date | 2026-12-27 |
 | Applies to | `crates/escher-project`, and what a program does with a project file |
 
 ## 1. Scope
@@ -56,7 +56,7 @@ The JSON Schema `crates/escher-project/project.schema.json` is the authoritative
   "format": "escher-project",
   "version": 2,
   "symmetry": { "signature": "*732", "shape": {} },
-  "tiles": { "polygons": "010", "arrangement": { "id": "14a", "table": [] } },
+  "tiles": { "polygons": "010", "arrangement": "upright" },
   "slots": [
     {
       "colour": "#e9c46a",
@@ -89,15 +89,19 @@ PRJ-4. The file MUST hold both the id and the table of each found result. The pr
 
 The id gives the number of colours to search or, through `PolygonTiling::pictures_with` of `escher-scene`, the number of pictures. The colouring with one colour and the parity colouring are stored as `one` and `parity` without a table, also when the artist chose them as `1a` or `2a`, because a domain has at most one of each (`UNV-36` for the second).
 
-For polygons in plain colours, `arrangement` is `plain`. The optional field `kept` beside it holds, as a found result, the chosen arrangement to which "Pictures" returns (Section 6.6 of `docs/design/gui.md`). It is absent when that is the default one.
+A stored arrangement that is not valid (Section 2.1 of `docs/design/scene.md`) opens as it is, although the window no longer lists it, because the artist's work must not change.
+
+For upright pictures, `arrangement` is `upright`, and for polygons in plain colours `plain`. The optional field `kept` beside `plain` holds, as a found result, the chosen arrangement to which "Pictures" returns (Section 6.6 of `docs/design/gui.md`). It is absent when "Pictures" gives upright pictures.
 
 When no result has the stored table, or the search stops, the project opens with the default colouring or fill, or in the plain colours without the kept arrangement, and a message says so. All slots stay, so no picture is lost, and GUI-33 of `docs/design/gui.md` protects the stored result in the file.
 
-The file stores a default colouring as the colouring that it is, because another version could choose another default. For the default arrangement, it does the same once the arrangement is known. While the window still searches for it, or when the search found none, the file says "default", and opening the project searches again.
+The file stores a default colouring as the colouring that it is, because another version could choose another default.
+
+PRJ-13. The reader MUST accept the value `default` of `arrangement` as `upright`, and the writer MUST NOT write it. Files from before upright pictures hold it when they were saved before the search for the default arrangement had ended or after it had found none. It meant that Escher chooses, so such a project opens with the present default. Every other project of that time holds its arrangement and opens unchanged.
 
 ## 6. Versions
 
-PRJ-5. The text part MUST name the format and a version, a whole number from 1. A change MUST raise the version when it adds, removes, or reinterprets a value, also when it renumbers the sides or corners of a domain, because the tables and marks then mean something else.
+PRJ-5. The text part MUST name the format and a version, a whole number from 1. A change MUST raise the version when it adds, removes, or reinterprets a value, also when it renumbers the sides or corners of a domain, because the tables and marks then mean something else. A version that no release has written yet MAY still gain values.
 
 A change that widens the accepted range of any stored value, such as the set of signatures that Escher draws, MUST also raise the version, whichever crate or program checks that range. An older Escher would otherwise refuse the file without saying that a newer one made it. A change that narrows one MUST say what happens to the values that older versions allowed. A test notices a changed limit only where the schema states it, so not for the numbers in a signature, the shape parameters, and the ranges of the program.
 
@@ -118,11 +122,11 @@ The writer writes version 2. Version 3 is planned for the milestone `H5` of Sect
 | 3 | `star` | `arms`, a whole number |
 | 3 | `bent-band` and `star` | `arm_length`, a whole number |
 
-A field is present exactly when `model` has a name in its row. The ranges are those of Sections 5.41 and 5.42 of `docs/design/render.md`. The longer arms of the milestone `H6` widen the range of `arm_length`, so they raise the version again (PRJ-5).
+Version 2 also adds the value `upright` of `arrangement` (Section 5.2). A field is present exactly when `model` has a name in its row. The ranges are those of Sections 5.41 and 5.42 of `docs/design/render.md`. The longer arms of the milestone `H6` widen the range of `arm_length`, so they raise the version again (PRJ-5).
 
-PRJ-12. The reader MUST accept a file of version 1, which release 1.0.0 writes, with exactly the names and fields of that version, and every value MUST keep its meaning, because artists keep their projects. Nothing has to be converted, since the new versions only add. The reader refuses `ring` in a file of version 1 as an unknown name or field. The committed files of version 1 stay in the tests unchanged.
+PRJ-12. The reader MUST accept a file of version 1, which no release writes, with exactly the names and fields of that version, and every value but `default` (PRJ-13) MUST keep its meaning, because artists keep their projects. Nothing else has to be converted, since the new versions only add. The reader refuses `ring` and `upright` in a file of version 1 as an unknown name or field. The committed files of version 1 stay in the tests unchanged.
 
-Release 1.0.0 refuses a file of version 2 or 3 with the message of PRJ-6, also when the project uses none of the new models, because the writer writes the newest version only.
+Release 1.0.0 writes version 2 and refuses a file of version 3 with the message of PRJ-6, also when the project uses none of the new models, because the writer writes the newest version only.
 
 A stored ring that no longer closes does not make the reader refuse the project. The project opens with the ring still chosen, and the window shows the hint of GUI-46 of `docs/design/gui.md`.
 
