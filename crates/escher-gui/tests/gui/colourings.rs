@@ -145,14 +145,14 @@ fn chosen_arrangement_shows_on_the_canvas_and_the_panel_scrolls_to_it() {
     fixture.click(fixture.middle_of("Squares of two kinds"));
     let upright = "*442, plane, squares of two kinds, 2 pictures";
     assert_eq!(window.get_summary(), upright);
-    assert!(is_chosen(&fixture, "One picture for each kind"));
+    assert!(is_chosen(&fixture, "One for each kind"));
     assert!(has(window, "Number of pictures") && !has(window, "Number of colours"));
     assert!(is_chosen(&fixture, "2 pictures") && !has(window, "11 colours"));
     choose_number(&fixture, "4 pictures", "8 arrangements with 4 pictures");
     fixture.wait("the previews", |window| {
         labels(window, "Arrangement ").len() > 1
     });
-    assert!(!has(window, "One picture for each kind"));
+    assert!(!has(window, "One for each kind"));
     let first = window.get_canvas();
     let second = format!("Arrangement {}", labels(window, "Arrangement ")[1]);
     fixture.click(fixture.middle_of(&second));
@@ -366,7 +366,7 @@ fn turnings_are_offered_with_a_picture_and_turn_it() {
     let fixture = open("*442", "*442, plane, 2 colours");
     let window = fixture.window();
     fixture.click(fixture.middle_of("Squares {4,4}"));
-    assert!(is_chosen(&fixture, "One picture for all"));
+    assert!(is_chosen(&fixture, "One for all"));
     fixture.wait("the end of the search", |window| {
         has(window, "1 arrangement with 1 picture")
     });

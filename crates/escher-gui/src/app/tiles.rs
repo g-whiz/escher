@@ -288,8 +288,8 @@ fn show_pointed(drawn: &Drawn, state: &TilesState<'_>) {
 fn preview_name(choice: &Choice) -> SharedString {
     match (choice.id(), choice.tiles.tiling()) {
         (Some(id), _) => id.to_string().into(),
-        (None, Some(tiling)) if tiling.has_several_kinds() => "One picture for each kind".into(),
-        (None, _) => "One picture for all".into(),
+        (None, Some(tiling)) if tiling.has_several_kinds() => "One for each kind".into(),
+        (None, _) => "One for all".into(),
     }
 }
 
