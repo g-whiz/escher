@@ -8,8 +8,9 @@ use escher_scene::{arrangements_of_index, colourings_with, find_by_table};
 use glam::DVec3;
 
 use crate::common::{
-    Entry, HEXAGONS, JPEG, PNG, TEXT, archive, domain, entries_of, hexagons, opened, placement,
-    ring, ring_project, several_upright_project, symmetry, text_of, upright_project, written,
+    Entry, HEXAGONS, JPEG, PNG, TEXT, archive, domain, entries_of, hexagons, kept_upright_project,
+    opened, placement, ring, ring_project, several_upright_project, symmetry, text_of,
+    upright_project, written,
 };
 
 const COLOURING: &[u8] = include_bytes!("files/colouring-1.escher");
@@ -18,6 +19,7 @@ const PLAIN: &[u8] = include_bytes!("files/plain-1.escher");
 const RING: &[u8] = include_bytes!("files/ring-2.escher");
 
 const UPRIGHT: &[u8] = include_bytes!("files/upright-2.escher");
+const PLAIN_UPRIGHT: &[u8] = include_bytes!("files/plain-upright-2.escher");
 const SEVERAL_UPRIGHT: &[u8] = include_bytes!("files/several-upright-2.escher");
 
 const COLOURING_TABLE: [u32; 36] = [
@@ -154,15 +156,23 @@ fn the_committed_projects_with_upright_pictures_open() {
 }
 
 #[test]
-fn a_project_with_plain_colours_and_nothing_kept_loses_no_picture() {
-    let kept = format!(",\"kept\":{}", found_text(PLAIN));
-    let project = opened_with(PLAIN, &[(&kept, "")]);
-    let Tiles::Polygons { arrangement, .. } = project.tiles() else {
-        panic!("the project has polygons");
+fn the_committed_project_with_plain_colours_keeps_its_upright_pictures() {
+    let project = opened(PLAIN_UPRIGHT).expect("the project opens");
+    let Tiles::Polygons {
+        arrangement:
+            StoredArrangement::Plain {
+                kept: Some(FoundArrangement::Upright(kept)),
+            },
+        ..
+    } = project.tiles()
+    else {
+        panic!("the project has plain colours and upright pictures");
     };
-    assert_eq!(arrangement, &StoredArrangement::Plain { kept: None });
-    let whole = opened(PLAIN).expect("the project opens");
-    assert_eq!(project.slots(), whole.slots());
+    assert_eq!(kept.id().colours(), 36);
+    assert_eq!(project, kept_upright_project());
+    let several = opened(SEVERAL_UPRIGHT).expect("the project opens");
+    assert_eq!(project.slots(), several.slots());
+    assert_written_alike(PLAIN_UPRIGHT, &project);
 }
 
 #[test]

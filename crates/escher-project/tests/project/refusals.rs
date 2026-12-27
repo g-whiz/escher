@@ -546,6 +546,38 @@ fn the_tiles_lack_a_field_that_the_message_names() {
 }
 
 #[test]
+fn a_wrong_field_of_an_arrangement_is_named() {
+    let text = text_of(&written(&polygon_project()));
+    let (start, rest) = text.split_once("\"tiles\":").expect("the text has tiles");
+    let (_, end) = rest.split_once(",\"slots\"").expect("the text has slots");
+    let found = "{\"id\":\"36a\",\"table\":[]}";
+    for (fields, cause) in [
+        (
+            format!("\"upright\":{found},\"id\":\"36a\""),
+            "surplus field `id` beside `upright`",
+        ),
+        (
+            format!("\"upright\":{found},\"table\":[]"),
+            "surplus field `table` beside `upright`",
+        ),
+        ("\"table\":[]".to_owned(), "missing field `id`"),
+        ("\"id\":\"36a\"".to_owned(), "missing field `table`"),
+    ] {
+        for place in [
+            format!("\"arrangement\":{{{fields}}}"),
+            format!("\"arrangement\":\"plain\",\"kept\":{{{fields}}}"),
+        ] {
+            let mut entries = entries(&polygon_project());
+            let text = format!("{start}\"tiles\":{{\"polygons\":\"010\",{place}}},\"slots\"{end}");
+            entries[0] = Entry::new(TEXT, text.as_bytes());
+            let (kind, text) = opened(&archive(&entries)).expect_err("the file is refused");
+            assert_eq!(kind, ErrorKind::Damaged, "{place}");
+            assert!(text.contains(cause), "{place}: {text}");
+        }
+    }
+}
+
+#[test]
 fn an_unknown_name_of_an_arrangement_is_refused() {
     let text = text_of(&written(&polygon_project()));
     let (start, rest) = text.split_once("{\"id\"").expect("the text has an id");
