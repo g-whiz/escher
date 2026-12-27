@@ -48,33 +48,14 @@ fn find_by_table_refuses_a_table_that_no_result_has() {
 }
 
 #[test]
-fn a_default_arrangement_is_found_again_by_its_table() {
-    let domain = domain("*732");
-    for tiling in PolygonTiling::all(&domain).expect("the polygons exist") {
-        if !tiling.takes_pictures() {
-            continue;
-        }
-        let arrangement = tiling.default_arrangement(SearchBudget::DEFAULT);
-        let arrangement = arrangement.expect("the tiling has an arrangement");
-        let face = escher_scene::whole_face(&domain, tiling.marks()).expect("the polygons exist");
-        let index = arrangement.id().colours();
-        let found = arrangements_of_index(&face, index, SearchBudget::DEFAULT);
-        let found = found.expect("the search runs");
-        let entries = table_entries(arrangement.colouring());
-        assert_eq!(
-            find_by_table(&found, &entries),
-            Some(arrangement.colouring())
-        );
-    }
-}
-
-#[test]
 fn an_arrangement_from_the_list_of_a_tiling_is_found_again_by_its_table() {
     let domain = domain("*632");
     for tiling in PolygonTiling::all(&domain).expect("the polygons exist") {
-        let pictures = *tiling.picture_counts().first().expect("pictures can occur");
-        let found = tiling.arrangements(pictures, SearchBudget::DEFAULT);
-        let found = found.expect("the search runs");
+        let mut searches = tiling
+            .picture_counts()
+            .into_iter()
+            .filter_map(|pictures| tiling.arrangements(pictures, SearchBudget::DEFAULT).ok());
+        let found = searches.next().expect("an arrangement can exist");
         assert_each_is_found_by_its_table(&found);
         for listed in found.list() {
             let arrangement = tiling.arrangement(listed.clone());

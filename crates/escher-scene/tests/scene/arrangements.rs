@@ -23,7 +23,7 @@ fn missing(id: &str, pictures: u32, existing: usize) -> Result<String, ErrorKind
 }
 
 fn pictures_of(face: &WholeFace, id: &str) -> Result<u32, ErrorKind> {
-    kind_of(picture_count(face, arrangement_id(id)))
+    kind_of(picture_count(face, arrangement_id(id).into()))
 }
 
 fn names(face: &WholeFace, index: u32) -> Vec<String> {
@@ -88,8 +88,8 @@ fn an_id_above_the_index_limit_is_refused_for_one_kind_of_polygon_only() {
     assert_eq!(pictures_of(&several_faces("*732"), "84a"), Ok(41));
     let heptagons = regular_face("*732");
     assert_eq!(pictures_of(&heptagons, "64a"), Ok(1));
-    let error =
-        picture_count(&heptagons, arrangement_id("70a")).expect_err("70 is above the index limit");
+    let error = picture_count(&heptagons, arrangement_id("70a").into())
+        .expect_err("70 is above the index limit");
     assert_eq!(error.kind(), ErrorKind::Library);
     assert_eq!(
         error.into_source().map(|source| source.to_string()),
@@ -226,7 +226,7 @@ fn whole_face_fill_compares_the_number_of_paints_before_the_search() {
     let fill = |count, budget| {
         kind_of(whole_face_fill(
             regular_face("*632"),
-            arrangement_id("24a"),
+            arrangement_id("24a").into(),
             colours(count).into_iter().map(Paint::Solid).collect(),
             budget,
         ))

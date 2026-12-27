@@ -1,9 +1,11 @@
+use core::fmt;
+
 use escher_domain::FundamentalDomain;
 use escher_group::{
     Colouring, ColouringId, ColouringsOfIndex, IndexLimit, SearchBudget, free_classes_of_index,
 };
 use escher_render::{
-    Colour, FaceType, Fill, Paint, WholeFace, WholeFaceFill, Wythoff, WythoffFill,
+    Colour, EdgeMeeting, FaceType, Fill, Paint, WholeFace, WholeFaceFill, Wythoff, WythoffFill,
 };
 
 use crate::error::{Error, ErrorKind, Result, check_paint_count};
@@ -13,6 +15,7 @@ const WHOLE_FACE: &str = "prepare polygons for pictures";
 const COUNT_PICTURES: &str = "count pictures of arrangement";
 const LIST_PICTURES: &str = "list pictures of arrangements";
 const SEARCH_ARRANGEMENTS: &str = "search arrangements";
+const CHECK_ARRANGEMENT: &str = "check arrangement";
 const RESOLVE_ARRANGEMENT: &str = "find arrangement";
 const WHOLE_FACE_FILL: &str = "build picture fill of polygons";
 
@@ -53,8 +56,8 @@ pub fn wythoff_fill(wythoff: Wythoff, colours: Vec<Colour>) -> Result<Fill> {
 /// Prepares the polygons of a Wythoff construction on `domain`, a tiling made
 /// by reflecting one point in the sides of a triangle, to take pictures.
 ///
-/// Use this before every other function for arrangements. An arrangement puts
-/// one of its pictures on every polygon, turned or mirrored. `marks` turns on
+/// Use this before every other function for pictures on polygons. An
+/// arrangement puts one of its pictures on every polygon, turned or mirrored. `marks` turns on
 /// the mirrors opposite the corners of the triangle, as in [`Wythoff::new`].
 ///
 /// # Examples
@@ -83,6 +86,54 @@ pub(crate) fn build_whole_face(
     marks: [bool; 3],
 ) -> escher_render::Result<WholeFace> {
     Wythoff::new(domain, marks).and_then(|wythoff| WholeFace::new(domain, wythoff))
+}
+
+/// How the pictures lie on the polygons of a tiling: upright, or as an
+/// arrangement says.
+///
+/// Use this for the choice of a user, to count its pictures with
+/// [`picture_count`] and to draw it with [`whole_face_fill`]. The
+/// [`Display`](fmt::Display) text is `upright` or the id.
+///
+/// # Examples
+///
+/// ```
+/// use escher_group::ColouringId;
+/// use escher_scene::ArrangementChoice;
+///
+/// let id = ColouringId::parse_arrangement("12a")?;
+/// assert_eq!(ArrangementChoice::from(id).to_string(), "12a");
+/// assert_eq!(ArrangementChoice::Upright.to_string(), "upright");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "a program treats upright pictures and arrangements differently, so a new choice must stop its build"
+)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ArrangementChoice {
+    /// One picture for each kind of polygon, never mirrored and turned as near
+    /// to upright as the polygon allows. It exists for every tiling and needs
+    /// no search.
+    Upright,
+    /// The arrangement with this id, whose pictures match at the edges of the
+    /// polygons.
+    Id(ColouringId),
+}
+
+impl From<ColouringId> for ArrangementChoice {
+    fn from(id: ColouringId) -> Self {
+        Self::Id(id)
+    }
+}
+
+impl fmt::Display for ArrangementChoice {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Upright => formatter.write_str("upright"),
+            Self::Id(id) => write!(formatter, "{id}"),
+        }
+    }
 }
 
 /// One picture of an arrangement, which [`Pictures::list`] returns.
@@ -117,7 +168,8 @@ impl Picture {
     }
 }
 
-/// The pictures of the arrangements of one index, for each kind of polygon.
+/// The pictures of the arrangements of one index, or the upright pictures, for
+/// each kind of polygon.
 ///
 /// Use this to learn what the pictures that the user must supply are called,
 /// which is known without a search. The index of an arrangement is the number
@@ -173,11 +225,36 @@ impl Pictures {
         }
     }
 
+    /// Returns the pictures of [`ArrangementChoice::Upright`], one for each
+    /// kind of polygon.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use escher_domain::FundamentalDomain;
+    /// use escher_scene::{Pictures, whole_face};
+    ///
+    /// let domain = FundamentalDomain::build(&"*732".parse()?)?;
+    /// let face = whole_face(&domain, [true, true, true])?;
+    /// let list = Pictures::upright(&face).list();
+    /// let names: Vec<&str> = list.iter().map(|picture| picture.name()).collect();
+    /// assert_eq!(names, ["0A", "1A", "2A"]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[must_use]
+    pub fn upright(face: &WholeFace) -> Self {
+        Self::with_counts(face, |_| 1)
+    }
+
     pub(crate) fn unchecked(face: &WholeFace, index: u32) -> Self {
+        Self::with_counts(face, |face_type| index / (2 * face_type.order()))
+    }
+
+    fn with_counts(face: &WholeFace, count: impl Fn(&FaceType) -> u32) -> Self {
         let pictures = |face_type: &FaceType| TypePictures {
             corner: face_type.corner(),
             sides: face_type.sides(),
-            count: index / (2 * face_type.order()),
+            count: count(face_type),
         };
         Self {
             types: face.face_types().iter().map(pictures).collect(),
@@ -220,10 +297,10 @@ impl Pictures {
     }
 }
 
-/// Returns the number of pictures that the arrangement `id` needs, before a
-/// search tells whether it exists.
+/// Returns the number of pictures that `choice` needs, before a search tells
+/// whether an arrangement with its id exists.
 ///
-/// Use this to check the pictures that the user gives for an id. An id whose
+/// Use this to check the pictures that the user gives. An id whose
 /// number is not a multiple of [`WholeFace::index`] names no arrangement. It
 /// counts as an id with that least index, which is the index that
 /// [`resolve_arrangement`] searches for it.
@@ -233,11 +310,13 @@ impl Pictures {
 /// ```
 /// use escher_domain::FundamentalDomain;
 /// use escher_group::ColouringId;
-/// use escher_scene::{picture_count, whole_face};
+/// use escher_scene::{ArrangementChoice, picture_count, whole_face};
 ///
 /// let domain = FundamentalDomain::build(&"*632".parse()?)?;
 /// let hexagons = whole_face(&domain, [false, true, false])?;
-/// assert_eq!(picture_count(&hexagons, ColouringId::parse_arrangement("24k")?)?, 2);
+/// let id = ColouringId::parse_arrangement("24k")?;
+/// assert_eq!(picture_count(&hexagons, id.into())?, 2);
+/// assert_eq!(picture_count(&hexagons, ArrangementChoice::Upright)?, 1);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///
@@ -245,11 +324,70 @@ impl Pictures {
 ///
 /// Returns an [`Error`] of kind [`ErrorKind::Library`] when the tiling has one
 /// kind of polygon and the number of the id is above [`IndexLimit::MAX`].
-pub fn picture_count(face: &WholeFace, id: ColouringId) -> Result<u32> {
-    if is_regular(face) {
-        IndexLimit::new(id.colours()).map_err(|source| Error::library(COUNT_PICTURES, source))?;
+pub fn picture_count(face: &WholeFace, choice: ArrangementChoice) -> Result<u32> {
+    let pictures = match choice {
+        ArrangementChoice::Upright => Pictures::upright(face),
+        ArrangementChoice::Id(id) => {
+            if is_regular(face) {
+                IndexLimit::new(id.colours())
+                    .map_err(|source| Error::library(COUNT_PICTURES, source))?;
+            }
+            Pictures::unchecked(face, search_index(face, id))
+        }
+    };
+    Ok(pictures.count())
+}
+
+/// Returns whether a program may list `arrangement` for its user: no polygon
+/// meets a polygon with the same picture at an edge, or each kind of polygon
+/// has one picture only, so that equal pictures cannot be kept apart.
+///
+/// Use this to leave the other arrangements out of a list. They stay usable by
+/// their ids, which keep their meaning because no search leaves them out.
+///
+/// # Examples
+///
+/// ```
+/// use escher_domain::FundamentalDomain;
+/// use escher_group::SearchBudget;
+/// use escher_scene::{arrangements_of_index, is_valid_arrangement, whole_face};
+///
+/// let domain = FundamentalDomain::build(&"*632".parse()?)?;
+/// let hexagons = whole_face(&domain, [false, true, false])?;
+/// let found = arrangements_of_index(&hexagons, 36, SearchBudget::DEFAULT)?;
+/// let mut valid = Vec::new();
+/// for arrangement in found.list() {
+///     if is_valid_arrangement(&hexagons, arrangement)? {
+///         valid.push(arrangement.id().to_string());
+///     }
+/// }
+/// assert_eq!((found.list().len(), valid.len()), (14, 2));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
+/// # Errors
+///
+/// Returns an [`Error`] of kind [`ErrorKind::Library`] when
+/// [`WholeFace::edges`] rejects the arrangement, because it is no arrangement
+/// of the tiling.
+pub fn is_valid_arrangement(face: &WholeFace, arrangement: &Colouring) -> Result<bool> {
+    let edges = face
+        .edges(arrangement)
+        .map_err(|source| Error::library(CHECK_ARRANGEMENT, source))?;
+    Ok(is_valid(face, arrangement.colours(), &edges))
+}
+
+pub(crate) fn is_valid(face: &WholeFace, index: u32, edges: &[EdgeMeeting]) -> bool {
+    let pictures = Pictures::unchecked(face, index);
+    if pictures.count() == Pictures::upright(face).count() {
+        return true;
     }
-    Ok(Pictures::unchecked(face, search_index(face, id)).count())
+    let owners = (0..)
+        .zip(pictures.list())
+        .flat_map(|(number, picture)| (0..picture.sides).map(move |_| number));
+    owners
+        .zip(edges)
+        .all(|(picture, meeting)| meeting.picture() != picture)
 }
 
 /// Returns the indices at which a tiling can have arrangements with at most
@@ -392,11 +530,11 @@ pub fn resolve_arrangement(
     found_arrangement(&found, id, Pictures::unchecked(face, index).count())
 }
 
-/// Returns the fill that puts a paint on every polygon as the arrangement `id`
-/// says, with one paint for each picture in the order of [`Pictures::list`].
+/// Returns the fill that puts a paint on every polygon as `choice` says, with
+/// one paint for each picture in the order of [`Pictures::list`].
 ///
-/// Use this to draw pictures on the polygons. The search for the arrangement
-/// takes at most `budget`.
+/// Use this to draw pictures on the polygons. The search for an arrangement
+/// takes at most `budget`. Upright pictures need no search.
 ///
 /// # Examples
 ///
@@ -410,7 +548,7 @@ pub fn resolve_arrangement(
 /// let hexagons = whole_face(&domain, [false, true, false])?;
 /// let id = ColouringId::parse_arrangement("12a")?;
 /// let paints = vec![Paint::Solid(Colour::WHITE)];
-/// assert!(whole_face_fill(hexagons, id, paints, SearchBudget::DEFAULT).is_ok());
+/// assert!(whole_face_fill(hexagons, id.into(), paints, SearchBudget::DEFAULT).is_ok());
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///
@@ -425,25 +563,40 @@ pub fn resolve_arrangement(
 ///   arrangement.
 pub fn whole_face_fill(
     face: WholeFace,
-    id: ColouringId,
+    choice: ArrangementChoice,
     paints: Vec<Paint>,
     budget: SearchBudget,
 ) -> Result<Fill> {
-    let pictures = picture_count(&face, id)?;
-    picture_fill(WHOLE_FACE_FILL, face, pictures, paints, |face| {
-        resolve_arrangement(face, id, budget)
-    })
+    let pictures = picture_count(&face, choice)?;
+    check_paint_count(WHOLE_FACE_FILL, pictures, paints.len())?;
+    match choice {
+        ArrangementChoice::Upright => upright_fill(WHOLE_FACE_FILL, face, paints),
+        ArrangementChoice::Id(id) => {
+            let arrangement = resolve_arrangement(&face, id, budget)?;
+            arranged_fill(WHOLE_FACE_FILL, face, arrangement, paints)
+        }
+    }
 }
 
-pub(crate) fn picture_fill(
+pub(crate) fn upright_fill(
     operation: &'static str,
     face: WholeFace,
-    pictures: u32,
     paints: Vec<Paint>,
-    arrangement: impl FnOnce(&WholeFace) -> Result<Colouring>,
 ) -> Result<Fill> {
+    check_paint_count(operation, Pictures::upright(&face).count(), paints.len())?;
+    WholeFaceFill::upright(face, paints)
+        .map(Fill::WholeFace)
+        .map_err(|source| Error::library(operation, source))
+}
+
+pub(crate) fn arranged_fill(
+    operation: &'static str,
+    face: WholeFace,
+    arrangement: Colouring,
+    paints: Vec<Paint>,
+) -> Result<Fill> {
+    let pictures = Pictures::unchecked(&face, arrangement.colours()).count();
     check_paint_count(operation, pictures, paints.len())?;
-    let arrangement = arrangement(&face)?;
     WholeFaceFill::new(face, arrangement, paints)
         .map(Fill::WholeFace)
         .map_err(|source| Error::library(operation, source))
