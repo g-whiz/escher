@@ -10,7 +10,8 @@ use escher_group::{
 };
 use escher_render::{EdgeMeeting, WholeFace};
 use escher_scene::{
-    COLOURING_SET, Pictures, arrangement_indices, arrangements_of_index, whole_face,
+    COLOURING_SET, Pictures, arrangement_indices, arrangements_of_index, is_valid_arrangement,
+    whole_face,
 };
 use escher_signature::{Geometry, Rational, Signature};
 
@@ -349,6 +350,10 @@ fn push_arrangements(
             return;
         }
     };
+    lines.push((
+        "Arrangement".into(),
+        upright_text(&Pictures::upright(&face)),
+    ));
     for index in arrangement_indices(&face, max_pictures) {
         let pictures = Pictures::of_index(&face, index);
         let label: Cow<'static, str> = match &pictures {
@@ -360,9 +365,9 @@ fn push_arrangements(
         let listed = listed_arrangements(&face, index, budget)
             .and_then(|list| Ok((list, pictures.map_err(|error| cause_text(&error))?)));
         match listed {
-            Ok((list, pictures)) => {
-                lines.push((label, list.len().to_string()));
-                for (id, meetings) in list {
+            Ok((Listed { valid, all }, pictures)) => {
+                lines.push((label, format!("{} valid of {all}", valid.len())));
+                for (id, meetings) in valid {
                     lines.push((
                         "Arrangement".into(),
                         arrangement_text(id, &pictures, &meetings),
@@ -377,23 +382,31 @@ fn push_arrangements(
     }
 }
 
+struct Listed {
+    valid: Vec<(ColouringId, Vec<EdgeMeeting>)>,
+    all: usize,
+}
+
 fn listed_arrangements(
     face: &WholeFace,
     index: u32,
     budget: SearchBudget,
-) -> Result<Vec<(ColouringId, Vec<EdgeMeeting>)>, String> {
+) -> Result<Listed, String> {
     let found = arrangements_of_index(face, index, budget).map_err(|error| cause_text(&error))?;
     if !found.is_complete() {
         return Err("the search stopped at a limit".to_owned());
     }
-    found
-        .list()
-        .iter()
-        .map(|arrangement| {
+    let mut valid = Vec::new();
+    for arrangement in found.list() {
+        if is_valid_arrangement(face, arrangement).map_err(|error| cause_text(&error))? {
             let edges = face.edges(arrangement).map_err(|error| error.to_string())?;
-            Ok((arrangement.id(), edges))
-        })
-        .collect()
+            valid.push((arrangement.id(), edges));
+        }
+    }
+    Ok(Listed {
+        valid,
+        all: found.list().len(),
+    })
 }
 
 fn cause_text(error: &escher_scene::Error) -> String {
@@ -443,12 +456,21 @@ fn arrangement_text(id: ColouringId, pictures: &Pictures, meetings: &[EdgeMeetin
             }
         })
         .collect();
-    let count = if single {
+    let count = count_text(pictures);
+    format!("{id}, {count}{neighbours}, edges {}", pairs.join(", "))
+}
+
+fn upright_text(pictures: &Pictures) -> String {
+    let count = count_text(pictures);
+    format!("upright, {count}edges not matched")
+}
+
+fn count_text(pictures: &Pictures) -> String {
+    if pictures.count() == 1 {
         String::new()
     } else {
         format!("{} pictures, {}", pictures.count(), kinds_text(pictures))
-    };
-    format!("{id}, {count}{neighbours}, edges {}", pairs.join(", "))
+    }
 }
 
 fn kinds_text(pictures: &Pictures) -> String {
@@ -1348,14 +1370,14 @@ mod tests {
     fn an_arrangement_search_stopped_at_a_limit_prints_no_number() {
         assert_eq!(
             arrangement_lines("*632", HEXAGONS, 12, 1),
-            "Arrangements: none, the search stopped at a limit\n"
+            "Arrangement: upright, edges not matched\nArrangements: none, the search stopped at a limit\n"
         );
     }
 
     #[test]
     fn a_search_stopped_at_two_pictures_ends_the_listing_after_the_lines_of_one_picture() {
         let complete = arrangement_lines("*632", HEXAGONS, 1, SearchBudget::DEFAULT.get());
-        assert_eq!(complete.lines().count(), 8);
+        assert_eq!(complete.lines().count(), 9);
         assert_eq!(
             arrangement_lines("*632", HEXAGONS, 12, 100_000),
             format!(
@@ -1367,13 +1389,18 @@ mod tests {
     #[test]
     fn a_colour_limit_of_one_lists_the_arrangements_of_one_picture_only() {
         let lines = arrangement_lines("*632", HEXAGONS, 1, SearchBudget::DEFAULT.get());
-        assert!(lines.starts_with("Arrangements: 7\n"), "{lines}");
+        assert!(
+            lines.starts_with(
+                "Arrangement: upright, edges not matched\nArrangements: 7 valid of 7\n"
+            ),
+            "{lines}"
+        );
         assert!(!lines.contains("pictures"), "{lines}");
         let two = arrangement_lines("*632", HEXAGONS, 2, SearchBudget::DEFAULT.get());
         assert!(two.starts_with(&lines), "{two}");
         assert_eq!(
             two[lines.len()..].lines().next(),
-            Some("Arrangements with 2 pictures: 11")
+            Some("Arrangements with 2 pictures: 0 valid of 11")
         );
         assert!(!two.contains("Arrangements with 3 pictures"), "{two}");
     }
@@ -1459,7 +1486,7 @@ mod tests {
     #[test]
     fn a_search_of_several_face_types_stopped_at_a_further_index_ends_the_listing() {
         let complete = arrangement_lines("*442", ALL_MIRRORS, 4, SearchBudget::DEFAULT.get());
-        assert_eq!(complete.lines().count(), 4);
+        assert_eq!(complete.lines().count(), 5);
         assert_eq!(
             arrangement_lines("*442", ALL_MIRRORS, 12, STOPS_AT_16),
             format!(
@@ -1468,7 +1495,7 @@ mod tests {
         );
         assert_eq!(
             arrangement_lines("*442", ALL_MIRRORS, 12, 1),
-            "Arrangements: none, the search stopped at a limit\n"
+            "Arrangement: upright, 3 pictures, 0A of 8 sides, 1A of 8 sides, 2A of 4 sides, edges not matched\nArrangements: none, the search stopped at a limit\n"
         );
     }
 
@@ -1476,7 +1503,7 @@ mod tests {
     fn a_least_index_above_the_arrangement_index_limit_prints_its_error_only() {
         assert_eq!(
             arrangement_lines("*752", ALL_MIRRORS, 12, SearchBudget::DEFAULT.get()),
-            "Arrangements: none, cannot search subgroups: the arrangement index 140 is not between 1 and 84\n"
+            "Arrangement: upright, 3 pictures, 0A of 14 sides, 1A of 10 sides, 2A of 4 sides, edges not matched\nArrangements: none, cannot search subgroups: the arrangement index 140 is not between 1 and 84\n"
         );
     }
 }

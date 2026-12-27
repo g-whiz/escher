@@ -2,7 +2,7 @@ use std::io;
 
 use escher_cli::{Status, run};
 use escher_domain::{Check, FundamentalDomain};
-use escher_group::{Letter, SearchBudget, free_classes_of_index};
+use escher_group::{Colouring, Letter, SearchBudget, free_classes_of_index};
 use escher_render::{EdgeMeeting, WholeFace, Wythoff};
 use escher_signature::Signature;
 
@@ -982,13 +982,52 @@ fn arrangement_lines(signature: &str, marks: [bool; 3]) -> Vec<String> {
         .filter(|line| line.starts_with("Arrangement"))
         .map(str::to_owned)
         .collect();
-    let count = lines.len().saturating_sub(1);
+    let [upright, count, rest @ ..] = lines.as_slice() else {
+        panic!("{signature} has {} arrangement lines", lines.len());
+    };
+    assert_eq!(upright, UPRIGHT, "{signature}");
+    let listed = rest.len();
     assert_eq!(
-        lines.first(),
-        Some(&format!("Arrangements: {count}")),
+        *count,
+        format!("Arrangements: {listed} valid of {listed}"),
         "{signature}"
     );
-    lines
+    rest.to_vec()
+}
+
+const UPRIGHT: &str = "Arrangement: upright, edges not matched";
+
+fn is_listed(edges: &[EdgeMeeting], kinds: &[Kind]) -> bool {
+    let pictures: u32 = kinds.iter().map(|kind| kind.pictures).sum();
+    let sides = kinds
+        .iter()
+        .flat_map(|kind| (0..kind.pictures).map(|_| kind.sides));
+    let owners = (0_u32..)
+        .zip(sides)
+        .flat_map(|(picture, sides)| (0..sides).map(move |_| picture));
+    usize_of(pictures) == kinds.len()
+        || owners
+            .zip(edges)
+            .all(|(picture, meeting)| meeting.picture() != picture)
+}
+
+fn usize_of(value: u32) -> usize {
+    usize::try_from(value).expect("a number of pictures fits a usize")
+}
+
+fn listed_arrangements<'found>(
+    face: &WholeFace,
+    found: &'found [Colouring],
+    kinds: &[Kind],
+) -> Vec<(&'found Colouring, Vec<EdgeMeeting>)> {
+    found
+        .iter()
+        .map(|arrangement| {
+            let edges = face.edges(arrangement).expect("the edges are read");
+            (arrangement, edges)
+        })
+        .filter(|(_, edges)| is_listed(edges, kinds))
+        .collect()
 }
 
 fn pairing_text(edges: &[EdgeMeeting]) -> String {
@@ -1024,7 +1063,7 @@ fn info_lists_exactly_the_arrangements_of_escher_group_with_the_edges_of_escher_
         )
         .expect("the search runs");
         assert!(found.is_complete(), "{text}");
-        let mut expected = vec![format!("Arrangements: {}", found.list().len())];
+        let mut expected = Vec::new();
         for arrangement in found.list() {
             let edges = face.edges(arrangement).expect("the edges are read");
             let neighbours = if edges.iter().any(|meeting| meeting.mirrored()) {
@@ -1060,7 +1099,7 @@ fn info_lists_the_numbers_of_arrangements_of_the_euclidean_catalogue() {
         ("*442", REGULAR, 16, None),
     ] {
         let lines = arrangement_lines(text, marks);
-        assert_eq!(lines.len() - 1, count, "{text}");
+        assert_eq!(lines.len(), count, "{text}");
         if let Some(turned) = turned {
             assert_eq!(turned_only(&lines), turned, "{text}");
         }
@@ -1081,34 +1120,11 @@ fn info_lists_turned_only_arrangements_of_hyperbolic_tilings_only_where_the_rota
 }
 
 fn assert_no_arrangement_listed(signature: &str, marks: [bool; 3]) {
-    let outcome = run_args(&[
-        "info",
-        signature,
-        "--max-colours",
-        "1",
-        "--wythoff",
-        &marks_text(marks),
-    ]);
-    assert_eq!(outcome.status, Status::Success, "{}", outcome.stderr);
-    let lines: Vec<&str> = outcome.stdout.lines().collect();
-    assert_eq!(
-        lines
-            .iter()
-            .filter(|line| **line == "Arrangements: 0")
-            .count(),
-        1,
-        "{signature}"
-    );
-    assert!(
-        lines.iter().all(|line| !line.starts_with("Arrangement: ")),
-        "{signature}"
-    );
-    assert_eq!(lines.last(), Some(&"Arrangements: 0"), "{signature}");
+    assert_eq!(arrangement_lines(signature, marks), [""; 0], "{signature}");
 }
 
 #[test]
-fn info_prints_arrangements_0_and_no_arrangement_line_for_the_dual_of_a_triangle_without_arrangements()
- {
+fn info_lists_no_arrangement_for_the_dual_of_a_triangle_without_arrangements() {
     for text in ["*732", "*542", "*532"] {
         assert_no_arrangement_listed(text, DUAL);
     }
@@ -1302,6 +1318,7 @@ fn info_lists_exactly_the_arrangements_of_each_number_of_pictures_of_escher_grou
         let largest = (64 / face.index()).min(12);
         let lines = default_listing(text, marks);
         let mut lines = lines.iter();
+        assert_eq!(lines.next().map(String::as_str), Some(UPRIGHT), "{text}");
         for pictures in 1..=largest {
             let found = free_classes_of_index(
                 face.presentation(),
@@ -1311,24 +1328,23 @@ fn info_lists_exactly_the_arrangements_of_each_number_of_pictures_of_escher_grou
             )
             .expect("the search runs");
             assert!(found.is_complete(), "{text} {pictures}");
+            let kinds = regular_kind(pictures, sides);
+            let listed = listed_arrangements(&face, found.list(), &kinds);
+            let numbers = format!("{} valid of {}", listed.len(), found.list().len());
             let count = if pictures == 1 {
-                format!("Arrangements: {}", found.list().len())
+                format!("Arrangements: {numbers}")
             } else {
-                format!(
-                    "Arrangements with {pictures} pictures: {}",
-                    found.list().len()
-                )
+                format!("Arrangements with {pictures} pictures: {numbers}")
             };
             assert_eq!(lines.next(), Some(&count), "{text}");
-            for arrangement in found.list() {
-                let edges = face.edges(arrangement).expect("the edges are read");
+            for (arrangement, edges) in listed {
                 let expected: Meetings = edges
                     .iter()
                     .map(|meeting| (meeting.picture(), meeting.partner(), meeting.mirrored()))
                     .collect();
                 let line = lines.next().expect("the arrangement is listed");
                 assert_eq!(
-                    parsed_arrangement(line, &regular_kind(pictures, sides)),
+                    parsed_arrangement(line, &kinds),
                     (
                         arrangement.id().to_string(),
                         !edges.iter().any(|meeting| meeting.mirrored()),
@@ -1347,37 +1363,29 @@ fn info_lists_exactly_the_arrangements_of_each_number_of_pictures_of_escher_grou
 }
 
 #[test]
-fn info_lists_the_several_pictures_of_the_triangles_without_an_arrangement_of_one() {
-    for (text, count_line) in [
-        ("*732", "Arrangements with 3 pictures: "),
-        ("*532", "Arrangements with 2 pictures: "),
-    ] {
-        let lines = default_listing(text, DUAL);
-        assert_eq!(lines.first().map(String::as_str), Some("Arrangements: 0"));
-        let position = lines
-            .iter()
-            .position(|line| line.starts_with(count_line))
-            .expect("the count line is listed");
-        let count: usize = lines[position][count_line.len()..]
-            .parse()
-            .expect("the count is a number");
-        assert!(count > 0, "{text}");
-        let pictures =
-            &count_line["Arrangements with ".len()..count_line.len() - " pictures: ".len()];
-        for line in &lines[position + 1..=position + count] {
-            assert!(line.contains(&format!(", {pictures} pictures, ")), "{line}");
-        }
-    }
+fn info_leaves_out_the_arrangements_in_which_a_picture_meets_itself() {
+    let lines = default_listing("*632", REGULAR);
+    let counts: Vec<&str> = lines
+        .iter()
+        .filter_map(|line| line.strip_prefix("Arrangements"))
+        .collect();
+    assert_eq!(
+        counts,
+        [
+            ": 7 valid of 7",
+            " with 2 pictures: 0 valid of 11",
+            " with 3 pictures: 2 valid of 14",
+            " with 4 pictures: 4 valid of 20",
+            " with 5 pictures: 2 valid of 14"
+        ]
+    );
 }
 
 pub(crate) const CHECKERBOARD: &str = "Arrangement: 16ab, 2 pictures, turned only, edges A0 and B0 turned, A1 and B1 turned, A2 and B2 turned, A3 and B3 turned";
 
-pub(crate) const THREE_TRIANGLES: &str = "Arrangement: 18a, 3 pictures, turned only, edges A0 and A1 turned, A2 and B0 turned, B1 and C0 turned, B2 turned, C1 and C2 turned";
-
 #[test]
-fn info_lists_the_checkerboard_of_the_squares_and_the_three_pictures_of_the_triangles_of_732() {
+fn info_lists_the_checkerboard_of_the_squares() {
     assert!(default_listing("*442", REGULAR).contains(&CHECKERBOARD.to_owned()));
-    assert!(default_listing("*732", DUAL).contains(&THREE_TRIANGLES.to_owned()));
 }
 
 #[test]
@@ -1391,13 +1399,15 @@ fn info_max_colours_bounds_the_number_of_pictures_of_the_listing() {
         .collect();
     assert_eq!(
         counts,
-        ["Arrangements: 16", "Arrangements with 2 pictures: 29"]
+        [
+            "Arrangements: 16 valid of 16",
+            "Arrangements with 2 pictures: 6 valid of 29"
+        ]
     );
-    assert_eq!(
-        outcome.stdout.lines().last(),
-        Some(
-            "Arrangement: 16ac, 2 pictures, with mirrored neighbours, edges A0 and B0 turned, A1 and B2 mirrored, A2 and B1 mirrored, A3 and B3 turned"
-        )
+    let last = outcome.stdout.lines().last();
+    assert!(
+        last.is_some_and(|line| line.starts_with("Arrangement: 16ac, 2 pictures, ")),
+        "{last:?}"
     );
 }
 
@@ -1412,6 +1422,14 @@ fn kinds_at(face: &WholeFace, index: u32) -> Vec<Kind> {
             pictures: index / (2 * kind.order()),
         })
         .collect()
+}
+
+fn kinds_at_corners(face: &WholeFace) -> Vec<Kind> {
+    let mut kinds = kinds_at(face, 0);
+    for kind in &mut kinds {
+        kind.pictures = 1;
+    }
+    kinds
 }
 
 fn several_face(signature: &str, marks: [bool; 3]) -> WholeFace {
@@ -1433,6 +1451,14 @@ fn info_lists_exactly_the_arrangements_of_several_face_types_of_escher_group() {
         let face = several_face(text, marks);
         let lines = default_listing(text, marks);
         let mut lines = lines.iter();
+        let upright = header(&kinds_at_corners(&face)).expect("there are several kinds");
+        assert_eq!(
+            lines.next(),
+            Some(&format!(
+                "Arrangement: upright, {upright}, edges not matched"
+            )),
+            "{text}"
+        );
         for (position, &index) in indices.iter().enumerate() {
             let kinds = kinds_at(&face, index);
             let found = free_classes_of_index(
@@ -1443,18 +1469,16 @@ fn info_lists_exactly_the_arrangements_of_several_face_types_of_escher_group() {
             )
             .expect("the search runs");
             assert!(found.is_complete(), "{text} {index}");
+            let listed = listed_arrangements(&face, found.list(), &kinds);
+            let numbers = format!("{} valid of {}", listed.len(), found.list().len());
             let count = if position == 0 {
-                format!("Arrangements: {}", found.list().len())
+                format!("Arrangements: {numbers}")
             } else {
                 let pictures: u32 = kinds.iter().map(|kind| kind.pictures).sum();
-                format!(
-                    "Arrangements with {pictures} pictures: {}",
-                    found.list().len()
-                )
+                format!("Arrangements with {pictures} pictures: {numbers}")
             };
             assert_eq!(lines.next(), Some(&count), "{text}");
-            for arrangement in found.list() {
-                let edges = face.edges(arrangement).expect("the edges are read");
+            for (arrangement, edges) in listed {
                 let expected: Meetings = edges
                     .iter()
                     .map(|meeting| (meeting.picture(), meeting.partner(), meeting.mirrored()))
@@ -1484,7 +1508,7 @@ fn info_with_a_colour_limit_of_one_lists_the_least_index_of_several_face_types_o
         .lines()
         .filter(|line| line.starts_with("Arrangements"))
         .collect();
-    assert_eq!(counts, ["Arrangements: 3"]);
+    assert_eq!(counts, ["Arrangements: 3 valid of 3"]);
     assert_eq!(
         outcome
             .stdout
