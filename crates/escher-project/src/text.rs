@@ -21,6 +21,7 @@ use crate::project::{
 const FORMAT: &str = "escher-project";
 const VERSION: u64 = 2;
 const FIRST_VERSION_WITH_RINGS: u64 = 2;
+const FIRST_VERSION_WITH_UPRIGHT: u64 = 2;
 
 const QUOTED_START: usize = 80;
 const QUOTED_END: usize = 120;
@@ -28,7 +29,8 @@ const QUOTED_END: usize = 120;
 const ONE: &str = "one";
 const PARITY: &str = "parity";
 const PLAIN: &str = "plain";
-const DEFAULT: &str = "default";
+const UPRIGHT: &str = "upright";
+const OLD_UPRIGHT: &str = "default";
 const RING: &str = "ring";
 const WINDOW: &str = "window";
 const TYPED: &str = "typed";
@@ -331,7 +333,7 @@ impl Text {
         let (Object(look), Object(view), Object(page)) = (&self.look, &self.view, &self.page);
         Ok(Values {
             symmetry: symmetry(&self.symmetry.0)?,
-            tiles: tiles(&self.tiles.0)?,
+            tiles: tiles(&self.tiles.0, self.version)?,
             paints: self
                 .slots
                 .iter()
@@ -440,18 +442,18 @@ fn tiles_text(tiles: &Tiles) -> TilesText {
                 .collect(),
             arrangement: match arrangement {
                 StoredArrangement::Plain { .. } => name(PLAIN),
-                StoredArrangement::Default => name(DEFAULT),
+                StoredArrangement::Upright => name(UPRIGHT),
                 StoredArrangement::Found(found) => NameOr::Object(found_text(found)),
             },
             kept: match arrangement {
                 StoredArrangement::Plain { kept } => kept.as_ref().map(found_text).map(Object),
-                StoredArrangement::Default | StoredArrangement::Found(_) => None,
+                StoredArrangement::Upright | StoredArrangement::Found(_) => None,
             },
         },
     }
 }
 
-fn tiles(text: &TilesText) -> Result<Tiles> {
+fn tiles(text: &TilesText, version: u64) -> Result<Tiles> {
     match text {
         TilesText::Colouring { colouring } => tile_colouring(colouring).map(Tiles::Colouring),
         TilesText::Polygons {
@@ -461,7 +463,7 @@ fn tiles(text: &TilesText) -> Result<Tiles> {
         } => Ok(Tiles::Polygons {
             marks: marks(polygons)
                 .ok_or_else(|| Error::invalid("the marks of the polygons are not valid"))?,
-            arrangement: polygon_arrangement(arrangement, kept.as_ref())?,
+            arrangement: polygon_arrangement(arrangement, kept.as_ref(), version)?,
         }),
     }
 }
@@ -491,6 +493,7 @@ fn tile_colouring(text: &NameOr<FoundText>) -> Result<TileColouring> {
 fn polygon_arrangement(
     text: &NameOr<FoundText>,
     kept: Option<&Object<FoundText>>,
+    version: u64,
 ) -> Result<StoredArrangement> {
     match text {
         NameOr::Name(name) if name == PLAIN => Ok(StoredArrangement::Plain {
@@ -498,7 +501,10 @@ fn polygon_arrangement(
                 .map(|Object(kept)| found_arrangement(kept))
                 .transpose()?,
         }),
-        NameOr::Name(name) if name == DEFAULT => Ok(StoredArrangement::Default),
+        NameOr::Name(name) if name == OLD_UPRIGHT => Ok(StoredArrangement::Upright),
+        NameOr::Name(name) if name == UPRIGHT && version >= FIRST_VERSION_WITH_UPRIGHT => {
+            Ok(StoredArrangement::Upright)
+        }
         NameOr::Name(_) => Err(unknown_name("arrangement")),
         NameOr::Object(found) => found_arrangement(found).map(StoredArrangement::Found),
     }

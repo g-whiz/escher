@@ -332,9 +332,8 @@ pub enum StoredArrangement {
         /// return to when the polygons take pictures again.
         kept: Option<FoundResult>,
     },
-    /// The polygons take pictures in the arrangement that Escher chooses,
-    /// which was not known when the project was saved.
-    Default,
+    /// Each kind of polygon takes one picture, which stands upright.
+    Upright,
     /// The polygons take pictures in an arrangement that a search found.
     Found(FoundResult),
 }

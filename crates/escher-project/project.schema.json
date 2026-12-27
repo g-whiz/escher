@@ -50,8 +50,8 @@
           "properties": {
             "polygons": { "$ref": "#/$defs/marks" },
             "arrangement": {
-              "description": "Pictures in the arrangement that Escher chooses, or in a found arrangement.",
-              "oneOf": [{ "const": "default" }, { "$ref": "#/$defs/arrangement" }]
+              "description": "One upright picture for each kind of polygon, or pictures in a found arrangement. Escher writes upright, which is new in version 2, and reads default as the same.",
+              "oneOf": [{ "enum": ["upright", "default"] }, { "$ref": "#/$defs/arrangement" }]
             }
           }
         },
@@ -169,7 +169,17 @@
     }
   },
   "oneOf": [
-    { "properties": { "version": { "const": 1 }, "view": { "$ref": "#/$defs/plain_view" } } },
+    {
+      "properties": {
+        "version": { "const": 1 },
+        "tiles": {
+          "properties": {
+            "arrangement": { "oneOf": [{ "enum": ["plain", "default"] }, { "type": "object" }] }
+          }
+        },
+        "view": { "$ref": "#/$defs/plain_view" }
+      }
+    },
     { "properties": { "version": { "const": 2 } } }
   ],
   "$defs": {

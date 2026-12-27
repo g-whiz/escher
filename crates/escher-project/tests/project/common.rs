@@ -299,13 +299,21 @@ pub(crate) fn coloured_project() -> Project {
 }
 
 pub(crate) fn plain_project() -> Project {
-    let polygons = polygon_project();
     let kept = Some(FoundResult::new(&arrangements(12)[2]));
+    hexagon_project(StoredArrangement::Plain { kept })
+}
+
+pub(crate) fn upright_project() -> Project {
+    hexagon_project(StoredArrangement::Upright)
+}
+
+fn hexagon_project(arrangement: StoredArrangement) -> Project {
+    let polygons = polygon_project();
     Project::new(
         polygons.symmetry().clone(),
         Tiles::Polygons {
             marks: HEXAGONS,
-            arrangement: StoredArrangement::Plain { kept },
+            arrangement,
         },
         polygons.slots().to_vec(),
         polygons.look(),

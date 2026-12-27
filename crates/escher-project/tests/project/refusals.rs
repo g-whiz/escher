@@ -4,7 +4,7 @@ use escher_project::{ErrorKind, Project, read};
 
 use crate::common::{
     Entry, JPEG, PNG, TEXT, archive, assert_refused, coloured_project, entries, opened,
-    polygon_project, ring_project, text_of, written,
+    polygon_project, ring_project, text_of, upright_project, written,
 };
 
 const NOT_PROJECT: &str = "the file is not a project of Escher";
@@ -233,6 +233,13 @@ fn a_ring_belongs_to_its_model_and_to_a_version_that_has_it() {
         ErrorKind::InvalidValue,
         "the hyperbolic model has an unknown name",
     );
+}
+
+#[test]
+fn upright_pictures_need_a_version_that_has_them() {
+    let old = ("\"version\":2", "\"version\":1");
+    let reason = "the arrangement has an unknown name";
+    assert_changes_refused(&upright_project(), &[old], ErrorKind::InvalidValue, reason);
 }
 
 #[test]

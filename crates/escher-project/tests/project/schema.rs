@@ -7,7 +7,7 @@ use serde_json::{Map, Value, json};
 
 use crate::common::{
     Entry, TEXT, archive, coloured_project, entries, opened, plain_project, polygon_project,
-    ring_project, text_of, written,
+    ring_project, text_of, upright_project, written,
 };
 use crate::round_trips::projects;
 
@@ -122,12 +122,13 @@ impl Schema {
     }
 }
 
-fn all_projects() -> [Project; 4] {
+fn all_projects() -> [Project; 5] {
     [
         coloured_project(),
         polygon_project(),
         plain_project(),
         ring_project(),
+        upright_project(),
     ]
 }
 
@@ -383,9 +384,16 @@ fn the_schema_and_the_reader_agree_on_single_values() {
         (
             &plain,
             "/tiles/arrangement",
-            vec!["default", "other"],
+            vec!["default", "upright", "other"],
             false,
         ),
+        (
+            &polygons,
+            "/tiles/arrangement",
+            vec!["default", "upright"],
+            true,
+        ),
+        (&polygons, "/tiles/arrangement", vec!["other", ""], false),
         (&polygons, "/tiles/polygons", vec!["100", "111"], true),
         (
             &polygons,
@@ -487,7 +495,14 @@ fn the_schema_and_the_reader_refuse_values_of_other_types() {
             assert_verdict(&ring, path, &wrong, false);
         }
     }
-    for (project, accepted) in [(&polygons, true), (&ring, false)] {
+    let upright = upright_project();
+    for (project, accepted) in [
+        (&polygons, true),
+        (&plain_project(), true),
+        (&coloured_project(), true),
+        (&ring, false),
+        (&upright, false),
+    ] {
         assert_verdict(project, "/version", &json!(1), accepted);
     }
 }

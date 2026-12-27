@@ -36,7 +36,7 @@ static TILES: LazyLock<Vec<Tiles>> = LazyLock::new(|| {
             StoredArrangement::Plain {
                 kept: arranged.last().map(FoundResult::new),
             },
-            StoredArrangement::Default,
+            StoredArrangement::Upright,
         ]);
     for (place, arrangement) in arrangements.enumerate() {
         let marks = [1, 2, 4].map(|digit| (place % 7 + 1) & digit != 0);

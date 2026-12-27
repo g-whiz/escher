@@ -37,6 +37,7 @@ fn assert_written_alike(file: &[u8], project: &Project) {
 
 fn in_version_2(text: &str) -> String {
     text.replacen("\"version\":1,", "\"version\":2,", 1)
+        .replacen("\"default\"", "\"upright\"", 1)
 }
 
 #[test]
@@ -179,7 +180,7 @@ fn every_name_in_the_text_has_its_value() {
     let found = found_text(POLYGONS);
     for (name, arrangement) in [
         ("\"plain\"", StoredArrangement::Plain { kept: None }),
-        ("\"default\"", StoredArrangement::Default),
+        ("\"default\"", StoredArrangement::Upright),
     ] {
         for (digits, marks) in [
             ("\"100\"", [true, false, false]),
