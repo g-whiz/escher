@@ -40,6 +40,8 @@ mod seams;
 #[cfg(test)]
 mod triangle_map;
 #[cfg(test)]
+mod upright;
+#[cfg(test)]
 mod whole_faces;
 #[cfg(test)]
 mod wythoff;

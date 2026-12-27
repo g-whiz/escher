@@ -124,6 +124,7 @@ mod renderer;
 mod ring;
 mod screen;
 mod texture;
+mod upright;
 mod view;
 mod whole_face;
 mod wythoff;

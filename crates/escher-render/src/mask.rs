@@ -87,6 +87,14 @@ pub(crate) struct EdgeStyle {
     pub(crate) marks: [bool; 2],
 }
 
+impl EdgeStyle {
+    pub(crate) const UNPAIRED: Self = Self {
+        class: 0,
+        code: [128; 3],
+        marks: [false; 2],
+    };
+}
+
 impl Masks {
     /// Returns the masks of a colouring of a domain.
     ///

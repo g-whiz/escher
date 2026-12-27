@@ -14,6 +14,8 @@ use crate::fold::{PointSize, Wall, fold_carrying, side_byte};
 use crate::options::DEFAULT_FOLD_CAP;
 use crate::renderer::check_fill;
 use crate::screen::ACCURATE_DISTANCE;
+use crate::upright::Line;
+use crate::whole_face::Start;
 
 const LONGEST_REPEAT: f64 = 14.0;
 const PREFERRED_PERIODS: f64 = 12.0;
@@ -193,6 +195,7 @@ fn closings(
 #[derive(Clone, Debug)]
 pub(crate) struct RingPath {
     ring: Ring,
+    line: Line,
     powers: Vec<Vec<u32>>,
 }
 
@@ -227,15 +230,17 @@ impl RingPath {
         let normal = domain.sides()[index].normal();
         let nearest = on_line(ORIGIN, normal);
         let along = direction(normal, nearest);
+        let frame = DMat3::from_cols(along, normal, nearest);
         Ok(Self {
             ring: Ring {
                 side: u32::try_from(index).unwrap_or(u32::MAX),
                 repeats: repeats.unwrap_or_else(|| preferred_repeats(closing.length())),
                 length: closing.repeat.length,
                 lengths_to_close: closing.lengths,
-                frame: DMat3::from_cols(along, normal, nearest),
+                frame,
                 first_corner: form(along, line_frame(domain, index).z_axis).asinh(),
             },
+            line: Line::of_ring(frame),
             powers: closing.powers,
         })
     }
@@ -252,7 +257,14 @@ impl RingPath {
             })
     }
 
-    pub(crate) fn first_coset(&self, lengths: u32) -> u32 {
+    pub(crate) fn start(&self, lengths: u32) -> Start {
+        Start {
+            coset: self.first_coset(lengths),
+            line: Some(self.line),
+        }
+    }
+
+    fn first_coset(&self, lengths: u32) -> u32 {
         let inverse = self.powers.len() - self.power(lengths);
         self.powers
             .get(inverse % self.powers.len().max(1))
@@ -468,12 +480,13 @@ mod tests {
     use crate::colour::{Colour, CosetFill, Fill, Paint};
     use crate::golden_images::{
         ALLOWED_PIXELS, DUAL, GOLDEN_COSET_FILL, POLYGON_DOMAINS, REGULAR, arrangements_with,
-        domain_with_settings, face_picture, golden_colouring, image_paints, least_arrangements,
-        reference_walls, rotation_text, several_firsts, text, whole_face, whole_face_fill, wythoff,
-        wythoff_fill,
+        domain_with_settings, face_picture, golden_colouring, gradient_pixels, image_of,
+        image_paints, least_arrangements, reference_walls, rotation_text, several_firsts, text,
+        whole_face, whole_face_fill, wythoff, wythoff_fill,
     };
     use crate::options::{HyperbolicModel, RenderOptions};
     use crate::renderer::Renderer;
+    use crate::whole_face::WholeFaceFill;
 
     const ORDERS: [u32; 11] = [2, 3, 4, 5, 6, 7, 8, 12, 20, 99, 100];
 
@@ -628,6 +641,16 @@ mod tests {
         Fill::WholeFace(whole_face_fill(face, arrangement, paints))
     }
 
+    fn upright_fill(domain: &FundamentalDomain, marks: [bool; 3]) -> Fill {
+        let face = whole_face(domain, marks);
+        let picture = image_of(96, 96, &gradient_pixels(1, 96));
+        let paints = vec![Paint::Image(picture); face.face_types().len()];
+        match WholeFaceFill::upright(face, paints) {
+            Ok(fill) => Fill::WholeFace(fill),
+            Err(error) => panic!("{error}"),
+        }
+    }
+
     fn scenes() -> Vec<(String, FundamentalDomain, Fill)> {
         let mut scenes = Vec::new();
         for (signature, id, pictures) in [
@@ -658,6 +681,19 @@ mod tests {
             let domain = domain_with_settings(signature, &[]);
             let fill = arrangement_fill(&domain, marks, pictures);
             scenes.push((format!("{signature} {marks:?} {pictures}"), domain, fill));
+        }
+        for (signature, marks) in [
+            ("*732", REGULAR),
+            ("*732", DUAL),
+            ("*732", [true, false, true]),
+            ("*832", REGULAR),
+            ("*642", [true, true, true]),
+            ("*433", [true, true, false]),
+            ("*444", [true, true, true]),
+        ] {
+            let domain = domain_with_settings(signature, &[]);
+            let fill = upright_fill(&domain, marks);
+            scenes.push((format!("{signature} {marks:?} upright"), domain, fill));
         }
         let domain = domain_with_settings("*732", &[]);
         let construction = wythoff(&domain, [true, true, true]);
