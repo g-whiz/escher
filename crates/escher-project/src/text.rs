@@ -14,8 +14,8 @@ use crate::entry::PictureEntry;
 use crate::error::{Error, ErrorKind, Result};
 use crate::json::{NameOr, NamedValues, Object, present};
 use crate::project::{
-    FoundResult, Look, Page, PageShape, Project, Slot, StoredArrangement, Symmetry, TileColouring,
-    Tiles,
+    FoundArrangement, FoundResult, Look, Page, PageShape, Project, Slot, StoredArrangement,
+    Symmetry, TileColouring, Tiles,
 };
 
 const FORMAT: &str = "escher-project";
@@ -81,9 +81,9 @@ enum TilesText {
     },
     Polygons {
         polygons: String,
-        arrangement: NameOr<FoundText>,
+        arrangement: NameOr<ArrangementText>,
         #[serde(skip_serializing_if = "Option::is_none")]
-        kept: Option<Object<FoundText>>,
+        kept: Option<Object<ArrangementText>>,
     },
 }
 
@@ -95,9 +95,9 @@ struct TilesFields {
     #[serde(default, deserialize_with = "present")]
     polygons: Option<String>,
     #[serde(default, deserialize_with = "present")]
-    arrangement: Option<NameOr<FoundText>>,
+    arrangement: Option<NameOr<ArrangementText>>,
     #[serde(default, deserialize_with = "present")]
-    kept: Option<Object<FoundText>>,
+    kept: Option<Object<ArrangementText>>,
 }
 
 impl TryFrom<TilesFields> for TilesText {
@@ -132,7 +132,7 @@ impl TryFrom<TilesFields> for TilesText {
     }
 }
 
-fn is_plain(arrangement: &NameOr<FoundText>) -> bool {
+fn is_plain(arrangement: &NameOr<ArrangementText>) -> bool {
     matches!(arrangement, NameOr::Name(name) if name == PLAIN)
 }
 
@@ -141,6 +141,40 @@ fn is_plain(arrangement: &NameOr<FoundText>) -> bool {
 struct FoundText {
     id: String,
     table: Vec<u32>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(untagged, try_from = "ArrangementFields")]
+enum ArrangementText {
+    Arranged(FoundText),
+    Upright { upright: Object<FoundText> },
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ArrangementFields {
+    #[serde(default, deserialize_with = "present")]
+    id: Option<String>,
+    #[serde(default, deserialize_with = "present")]
+    table: Option<Vec<u32>>,
+    #[serde(default, deserialize_with = "present")]
+    upright: Option<Object<FoundText>>,
+}
+
+impl TryFrom<ArrangementFields> for ArrangementText {
+    type Error = &'static str;
+
+    fn try_from(fields: ArrangementFields) -> core::result::Result<Self, Self::Error> {
+        let ArrangementFields { id, table, upright } = fields;
+        match (upright, id, table) {
+            (Some(upright), None, None) => Ok(Self::Upright { upright }),
+            (Some(_), Some(_), _) => Err("surplus field `id` beside `upright`"),
+            (Some(_), None, Some(_)) => Err("surplus field `table` beside `upright`"),
+            (None, Some(id), Some(table)) => Ok(Self::Arranged(FoundText { id, table })),
+            (None, None, _) => Err("missing field `id`"),
+            (None, Some(_), None) => Err("missing field `table`"),
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -425,8 +459,20 @@ fn found_text(found: &FoundResult) -> FoundText {
     }
 }
 
+fn arrangement_text(found: &FoundArrangement) -> ArrangementText {
+    match found {
+        FoundArrangement::Arranged(found) => ArrangementText::Arranged(found_text(found)),
+        FoundArrangement::Upright(found) => ArrangementText::Upright {
+            upright: Object(found_text(found)),
+        },
+    }
+}
+
 fn tiles_text(tiles: &Tiles) -> TilesText {
-    let name = |name: &str| NameOr::Name(name.to_owned());
+    fn name<T>(name: &str) -> NameOr<T> {
+        NameOr::Name(name.to_owned())
+    }
+
     match tiles {
         Tiles::Colouring(colouring) => TilesText::Colouring {
             colouring: match colouring {
@@ -443,10 +489,12 @@ fn tiles_text(tiles: &Tiles) -> TilesText {
             arrangement: match arrangement {
                 StoredArrangement::Plain { .. } => name(PLAIN),
                 StoredArrangement::Upright => name(UPRIGHT),
-                StoredArrangement::Found(found) => NameOr::Object(found_text(found)),
+                StoredArrangement::Found(found) => NameOr::Object(arrangement_text(found)),
             },
             kept: match arrangement {
-                StoredArrangement::Plain { kept } => kept.as_ref().map(found_text).map(Object),
+                StoredArrangement::Plain { kept } => {
+                    kept.as_ref().map(arrangement_text).map(Object)
+                }
                 StoredArrangement::Upright | StoredArrangement::Found(_) => None,
             },
         },
@@ -491,14 +539,14 @@ fn tile_colouring(text: &NameOr<FoundText>) -> Result<TileColouring> {
 }
 
 fn polygon_arrangement(
-    text: &NameOr<FoundText>,
-    kept: Option<&Object<FoundText>>,
+    text: &NameOr<ArrangementText>,
+    kept: Option<&Object<ArrangementText>>,
     version: u64,
 ) -> Result<StoredArrangement> {
     match text {
         NameOr::Name(name) if name == PLAIN => Ok(StoredArrangement::Plain {
             kept: kept
-                .map(|Object(kept)| found_arrangement(kept))
+                .map(|Object(kept)| found_arrangement(kept, version))
                 .transpose()?,
         }),
         NameOr::Name(name) if name == OLD_UPRIGHT => Ok(StoredArrangement::Upright),
@@ -506,11 +554,23 @@ fn polygon_arrangement(
             Ok(StoredArrangement::Upright)
         }
         NameOr::Name(_) => Err(unknown_name("arrangement")),
-        NameOr::Object(found) => found_arrangement(found).map(StoredArrangement::Found),
+        NameOr::Object(found) => found_arrangement(found, version).map(StoredArrangement::Found),
     }
 }
 
-fn found_arrangement(FoundText { id, table }: &FoundText) -> Result<FoundResult> {
+fn found_arrangement(text: &ArrangementText, version: u64) -> Result<FoundArrangement> {
+    match text {
+        ArrangementText::Arranged(found) => arranged_result(found).map(FoundArrangement::Arranged),
+        ArrangementText::Upright { .. } if version < FIRST_VERSION_WITH_UPRIGHT => {
+            Err(Error::invalid("the arrangement has an unknown field"))
+        }
+        ArrangementText::Upright {
+            upright: Object(found),
+        } => arranged_result(found).map(FoundArrangement::Upright),
+    }
+}
+
+fn arranged_result(FoundText { id, table }: &FoundText) -> Result<FoundResult> {
     ColouringId::parse_arrangement(id)
         .map(|id| FoundResult::from_parts(id, table.clone()))
         .map_err(|error| Error::invalid("the arrangement is not valid").because(error))

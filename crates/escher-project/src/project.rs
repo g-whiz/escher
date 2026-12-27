@@ -329,12 +329,37 @@ pub enum StoredArrangement {
     Plain {
         /// The arrangement that the artist chose before the plain colours, to
         /// return to when the polygons take pictures again.
-        kept: Option<FoundResult>,
+        kept: Option<FoundArrangement>,
     },
     /// Each kind of polygon takes one picture, which stands upright.
     Upright,
-    /// The polygons take pictures in an arrangement that a search found.
-    Found(FoundResult),
+    /// The polygons take the pictures that an arrangement gives them.
+    Found(FoundArrangement),
+}
+
+/// The way in which the polygons of a project show the pictures of an
+/// arrangement that a search found.
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "a program that opens a project must handle each case, so a new case must stop its build"
+)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FoundArrangement {
+    /// The pictures are turned and mirrored as the arrangement says.
+    Arranged(FoundResult),
+    /// The pictures stand upright. The arrangement only says which polygon
+    /// shows which picture.
+    Upright(FoundResult),
+}
+
+impl FoundArrangement {
+    /// Returns the stored arrangement.
+    #[must_use]
+    pub fn result(&self) -> &FoundResult {
+        match self {
+            Self::Arranged(found) | Self::Upright(found) => found,
+        }
+    }
 }
 
 /// A colouring of the tiles or an arrangement of pictures that a search found,

@@ -50,8 +50,12 @@
           "properties": {
             "polygons": { "$ref": "#/$defs/marks" },
             "arrangement": {
-              "description": "One upright picture for each kind of polygon, or pictures in a found arrangement. Escher writes upright, which is new in version 2, and reads default as the same.",
-              "oneOf": [{ "enum": ["upright", "default"] }, { "$ref": "#/$defs/arrangement" }]
+              "description": "One upright picture for each kind of polygon, or the pictures of a found arrangement. Escher writes upright, which is new in version 2, and reads default as the same.",
+              "oneOf": [
+                { "enum": ["upright", "default"] },
+                { "$ref": "#/$defs/arrangement" },
+                { "$ref": "#/$defs/upright_arrangement" }
+              ]
             }
           }
         },
@@ -67,7 +71,7 @@
             },
             "kept": {
               "description": "The arrangement that the artist chose before the plain colours, to return to when the polygons take pictures again.",
-              "$ref": "#/$defs/arrangement"
+              "oneOf": [{ "$ref": "#/$defs/arrangement" }, { "$ref": "#/$defs/upright_arrangement" }]
             }
           }
         }
@@ -174,7 +178,8 @@
         "version": { "const": 1 },
         "tiles": {
           "properties": {
-            "arrangement": { "oneOf": [{ "enum": ["plain", "default"] }, { "type": "object" }] }
+            "arrangement": { "oneOf": [{ "enum": ["plain", "default"] }, { "$ref": "#/$defs/arrangement" }] },
+            "kept": { "$ref": "#/$defs/arrangement" }
           }
         },
         "view": { "$ref": "#/$defs/plain_view" }
@@ -276,6 +281,13 @@
         },
         "table": { "$ref": "#/$defs/table" }
       }
+    },
+    "upright_arrangement": {
+      "description": "The pictures of an arrangement on the same polygons, each upright, from version 2 on.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["upright"],
+      "properties": { "upright": { "$ref": "#/$defs/arrangement" } }
     },
     "table": {
       "description": "The entries of the coset table, row by row. Escher searches with the number of the id. The result with an equal table is the stored one, whatever its letters are.",

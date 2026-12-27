@@ -5,11 +5,11 @@ use std::io::Cursor;
 use escher_domain::{FundamentalDomain, ShapeParameters, parameters};
 use escher_group::{Colouring, SearchBudget};
 use escher_project::{
-    ErrorKind, FoundResult, Look, Page, PageShape, Picture, Project, Slot, StoredArrangement,
-    Symmetry, TileColouring, Tiles, read, write,
+    ErrorKind, FoundArrangement, FoundResult, Look, Page, PageShape, Picture, Project, Slot,
+    StoredArrangement, Symmetry, TileColouring, Tiles, read, write,
 };
 use escher_render::{Colour, HyperbolicModel, PicturePlacement, Shading, View, WholeFace};
-use escher_scene::{arrangements_of_index, colourings_with, whole_face};
+use escher_scene::{arrangements_of_index, colourings_with, is_valid_arrangement, whole_face};
 use glam::{DVec2, DVec3};
 use rawzip::crc32;
 
@@ -299,12 +299,33 @@ pub(crate) fn coloured_project() -> Project {
 }
 
 pub(crate) fn plain_project() -> Project {
-    let kept = Some(FoundResult::new(&arrangements(12)[2]));
+    let kept = FoundResult::new(&arrangements(12)[2]);
+    let kept = Some(FoundArrangement::Arranged(kept));
     hexagon_project(StoredArrangement::Plain { kept })
 }
 
 pub(crate) fn upright_project() -> Project {
     hexagon_project(StoredArrangement::Upright)
+}
+
+pub(crate) fn several_upright_project() -> Project {
+    hexagon_project(StoredArrangement::Found(three_upright()))
+}
+
+pub(crate) fn kept_upright_project() -> Project {
+    hexagon_project(StoredArrangement::Plain {
+        kept: Some(three_upright()),
+    })
+}
+
+fn three_upright() -> FoundArrangement {
+    let face = hexagons();
+    let arrangements = arrangements(36);
+    let first = arrangements.iter().find(|arrangement| {
+        let edges = face.edges(arrangement).expect("the arrangement fits");
+        is_valid_arrangement(&face, arrangement, &edges)
+    });
+    FoundArrangement::Upright(FoundResult::new(first.expect("one is valid")))
 }
 
 fn hexagon_project(arrangement: StoredArrangement) -> Project {
@@ -331,7 +352,9 @@ pub(crate) fn polygon_project() -> Project {
         symmetry("*632", &[]),
         Tiles::Polygons {
             marks: HEXAGONS,
-            arrangement: StoredArrangement::Found(FoundResult::new(&arrangements(12)[2])),
+            arrangement: StoredArrangement::Found(FoundArrangement::Arranged(FoundResult::new(
+                &arrangements(12)[2],
+            ))),
         },
         vec![
             Slot::new(

@@ -3,8 +3,9 @@ use std::io::{self, Cursor, Read, Seek, SeekFrom};
 use escher_project::{ErrorKind, Project, read};
 
 use crate::common::{
-    Entry, JPEG, PNG, TEXT, archive, assert_refused, coloured_project, entries, opened,
-    polygon_project, ring_project, text_of, upright_project, written,
+    Entry, JPEG, PNG, TEXT, archive, assert_refused, coloured_project, entries,
+    kept_upright_project, opened, polygon_project, ring_project, several_upright_project, text_of,
+    upright_project, written,
 };
 
 const NOT_PROJECT: &str = "the file is not a project of Escher";
@@ -240,6 +241,10 @@ fn upright_pictures_need_a_version_that_has_them() {
     let old = ("\"version\":2", "\"version\":1");
     let reason = "the arrangement has an unknown name";
     assert_changes_refused(&upright_project(), &[old], ErrorKind::InvalidValue, reason);
+    let reason = "the arrangement has an unknown field";
+    for project in [several_upright_project(), kept_upright_project()] {
+        assert_changes_refused(&project, &[old], ErrorKind::InvalidValue, reason);
+    }
 }
 
 #[test]

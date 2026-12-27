@@ -1,6 +1,7 @@
 use escher_group::SearchBudget;
 use escher_project::{
-    FoundResult, PageShape, Project, Slot, StoredArrangement, TileColouring, Tiles,
+    FoundArrangement, FoundResult, PageShape, Project, Slot, StoredArrangement, TileColouring,
+    Tiles,
 };
 use escher_render::{Colour, HyperbolicModel, PicturePlacement, Shading, View};
 use escher_scene::{arrangements_of_index, colourings_with, find_by_table};
@@ -8,13 +9,16 @@ use glam::DVec3;
 
 use crate::common::{
     Entry, HEXAGONS, JPEG, PNG, TEXT, archive, domain, entries_of, hexagons, opened, placement,
-    ring, ring_project, symmetry, text_of, written,
+    ring, ring_project, several_upright_project, symmetry, text_of, upright_project, written,
 };
 
 const COLOURING: &[u8] = include_bytes!("files/colouring-1.escher");
 const POLYGONS: &[u8] = include_bytes!("files/polygons-1.escher");
 const PLAIN: &[u8] = include_bytes!("files/plain-1.escher");
 const RING: &[u8] = include_bytes!("files/ring-2.escher");
+
+const UPRIGHT: &[u8] = include_bytes!("files/upright-2.escher");
+const SEVERAL_UPRIGHT: &[u8] = include_bytes!("files/several-upright-2.escher");
 
 const COLOURING_TABLE: [u32; 36] = [
     1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 1, 0, 0, 0, 0, 2, 0, 1, 1, 1, 1, 0, 2, 2, 2, 2, 2, 0, 1, 0, 0,
@@ -81,7 +85,7 @@ fn the_committed_project_with_polygons_opens() {
     assert_eq!(project.symmetry(), &symmetry("*632", &[]));
     let Tiles::Polygons {
         marks,
-        arrangement: StoredArrangement::Found(found),
+        arrangement: StoredArrangement::Found(FoundArrangement::Arranged(found)),
     } = project.tiles()
     else {
         panic!("the project has a found arrangement");
@@ -115,7 +119,10 @@ fn the_committed_project_with_plain_colours_keeps_its_arrangement() {
     let project = opened(PLAIN).expect("the project opens");
     let Tiles::Polygons {
         marks: HEXAGONS,
-        arrangement: StoredArrangement::Plain { kept: Some(kept) },
+        arrangement:
+            StoredArrangement::Plain {
+                kept: Some(FoundArrangement::Arranged(kept)),
+            },
     } = project.tiles()
     else {
         panic!("the project has plain colours and an arrangement");
@@ -130,6 +137,32 @@ fn the_committed_project_with_plain_colours_keeps_its_arrangement() {
 fn the_committed_project_with_a_ring_opens() {
     assert_eq!(opened(RING), Ok(ring_project()));
     assert_written_alike(RING, &ring_project());
+}
+
+#[test]
+fn the_committed_projects_with_upright_pictures_open() {
+    for (file, project) in [
+        (UPRIGHT, upright_project()),
+        (SEVERAL_UPRIGHT, several_upright_project()),
+    ] {
+        assert_eq!(opened(file), Ok(project.clone()));
+        assert_written_alike(file, &project);
+    }
+    assert!(text_of(UPRIGHT).contains("\"arrangement\":\"upright\""));
+    let several = text_of(SEVERAL_UPRIGHT);
+    assert!(several.contains("\"arrangement\":{\"upright\":{\"id\":\"36"));
+}
+
+#[test]
+fn a_project_with_plain_colours_and_nothing_kept_loses_no_picture() {
+    let kept = format!(",\"kept\":{}", found_text(PLAIN));
+    let project = opened_with(PLAIN, &[(&kept, "")]);
+    let Tiles::Polygons { arrangement, .. } = project.tiles() else {
+        panic!("the project has polygons");
+    };
+    assert_eq!(arrangement, &StoredArrangement::Plain { kept: None });
+    let whole = opened(PLAIN).expect("the project opens");
+    assert_eq!(project.slots(), whole.slots());
 }
 
 #[test]

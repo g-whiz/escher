@@ -6,8 +6,8 @@ use regex::Regex;
 use serde_json::{Map, Value, json};
 
 use crate::common::{
-    Entry, TEXT, archive, coloured_project, entries, opened, plain_project, polygon_project,
-    ring_project, text_of, upright_project, written,
+    Entry, TEXT, archive, coloured_project, entries, kept_upright_project, opened, plain_project,
+    polygon_project, ring_project, several_upright_project, text_of, upright_project, written,
 };
 use crate::round_trips::projects;
 
@@ -122,13 +122,15 @@ impl Schema {
     }
 }
 
-fn all_projects() -> [Project; 5] {
+fn all_projects() -> [Project; 7] {
     [
         coloured_project(),
         polygon_project(),
         plain_project(),
         ring_project(),
         upright_project(),
+        several_upright_project(),
+        kept_upright_project(),
     ]
 }
 
@@ -502,8 +504,40 @@ fn the_schema_and_the_reader_refuse_values_of_other_types() {
         (&coloured_project(), true),
         (&ring, false),
         (&upright, false),
+        (&several_upright_project(), false),
+        (&kept_upright_project(), false),
     ] {
         assert_verdict(project, "/version", &json!(1), accepted);
+    }
+}
+
+#[test]
+fn the_schema_and_the_reader_refuse_a_wrong_upright_arrangement() {
+    for (project, path) in [
+        (several_upright_project(), "/tiles/arrangement"),
+        (kept_upright_project(), "/tiles/kept"),
+    ] {
+        let whole = value(&text_of(&written(&project)));
+        let found = whole.pointer(path).expect("the value exists")["upright"].clone();
+        assert_verdict(&project, path, &found, true);
+        assert_verdict(
+            &project,
+            &format!("{path}/upright/id"),
+            &json!("85a"),
+            false,
+        );
+        for wrong in [
+            json!({ "upright": true }),
+            json!({ "upright": null }),
+            json!({ "upright": "upright" }),
+            json!({ "upright": { "id": "12c" } }),
+            json!({ "upright": { "upright": found } }),
+            json!({ "upright": found, "id": found["id"], "table": found["table"] }),
+            json!({ "upright": found, "id": found["id"] }),
+            json!({ "upright": found, "table": found["table"] }),
+        ] {
+            assert_verdict(&project, path, &wrong, false);
+        }
     }
 }
 
