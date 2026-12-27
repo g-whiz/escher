@@ -377,7 +377,9 @@ impl RenderOptionsBuilder {
 
     /// Sets the colour of the borders.
     ///
-    /// The samples whose fold did not converge take this colour too.
+    /// The samples that
+    /// [`RenderStats::unconverged`](crate::RenderStats::unconverged) counts
+    /// take this colour too.
     pub fn border_colour(mut self, colour: Colour) -> Self {
         self.options.border_colour = colour;
         self
@@ -386,8 +388,8 @@ impl RenderOptionsBuilder {
     /// Sets the colour of the samples outside the view.
     ///
     /// For a hyperbolic domain these are the samples outside the region of its
-    /// model, such as those outside the disk, and for
-    /// a spherical domain those on or outside the rim of the ball. The
+    /// model, such as those outside the disk or beyond the ends of the arms of
+    /// a star, and for a spherical domain those on or outside the rim of the ball. The
     /// background is never shaded. A Euclidean domain has no such sample.
     pub fn background(mut self, colour: Colour) -> Self {
         self.options.background = colour;

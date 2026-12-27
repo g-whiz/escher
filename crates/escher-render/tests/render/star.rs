@@ -408,15 +408,18 @@ fn start_view_is_the_home_view_without_arms_and_none_for_a_corner_out_of_reach()
 }
 
 #[test]
-fn far_views_and_extreme_images_give_every_sample_a_colour() {
+fn every_sample_at_the_pan_limit_converges_in_images_of_extreme_shape_and_zoom() {
     let domain = domain("*732");
     for shape in Shape::all() {
-        for (size, zoom) in [((300, 1), 0.25), ((1, 300), 64.0), ((40, 30), 0.25)] {
-            let view = View::new(DVec3::new(6.9_f64.sinh(), 0.0, 6.9_f64.cosh()), 1.0, zoom)
+        let limit = 7.0_f64.min(14.5 - shape.length()) - 1.0e-9;
+        for (width, height, zoom) in [(300, 1, 0.25), (1, 300, 64.0), (40, 30, 0.25)] {
+            let view = View::new(DVec3::new(limit.sinh(), 0.0, limit.cosh()), 1.0, zoom)
                 .unwrap_or_else(|error| panic!("{error}"));
-            let builder = plain(colours()).size(size.0, size.1).samples(1);
+            let builder = plain(colours()).size(width, height).samples(3);
             let (_, stats) = build(&domain, builder.model(shape.model).view(view)).render();
-            assert_eq!(stats.samples(), u64::from(size.0 * size.1));
+            let input = format!("{:?} in {width} by {height} at {zoom}", shape.model);
+            assert_eq!(stats.unconverged(), 0, "{input}");
+            assert!(stats.outside() < stats.samples(), "{input}");
         }
     }
 }

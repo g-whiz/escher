@@ -163,8 +163,8 @@ pub use wythoff::{Wythoff, WythoffFill};
 #[cfg(test)]
 mod tests {
     use super::{
-        BorderUnit, Colour, CosetFill, EdgeMeeting, Error, ErrorKind, FaceType, Fill, Fold,
-        HyperbolicModel, Image, Location, Mask, Masks, Paint, PictureMap, PicturePlacement,
+        ArmEnds, BorderUnit, Colour, CosetFill, EdgeMeeting, Error, ErrorKind, FaceType, Fill,
+        Fold, HyperbolicModel, Image, Location, Mask, Masks, Paint, PictureMap, PicturePlacement,
         PixelLayout, RenderOptions, RenderOptionsBuilder, RenderStats, Renderer, Ring, Shading,
         SrgbChunk, Tile, View, WholeFace, WholeFaceFill, Wythoff, WythoffFill,
     };
@@ -184,6 +184,7 @@ mod tests {
         assert_auto_traits::<RenderOptionsBuilder>();
         assert_auto_traits::<Shading>();
         assert_auto_traits::<HyperbolicModel>();
+        assert_auto_traits::<ArmEnds>();
         assert_auto_traits::<BorderUnit>();
         assert_auto_traits::<Renderer>();
         assert_auto_traits::<RenderStats>();

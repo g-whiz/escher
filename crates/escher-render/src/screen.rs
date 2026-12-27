@@ -601,10 +601,11 @@ mod tests {
         TRANSLATION_TOLERANCE, compare, domain_with_aspect, linear_table, renderer, shifted_pairs,
         translation, wythoff, wythoff_fill,
     };
-    use crate::options::HyperbolicModel;
     use crate::options::RenderOptions;
     use crate::options::Shading;
+    use crate::options::{ArmEnds, HyperbolicModel};
     use crate::reference::{Measure, ReferenceExt};
+    use crate::view::View;
     use escher_reference::{Reference, Worst, apply, difference, int, largest_magnitude, vector};
 
     fn domain(text: &str) -> FundamentalDomain {
@@ -1114,6 +1115,47 @@ mod tests {
                 }
             }
             worst.assert_at_most(&mut reference, bound);
+        }
+    }
+
+    #[test]
+    fn tangents_of_the_bent_band_and_the_star_agree_with_central_differences() {
+        const STEP: f64 = 1.0e-5;
+        const BOUND: f64 = 4.0e-6;
+        let view = View::new(DVec3::new(2.0, -1.0, 6.0_f64.sqrt()), 0.7, 1.0);
+        let placed = view.and_then(|view| view.placed(Geometry::Hyperbolic));
+        let view = placed.unwrap_or_else(|error| panic!("{error}"));
+        for ends in [ArmEnds::OffTheEdge, ArmEnds::Rounded { length: 8 }] {
+            for model in [
+                HyperbolicModel::BentBand { angle: 30, ends },
+                HyperbolicModel::BentBand { angle: 180, ends },
+                HyperbolicModel::Star { arms: 3, ends },
+                HyperbolicModel::Star { arms: 8, ends },
+            ] {
+                let map = model_screen_map(model, 320, 180, 1).viewed(&view);
+                let (mut worst, mut compared) = (0.0_f64, 0);
+                for index in 0..1600_u32 {
+                    let at = DVec2::new(f64::from(index % 40), f64::from(index / 40));
+                    let at = at * DVec2::new(8.0, 4.5) + DVec2::new(3.1, 2.3);
+                    let lifted = |at| map.lift(map.at_pixel(at)).ok();
+                    let Some(lift) = lifted(at) else {
+                        continue;
+                    };
+                    for (tangent, step) in lift.tangents.iter().zip([DVec2::X, DVec2::NEG_Y]) {
+                        let ends = lifted(at + step * STEP).zip(lifted(at - step * STEP));
+                        let Some((after, before)) = ends else {
+                            continue;
+                        };
+                        let difference = (after.point - before.point) / (2.0 * STEP);
+                        let error = (difference - *tangent).length() / tangent.length();
+                        worst = worst.max(error);
+                        compared += 1;
+                    }
+                }
+                println!("{model:?}: {compared} tangents, largest relative error {worst:e}");
+                assert!(compared > 200, "{model:?}: {compared}");
+                assert!(worst <= BOUND, "{model:?}: {worst:e}");
+            }
         }
     }
 
