@@ -8,10 +8,11 @@ usage: readme-images
 Builds escher in release mode, then runs each escher render and escher
 render-masks command that the README shows, with the options it shows, inside
 docs/images/, so that each image there is the file that its command writes.
-Four of the renders read masks that it wrote as image fills: the polygon
-masks, the face mask of one picture, the face masks of two pictures, and the
-face masks of the four pictures of the octagons and squares of *442. It then
-removes the masks that the README does not show.
+Three of the renders read masks that it wrote as image fills: the polygon
+masks, the face masks of two pictures, and the face masks of the four pictures
+of the octagons and squares of *442. It then removes the masks that the README
+does not show. One render reads bird.png, a painted picture that lies in
+docs/images/ and that no command writes.
 EOF
 }
 
@@ -46,8 +47,8 @@ rm mask-1.png mask-2.png mask-3.png
 escher render '*732' --wythoff 010 -o heptagons.png
 escher render '*732' --wythoff 010 --centre 0 -o centred.png
 escher render '*632' --wythoff 111 -o dodecagons.png
-escher render-masks '*732' --wythoff 010 --arrangement 14a -o heptagon.png
-escher render '*732' --wythoff 010 --arrangement 14a --colours 'image:heptagon.png' -o heptagon-tiling.png
+escher render-masks '*732' --wythoff 010 --arrangement upright -o heptagon.png
+escher render '*732' --wythoff 010 --arrangement upright --colours 'image:bird.png' -o heptagon-tiling.png
 escher render-masks '*442' --wythoff 010 --arrangement 16ab -o square.png
 escher render '*442' --wythoff 010 --arrangement 16ab --colours 'image:square-0.png,image:square-1.png' -o squares.png
 escher render-masks '*442' --wythoff 111 --arrangement 8b -o tile.png
