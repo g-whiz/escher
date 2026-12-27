@@ -616,7 +616,9 @@ pub(crate) fn check_rows(
 mod tests {
     use glam::DVec3;
 
-    use super::{BorderUnit, HyperbolicModel, RenderOptions, RenderOptionsBuilder, Shading};
+    use super::{
+        ArmEnds, BorderUnit, HyperbolicModel, RenderOptions, RenderOptionsBuilder, Shading,
+    };
     use crate::colour::{Colour, Fill};
     use crate::error::ErrorKind;
     use crate::view::View;
@@ -768,6 +770,48 @@ mod tests {
             HyperbolicModel::Klein,
         ] {
             assert_eq!(accepted(builder().model(model)).model, model);
+        }
+    }
+
+    #[test]
+    fn arms_accept_their_ranges_and_reject_one_past_them() {
+        let rounded = |length| ArmEnds::Rounded { length };
+        let bent_band = |angle, ends| HyperbolicModel::BentBand { angle, ends };
+        let star = |arms, ends| HyperbolicModel::Star { arms, ends };
+        assert_eq!(ArmEnds::default(), ArmEnds::OffTheEdge);
+        for model in [
+            bent_band(30, ArmEnds::OffTheEdge),
+            bent_band(180, rounded(5)),
+            star(3, rounded(11)),
+            star(8, ArmEnds::OffTheEdge),
+        ] {
+            assert_eq!(accepted(builder().model(model)).model, model);
+        }
+        let bend = "between the arms is not between 30 and 180 degrees";
+        let count = "of arms is not between 3 and 8";
+        let length = "of the arms is not between 5 and 11";
+        for (model, detail) in [
+            (bent_band(29, rounded(4)), format!("the angle 29 {bend}")),
+            (
+                bent_band(181, ArmEnds::OffTheEdge),
+                format!("the angle 181 {bend}"),
+            ),
+            (
+                star(2, ArmEnds::OffTheEdge),
+                format!("the number 2 {count}"),
+            ),
+            (star(9, rounded(12)), format!("the number 9 {count}")),
+            (star(5, rounded(4)), format!("the length 4 {length}")),
+            (
+                bent_band(90, rounded(12)),
+                format!("the length 12 {length}"),
+            ),
+        ] {
+            rejected(
+                builder().model(model),
+                ErrorKind::InvalidOption,
+                &format!("cannot build render options: {detail}"),
+            );
         }
     }
 

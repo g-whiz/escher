@@ -844,6 +844,7 @@ mod tests {
 
     fn errors() -> Vec<(Error, ErrorKind, &'static str)> {
         let mut errors = option_errors();
+        errors.extend(arm_errors());
         errors.extend(centre_errors());
         errors.extend(ring_errors());
         errors.extend(view_errors());
@@ -1209,6 +1210,26 @@ mod tests {
                 Error::light_direction(),
                 ErrorKind::InvalidOption,
                 "cannot build render options: the light direction is zero or not finite",
+            ),
+        ]
+    }
+
+    fn arm_errors() -> Vec<(Error, ErrorKind, &'static str)> {
+        vec![
+            (
+                Error::bend_angle(29),
+                ErrorKind::InvalidOption,
+                "cannot build render options: the angle 29 between the arms is not between 30 and 180 degrees",
+            ),
+            (
+                Error::arm_count(9),
+                ErrorKind::InvalidOption,
+                "cannot build render options: the number 9 of arms is not between 3 and 8",
+            ),
+            (
+                Error::arm_length(12),
+                ErrorKind::InvalidOption,
+                "cannot build render options: the length 12 of the arms is not between 5 and 11",
             ),
         ]
     }

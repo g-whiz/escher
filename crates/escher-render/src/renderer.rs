@@ -414,7 +414,9 @@ impl Renderer {
     /// centre of `view`, because the samples of such an image can take the
     /// colour of a wrong tile. The limit is the distance 7 from the centre of
     /// the domain in the hyperbolic plane, and less for a wide or a small
-    /// picture of the band. In the Euclidean plane it is 65 less half the
+    /// picture of the band. In the bent band and the star, whose shape stays in
+    /// place while the tiling moves, it is 14.5 less the length of the arms, and
+    /// at most 7. In the Euclidean plane it is 65 less half the
     /// diagonal of the part that the image shows. The ring and the sphere have
     /// none.
     ///
@@ -480,7 +482,8 @@ impl Renderer {
     /// A positive angle turns the picture counterclockwise about the middle of
     /// the image. In the half-plane and the band this is a rotation of the
     /// hyperbolic plane about the point at the middle, so the picture does not
-    /// turn rigidly there.
+    /// turn rigidly there. In the bent band and the star it is one about the
+    /// point where the arms meet, and the shape stays in place.
     ///
     /// Returns `None` when the new turn is not finite, and when
     /// [`Renderer::new`] refuses `view` for the domain of the renderer.
@@ -1104,7 +1107,8 @@ impl RenderStats {
         self.largest_fold
     }
 
-    /// Returns the number of samples whose fold did not converge.
+    /// Returns the number of samples whose fold did not converge, or whose
+    /// place in a bent band or a star could not be decided.
     ///
     /// Each of these samples takes the border colour.
     #[must_use]

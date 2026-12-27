@@ -280,3 +280,61 @@ fn corner_orders(domain: &FundamentalDomain) -> Vec<f64> {
         })
         .collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use glam::DVec2;
+
+    use super::{ArmEnds, Arms, DISTANCE_AT_THE_BORDER, HyperbolicModel, StarShape, corner_orders};
+    use crate::colour::{Colour, Fill};
+    use crate::golden_images::domain_with_aspect;
+    use crate::options::RenderOptions;
+
+    #[test]
+    fn arms_off_the_edge_leave_the_image_by_the_chosen_distance() {
+        let ends = ArmEnds::OffTheEdge;
+        let models = (3..=8)
+            .map(|arms| HyperbolicModel::Star { arms, ends })
+            .chain((30..=180).map(|angle| HyperbolicModel::BentBand { angle, ends }));
+        for model in models {
+            for (width, height) in [(1600, 900), (900, 1600), (500, 500)] {
+                let options = RenderOptions::builder(Fill::One(Colour::WHITE))
+                    .size(width, height)
+                    .model(model)
+                    .build();
+                let shape = options.ok().and_then(|options| StarShape::of(&options));
+                let Some((shape, arms)) = shape.zip(Arms::of(model)) else {
+                    panic!("{model:?} has no shape");
+                };
+                assert_eq!(shape.centre, DVec2::ZERO);
+                let half = DVec2::new(f64::from(width), f64::from(height)) / 2.0;
+                let radius = (DISTANCE_AT_THE_BORDER / 2.0).tanh();
+                let places: Vec<f64> = (0..arms.each.len())
+                    .filter_map(|arm| shape.map.position(arm, DVec2::X * (1.0 - radius)))
+                    .map(|position| (position.abs() / shape.pixel / half).max_element())
+                    .collect();
+                assert_eq!(places.len(), arms.each.len());
+                let nearest = places.iter().copied().fold(f64::INFINITY, f64::min);
+                assert!((nearest - 1.0).abs() < 1.0e-12, "{model:?}: {places:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn corner_orders_count_the_turns_of_the_tiling_about_each_corner() {
+        for (text, orders) in [
+            ("*732", &[7.0, 3.0, 2.0][..]),
+            ("*642", &[6.0, 4.0, 2.0]),
+            ("*22222", &[2.0; 5]),
+            ("732", &[7.0, 2.0, 3.0, 2.0]),
+            ("642", &[6.0, 2.0, 4.0, 2.0]),
+            ("3333", &[3.0; 6]),
+        ] {
+            assert_eq!(
+                corner_orders(&domain_with_aspect(text, None)),
+                orders,
+                "{text}"
+            );
+        }
+    }
+}

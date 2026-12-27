@@ -63,8 +63,8 @@ impl View {
 
     /// Returns the view with the given centre, turn, and zoom.
     ///
-    /// The centre is the point of the tiling at the middle of the image, in
-    /// the coordinates of the module of [`escher_geometry`] for the geometry:
+    /// The centre is the point of the tiling at the middle of the image, or
+    /// where the arms of a bent band or a star meet, in the coordinates of the module of [`escher_geometry`] for the geometry:
     /// a point of the hyperboloid for the hyperbolic plane, `(x, y, 1)` for
     /// the Euclidean plane, and a unit vector for the sphere. The turn is the
     /// counterclockwise turn of the picture about the middle of the image, in
@@ -316,7 +316,7 @@ mod tests {
     use crate::golden_images::{
         ALLOWED_PIXELS, compare, domain_with_aspect, linear_table, renderer,
     };
-    use crate::options::{HyperbolicModel, RenderOptions, RenderOptionsBuilder, Shading};
+    use crate::options::{ArmEnds, HyperbolicModel, RenderOptions, RenderOptionsBuilder, Shading};
     use crate::renderer::Renderer;
     use crate::screen::ScreenMap;
 
@@ -329,6 +329,14 @@ mod tests {
         HyperbolicModel::Band,
     ];
     const VIEWS: u32 = 4096;
+    const STAR: HyperbolicModel = HyperbolicModel::Star {
+        arms: 5,
+        ends: ArmEnds::OffTheEdge,
+    };
+    const BENT_BAND: HyperbolicModel = HyperbolicModel::BentBand {
+        angle: 90,
+        ends: ArmEnds::Rounded { length: 6 },
+    };
 
     #[derive(Clone, Copy, Debug)]
     struct Setting {
@@ -344,6 +352,10 @@ mod tests {
                     text: "*732",
                     model,
                 })
+                .chain([STAR, BENT_BAND].map(|model| Self {
+                    text: "*732",
+                    model,
+                }))
                 .chain(["*442", "*532"].map(|text| Self {
                     text,
                     model: HyperbolicModel::Disk,
@@ -695,7 +707,10 @@ mod tests {
         for setting in Setting::all() {
             let rigid = !matches!(
                 setting.model,
-                HyperbolicModel::HalfPlane | HyperbolicModel::Band
+                HyperbolicModel::HalfPlane
+                    | HyperbolicModel::Band
+                    | HyperbolicModel::BentBand { .. }
+                    | HyperbolicModel::Star { .. }
             );
             let renderer = setting.renderer();
             let geometry = renderer.home_screen().geometry();

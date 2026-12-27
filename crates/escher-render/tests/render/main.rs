@@ -38,6 +38,8 @@ mod ring;
 #[cfg(test)]
 mod seams;
 #[cfg(test)]
+mod star;
+#[cfg(test)]
 mod triangle_map;
 #[cfg(test)]
 mod whole_faces;
