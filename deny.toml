@@ -12,6 +12,7 @@ ignore = [
     { id = "RUSTSEC-2026-0372", reason = "zvariant_derive is unmaintained: zvariant, which zbus 5 needs, needs it, and no compatible upgrade avoids it" },
     { id = "RUSTSEC-2026-0441", reason = "pin-utils is unmaintained: spin_on, which slint-build and slint-macros need, needs it, and no compatible upgrade avoids it" },
     { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained: i-slint-core needs it, and no compatible upgrade avoids it" },
+    { id = "RUSTSEC-2026-0724", reason = "a local program can cut zbus 5 off from D-Bus: i-slint-backend-winit needs it only to read the desktop settings on Linux, so the window at worst misses a change of them, and no compatible upgrade avoids it" },
 ]
 
 [licenses]
