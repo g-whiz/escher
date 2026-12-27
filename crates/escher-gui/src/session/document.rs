@@ -9,7 +9,6 @@ use super::Session;
 use super::artwork::Artwork;
 use super::history::History;
 use super::ring::RingMemory;
-use super::tiles::Arrangements;
 use crate::page::Page;
 use crate::project::{Contents, LoadedSlot};
 use crate::setup::Setup;
@@ -49,11 +48,9 @@ impl Saved {
 }
 
 impl Document {
-    fn has_same_work_as(&self, other: &Self, arrangements: &Arrangements) -> bool {
-        let [one, other_artwork] =
-            [self, other].map(|document| document.artwork.settled(arrangements));
+    fn has_same_work_as(&self, other: &Self) -> bool {
         let Self {
-            artwork: _,
+            artwork,
             view: _,
             model,
             page,
@@ -63,11 +60,11 @@ impl Document {
             tiles,
             slots,
             look,
-        } = &one;
+        } = artwork;
         (model, page) == (&other.model, &other.page)
-            && (symmetry, tiles) == (&other_artwork.symmetry, &other_artwork.tiles)
-            && *look == other_artwork.look
-            && slots.stored() == other_artwork.slots.stored()
+            && (symmetry, tiles) == (&other.artwork.symmetry, &other.artwork.tiles)
+            && *look == other.artwork.look
+            && slots.stored() == other.artwork.slots.stored()
     }
 
     pub(crate) fn to_project(&self) -> Result<Project, String> {
@@ -127,11 +124,11 @@ fn stored_tiles(symmetry: &Symmetry, tiles: &Tiles) -> Result<escher_project::Ti
         } => escher_project::Tiles::Polygons {
             marks: tiling.marks(),
             arrangement: match arrangement {
-                Arrangement::Plain(kept) => StoredArrangement::Plain {
+                Arrangement::Upright => StoredArrangement::Upright,
+                Arrangement::Plain { kept } => StoredArrangement::Plain {
                     kept: kept.as_ref().map(|kept| FoundResult::new(kept.colouring())),
                 },
-                Arrangement::Awaited | Arrangement::Missing(_) => StoredArrangement::Default,
-                Arrangement::Found { arrangement, .. } => {
+                Arrangement::Found(arrangement) => {
                     StoredArrangement::Found(FoundResult::new(arrangement.colouring()))
                 }
             },
@@ -142,7 +139,7 @@ fn stored_tiles(symmetry: &Symmetry, tiles: &Tiles) -> Result<escher_project::Ti
 impl Session {
     fn present_document(&self) -> Document {
         Document {
-            artwork: self.artwork.settled(&self.arrangements),
+            artwork: self.artwork.clone(),
             view: self.view,
             model: self.model,
             page: self.page,
@@ -161,12 +158,13 @@ impl Session {
             model,
             page,
         } = Setup::default();
-        let untouched = Artwork {
+        let mut untouched = Artwork {
             symmetry: self.artwork.symmetry.clone(),
             tiles: self.artwork.tiles.clone(),
             look,
             ..Artwork::new()
         };
+        untouched.settle();
         self.saved = Saved::As(Box::new(Document {
             artwork: untouched,
             view,
@@ -184,8 +182,7 @@ impl Session {
     }
 
     pub(crate) fn has_same_work(&self, document: &Document) -> bool {
-        let present = self.present_document();
-        present.has_same_work_as(document, &self.arrangements)
+        self.present_document().has_same_work_as(document)
     }
 
     pub(crate) fn document_number(&self) -> u64 {
@@ -214,7 +211,6 @@ impl Session {
         let Contents {
             symmetry,
             tiles,
-            known,
             searched,
             slots,
             setup:
@@ -230,7 +226,6 @@ impl Session {
         self.history = History::default();
         self.requests.forget_all();
         self.problems.clear();
-        self.arrangements.learn(known);
         self.artwork = Artwork {
             symmetry: Some(Arc::new(symmetry)),
             tiles,
@@ -243,8 +238,8 @@ impl Session {
         self.page = page;
         self.selected = 0;
         self.start_symmetry(view);
-        if let Some((search, found)) = searched {
-            self.receive_choices(&search, found);
+        if let Some(finding) = searched {
+            self.receive_choices(finding);
         }
         self.missing = missing;
         self.saved = match standing {
@@ -279,7 +274,7 @@ mod tests {
     use crate::page::{Page, Shape};
     use crate::project::Missing;
     use crate::project::tests::contents;
-    use crate::session::tests::{put_picture, search, session, symmetry};
+    use crate::session::tests::{arrange, put_picture, search, session, symmetry};
     use crate::session::{Action, Known, Message, NextTiles, Session, Standing};
 
     type Edit = fn(&mut Session);
@@ -293,11 +288,6 @@ mod tests {
         let project = document.to_project();
         session.mark_saved(document);
         project.expect("the document fits a project")
-    }
-
-    fn searched(session: &mut Session, tiling: usize) {
-        change(session, |session| session.choose_tiles(Some(tiling)));
-        search(session);
     }
 
     fn choose_arrangement(session: &mut Session, number: u8, place: usize) {
@@ -384,23 +374,46 @@ mod tests {
     }
 
     #[test]
-    fn default_arrangement_is_the_same_work_before_and_after_its_search() {
+    fn upright_pictures_and_each_of_their_turnings_are_different_work() {
         let mut session = session("*732");
-        change(&mut session, |session| session.choose_tiles(Some(1)));
+        change(&mut session, |session| session.choose_tiles(Some(0)));
+        change(&mut session, |session| put_picture(session, 0));
         let project = save(&mut session);
-        let is_default = |project: &Project| {
-            matches!(
-                project.tiles(),
-                Tiles::Polygons {
-                    arrangement: StoredArrangement::Default,
-                    ..
-                }
-            )
+        let stored = |project: &Project| match project.tiles() {
+            Tiles::Polygons { arrangement, .. } => arrangement.clone(),
+            Tiles::Colouring(_) => panic!("the polygons are stored"),
         };
-        assert!(is_default(&project));
-        search(&mut session);
+        assert_eq!(stored(&project), StoredArrangement::Upright);
+        choose_arrangement(&mut session, 1, 0);
         assert!(!session.has_unsaved_work());
-        assert!(!is_default(&save(&mut session)));
+        change(&mut session, |session| session.choose_turning(2));
+        assert!(session.has_unsaved_work());
+        let turned = save(&mut session);
+        assert!(matches!(stored(&turned), StoredArrangement::Found(_)));
+        let mut opened = reopened(&turned);
+        assert_eq!(opened.message(), Message::None);
+        assert_eq!(save(&mut opened), turned);
+        opened.watch_tiles_panel(true);
+        assert_eq!(opened.chosen_turning(), Some(2));
+    }
+
+    #[test]
+    fn stored_arrangement_that_is_not_valid_opens_unchanged() {
+        for is_plain in [false, true] {
+            let mut session = session("*632");
+            arrange(&mut session, 3, 3);
+            change(&mut session, |session| {
+                session.choose_plain_polygons(is_plain);
+            });
+            let project = save(&mut session);
+            let mut opened = reopened(&project);
+            assert_eq!(opened.message(), Message::None);
+            assert_eq!(save(&mut opened), project);
+            opened.watch_tiles_panel(true);
+            assert_eq!(opened.has_unlisted_arrangement(), !is_plain);
+            change(&mut opened, |session| session.choose_plain_polygons(false));
+            assert_eq!(opened.slots().active(), 3);
+        }
     }
 
     #[test]
@@ -445,12 +458,13 @@ mod tests {
             ("*442", |session| choose_arrangement(session, 4, 2)),
             ("*442", |session| choose_arrangement(session, 1, 0)),
             ("*732", |session| {
-                searched(session, 1);
-                change(session, |session| put_picture(session, 2));
+                change(session, |session| session.choose_tiles(Some(0)));
+                change(session, |session| put_picture(session, 0));
             }),
-            ("*732", |session| {
-                searched(session, 1);
-                choose_arrangement(session, 8, 0);
+            ("*442", |session| {
+                change(session, |session| session.choose_tiles(Some(0)));
+                choose_arrangement(session, 8, 3);
+                assert_eq!(session.slots().active(), 8);
             }),
             ("*642", |session| {
                 session.set_look(Look {
@@ -477,10 +491,10 @@ mod tests {
 
     #[test]
     fn search_of_an_opening_is_not_repeated_for_the_previews() {
-        for (text, tiling, number) in [("*442", None, 4), ("*732", Some(1), 8)] {
+        for (text, tiling, number) in [("*442", None, 4), ("*442", Some(0), 8)] {
             let mut session = session(text);
             if let Some(tiling) = tiling {
-                searched(&mut session, tiling);
+                change(&mut session, |session| session.choose_tiles(Some(tiling)));
             }
             choose_arrangement(&mut session, number, 0);
             let listed = session.known(number);
@@ -494,7 +508,7 @@ mod tests {
     fn arrangement_behind_plain_colours_is_work_and_returns_with_the_project() {
         let mut session = session("*632");
         let mixed = mixed_tiling(&session);
-        searched(&mut session, mixed);
+        change(&mut session, |session| session.choose_tiles(Some(mixed)));
         change(&mut session, |session| session.choose_plain_polygons(true));
         let plain = save(&mut session);
         change(&mut session, |session| session.choose_plain_polygons(false));
@@ -527,8 +541,8 @@ mod tests {
         choose_arrangement(&mut other, 3, 0);
         put_picture(&mut other, 2);
         let coloured = save(&mut other);
-        let mut tiled = session("*732");
-        searched(&mut tiled, 1);
+        let mut tiled = session("*442");
+        change(&mut tiled, |session| session.choose_tiles(Some(0)));
         choose_arrangement(&mut tiled, 8, 0);
         put_picture(&mut tiled, 7);
         let arranged = save(&mut tiled);
@@ -565,7 +579,7 @@ mod tests {
             assert_eq!(opened.message(), Message::Missing(missing));
             assert!(!opened.has_unsaved_work(), "{missing:?}");
             assert_eq!(save(&mut opened).slots(), project.slots(), "{missing:?}");
-            change(&mut opened, |session| session.choose_tiles(Some(0)));
+            change(&mut opened, |session| session.choose_tiles(Some(1)));
             assert_ne!(opened.message(), Message::Missing(missing));
         }
     }

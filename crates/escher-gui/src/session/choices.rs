@@ -1,15 +1,15 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use escher_group::ColouringsOfIndex;
+use escher_group::ColouringId;
 use escher_scene::{MOST_DEFAULT_COLOURS, PolygonTiling};
 use escher_signature::Signature;
 
 use super::Session;
-use crate::choices::{ChoiceSearch, Choices, Previewed, chosen};
+use crate::choices::{Choice, ChoiceSearch, Choices, Previewed};
 use crate::ring::disk_for_a_ring;
-use crate::search::Search;
-use crate::tiles::Tiles;
+use crate::search::Finding;
+use crate::tiles::{Arrangement, Tiles};
 
 #[derive(Debug, Default)]
 pub(super) struct ChoicePanel {
@@ -29,6 +29,15 @@ pub(crate) enum Known {
     Stopped(String),
     Failed(String),
     Listed(usize),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Turning {
+    Upright,
+    Arranged {
+        id: ColouringId,
+        has_mirrored_neighbour: bool,
+    },
 }
 
 fn marks(tiling: Option<&Arc<PolygonTiling>>) -> Marks {
@@ -64,18 +73,27 @@ impl Session {
         if let Some(coloured) = tiles.coloured(self.symmetry()?) {
             return coloured.place();
         }
-        let id = tiles.arrangement()?.id();
-        let mut list = self.selected_list()?.list().iter();
-        list.position(|found| found.id() == id)
+        let list = self.selected_list()?;
+        list.iter()
+            .position(|choice| choice.turning(tiles).is_some())
     }
 
     fn present_number(&self) -> Option<u8> {
-        let tiles = &self.artwork.tiles;
-        let number = match tiles.coloured(self.symmetry()?) {
-            Some(coloured) => coloured.number(),
-            None => tiles.arrangement()?.pictures().count(),
+        let number = match &self.artwork.tiles {
+            Tiles::Basic(chosen) => {
+                let coloured = self.symmetry()?.colouring_or(chosen.as_ref());
+                return coloured.number().try_into().ok();
+            }
+            Tiles::Polygons {
+                tiling,
+                arrangement,
+            } => match arrangement {
+                Arrangement::Upright => tiling.upright_pictures(),
+                Arrangement::Found(arrangement) => arrangement.pictures(),
+                Arrangement::Plain { .. } => return None,
+            },
         };
-        number.try_into().ok()
+        number.count().try_into().ok()
     }
 
     pub(crate) fn watch_tiles_panel(&mut self, is_open: bool) {
@@ -86,10 +104,8 @@ impl Session {
     }
 
     pub(super) fn select_present_number(&mut self) {
-        self.choices.selected = self.present_number().or_else(|| {
-            let mut numbers = self.numbers().into_iter();
-            numbers.find(|&number| self.known(number) != Known::Listed(0))
-        });
+        let present = self.present_number();
+        self.choices.selected = present.or_else(|| self.numbers().first().copied());
     }
 
     pub(crate) fn selected_number(&self) -> Option<u8> {
@@ -109,7 +125,7 @@ impl Session {
 
     pub(crate) fn known(&self, number: u8) -> Known {
         match self.choices(number) {
-            Some(Choices::Listed(found)) => Known::Listed(found.list().len()),
+            Some(Choices::Listed(found)) => Known::Listed(found.len()),
             Some(Choices::Stopped(reason)) => Known::Stopped(reason.clone()),
             Some(Choices::Failed(reason)) => Known::Failed(reason.clone()),
             None if Some(number) == self.choices.selected || self.is_searched(number) => {
@@ -120,20 +136,86 @@ impl Session {
     }
 
     fn is_searched(&self, number: u8) -> bool {
-        match &self.search {
-            Some(Search::Choices(search)) => {
-                search.number == number
-                    && marks(search.tiling.as_ref()) == marks(self.artwork.tiles.tiling())
-                    && Some(&search.signature) == self.choices.signature.as_ref()
+        self.search.as_ref().is_some_and(|search| {
+            search.number == number
+                && marks(search.tiling.as_ref()) == marks(self.artwork.tiles.tiling())
+                && Some(&search.signature) == self.choices.signature.as_ref()
+        })
+    }
+
+    fn selected_list(&self) -> Option<Arc<[Choice]>> {
+        let number = self.choices.selected?;
+        match self.choices(number) {
+            Some(Choices::Listed(found)) => Some(Arc::clone(found)),
+            Some(Choices::Stopped(_) | Choices::Failed(_)) | None => {
+                let tiling = self.artwork.tiles.tiling()?;
+                let has_upright = u32::from(number) == tiling.upright_pictures().count();
+                has_upright.then(|| Arc::from([Choice::upright(tiling)]))
             }
-            Some(Search::Arrangement(_)) | None => false,
         }
     }
 
-    fn selected_list(&self) -> Option<&Arc<ColouringsOfIndex>> {
-        match self.choices(self.choices.selected?)? {
-            Choices::Listed(found) => Some(found),
-            Choices::Stopped(_) | Choices::Failed(_) => None,
+    pub(crate) fn has_unlisted_arrangement(&self) -> bool {
+        let number = self.present_number();
+        self.artwork.tiles.arrangement().is_some()
+            && number == self.choices.selected
+            && number.is_some_and(|number| matches!(self.known(number), Known::Listed(_)))
+            && self.chosen_place().is_none()
+    }
+
+    pub(crate) fn has_no_further_arrangement(&self) -> bool {
+        let mut further = self.numbers().into_iter().skip(1);
+        self.artwork.tiles.tiling().is_some()
+            && further.all(|number| self.known(number) == Known::Listed(0))
+    }
+
+    pub(crate) fn turnings(&self) -> Vec<Turning> {
+        let slots = self.slots();
+        let has_picture = (0..slots.active()).any(|slot| slots.shown_picture(slot).is_some());
+        let chosen = self.chosen_choice().filter(|_| has_picture);
+        let turnings = chosen.map_or_else(Vec::new, |choice| choice.turnings);
+        if turnings.len() < 2 {
+            return Vec::new();
+        }
+        let turnings = turnings.iter();
+        turnings
+            .filter_map(|turning| match turning {
+                Arrangement::Upright => Some(Turning::Upright),
+                Arrangement::Found(found) => Some(Turning::Arranged {
+                    id: found.id(),
+                    has_mirrored_neighbour: found.has_mirrored_neighbour(),
+                }),
+                Arrangement::Plain { .. } => None,
+            })
+            .collect()
+    }
+
+    pub(crate) fn chosen_turning(&self) -> Option<usize> {
+        self.chosen_choice()?.turning(&self.artwork.tiles)
+    }
+
+    pub(crate) fn choose_turning(&mut self, index: usize) {
+        let turning = self
+            .chosen_choice()
+            .and_then(|choice| choice.turnings.get(index).cloned());
+        if let (Some(turning), Some(tiling)) = (turning, self.artwork.tiles.tiling()) {
+            let tiling = Arc::clone(tiling);
+            self.take_tiles(Tiles::Polygons {
+                tiling,
+                arrangement: turning,
+            });
+        }
+    }
+
+    fn chosen_choice(&self) -> Option<Choice> {
+        let place = self.chosen_place()?;
+        self.selected_list()?.get(place).cloned()
+    }
+
+    fn take_tiles(&mut self, tiles: Tiles) {
+        if self.artwork.tiles != tiles {
+            self.artwork.tiles = tiles;
+            self.start_tiles();
         }
     }
 
@@ -144,8 +226,7 @@ impl Session {
         Some(Previewed {
             symmetry: self.artwork.symmetry.clone()?,
             model: disk_for_a_ring(self.model),
-            tiling: self.artwork.tiles.tiling().cloned(),
-            list: Arc::clone(self.selected_list()?),
+            list: self.selected_list()?,
         })
     }
 
@@ -153,24 +234,33 @@ impl Session {
         let (Some(symmetry), Some(list)) = (&self.artwork.symmetry, self.selected_list()) else {
             return;
         };
-        let Some(found) = list.list().get(index) else {
+        let Some(choice) = list.get(index) else {
             return;
         };
-        let Ok(mut tiles) = chosen(self.artwork.tiles.tiling(), found) else {
-            return;
-        };
+        let mut tiles = choice.tiles.clone();
         if let Tiles::Basic(coloured) = &mut tiles {
             coloured.take_if(|coloured| **coloured == *symmetry.colouring);
             self.choices.has_chosen_default |= coloured.is_none();
         }
-        self.arrangements.settle(&mut tiles);
-        if self.artwork.tiles != tiles {
-            self.artwork.tiles = tiles;
-            self.start_tiles();
+        if choice.turning(&self.artwork.tiles).is_none() {
+            self.take_tiles(tiles);
         }
     }
 
-    pub(super) fn next_choice_search(&self) -> Option<ChoiceSearch> {
+    pub(crate) fn take_search(&mut self) -> Option<ChoiceSearch> {
+        if self.search.is_some() {
+            return None;
+        }
+        self.search = self.next_choice_search();
+        self.search.clone()
+    }
+
+    pub(crate) fn receive_finding(&mut self, finding: Finding) {
+        self.search = None;
+        self.receive_choices(finding);
+    }
+
+    fn next_choice_search(&self) -> Option<ChoiceSearch> {
         let symmetry = self.artwork.symmetry.as_ref()?;
         if !self.choices.is_open {
             return None;
@@ -191,15 +281,10 @@ impl Session {
         })
     }
 
-    pub(super) fn receive_choices(&mut self, search: &ChoiceSearch, found: Choices) {
-        if self.choices.signature.as_ref() != Some(&search.signature) {
-            return;
-        }
-        let place = (marks(search.tiling.as_ref()), search.number);
-        self.choices.known.insert(place, found);
-        let selected = self.choices.selected.map(|number| self.known(number));
-        if self.present_number().is_none() && selected == Some(Known::Listed(0)) {
-            self.select_present_number();
+    pub(super) fn receive_choices(&mut self, Finding { search, choices }: Finding) {
+        if self.choices.signature.as_ref() == Some(&search.signature) {
+            let place = (marks(search.tiling.as_ref()), search.number);
+            self.choices.known.insert(place, choices);
         }
     }
 }
@@ -214,11 +299,11 @@ mod tests {
         ChosenColouring, ColouringChoice, MOST_DEFAULT_COLOURS, whole_face, whole_face_fill,
     };
 
-    use super::Known;
-    use crate::choices::Choices;
+    use super::{Known, Turning};
+    use crate::choices::{Choice, Choices};
     use crate::gallery::Entry;
-    use crate::search::{Finding, Search};
-    use crate::session::tests::{apply, put_picture, search, session, symmetry};
+    use crate::search::Finding;
+    use crate::session::tests::{apply, arrange, put_picture, search, session, symmetry};
     use crate::session::{Action, Message, NextTiles, Session};
     use crate::tiles::Arrangement;
     use crate::ui::Command;
@@ -231,11 +316,8 @@ mod tests {
 
     fn searched(session: &mut Session, budget: SearchBudget) -> Option<u8> {
         let search = session.take_search()?;
-        let Search::Choices(choices) = &search else {
-            panic!("another search runs: {search:?}");
-        };
-        let number = choices.number;
-        session.receive_finding(search.run(budget));
+        let number = search.number;
+        session.receive_finding(Finding::of(search, budget));
         Some(number)
     }
 
@@ -250,7 +332,7 @@ mod tests {
         let digits = id.trim_end_matches(char::is_alphabetic);
         select(session, digits.parse().expect("the id has a number"));
         let list = session.selected_list().expect("the search is complete");
-        let mut ids = list.list().iter().map(|found| found.id().to_string());
+        let mut ids = list.iter().map(name);
         let place = ids.position(|found| found == id);
         let place = place.expect("the colouring exists");
         session.act(Action::Single, |session| session.choose(place));
@@ -279,7 +361,7 @@ mod tests {
         ] {
             let mut session = open(text);
             while let Some(next) = session.take_search() {
-                session.receive_finding(next.run(SearchBudget::DEFAULT));
+                session.receive_finding(Finding::of(next, SearchBudget::DEFAULT));
             }
             let known: Vec<_> = (1..=MOST_DEFAULT_COLOURS)
                 .map(|number| session.known(number))
@@ -289,9 +371,9 @@ mod tests {
             let ids: Vec<_> = session
                 .selected_list()
                 .expect("the search is complete")
-                .list()
                 .iter()
-                .map(|found| found.id().to_string())
+                .filter_map(Choice::id)
+                .map(|id| id.to_string())
                 .collect();
             match text {
                 "o" => assert_eq!(ids, ["4a", "4b", "4c", "4d", "4e"]),
@@ -338,19 +420,16 @@ mod tests {
         assert_eq!(session.known(3), Known::Nothing);
         apply(&mut session, "*442");
         assert_eq!(session.known(1), Known::Nothing);
-        session.receive_finding(running.run(SearchBudget::DEFAULT));
+        session.receive_finding(Finding::of(running, SearchBudget::DEFAULT));
         assert_eq!(session.known(1), Known::Nothing);
     }
 
     #[test]
     fn failed_search_does_not_end_the_others() {
         let mut session = open("*442");
-        let search = session.take_search();
-        let Some(Search::Choices(search)) = search else {
-            panic!("another search runs: {search:?}");
-        };
-        let failed = Choices::Failed("It failed.".to_owned());
-        session.receive_finding(Finding::Choices(search, failed));
+        let search = session.take_search().expect("a number is searched");
+        let choices = Choices::Failed("It failed.".to_owned());
+        session.receive_finding(Finding { search, choices });
         let next = std::iter::from_fn(|| searched(&mut session, SearchBudget::DEFAULT));
         assert_eq!(next.count(), usize::from(MOST_DEFAULT_COLOURS) - 1);
     }
@@ -371,20 +450,222 @@ mod tests {
         }
     }
 
+    fn name(choice: &Choice) -> String {
+        let id = choice.id();
+        id.map_or_else(|| "upright".to_owned(), |id| id.to_string())
+    }
+
+    fn polygons(text: &str, name: &str) -> Session {
+        let mut session = open(text);
+        choose_polygons(&mut session, name);
+        session
+    }
+
+    fn search_all(session: &mut Session) {
+        while searched(session, SearchBudget::DEFAULT).is_some() {}
+    }
+
+    fn turning_names(session: &Session) -> Vec<String> {
+        let turnings = session.turnings().into_iter();
+        let name = |turning| match turning {
+            Turning::Upright => "upright".to_owned(),
+            Turning::Arranged {
+                id,
+                has_mirrored_neighbour,
+            } => format!(
+                "{id}{}",
+                if has_mirrored_neighbour {
+                    " mirrored"
+                } else {
+                    ""
+                }
+            ),
+        };
+        turnings.map(name).collect()
+    }
+
+    fn choose_turning(session: &mut Session, name: &str) {
+        let list = session.chosen_choice().expect("a colouring is present");
+        let mut turnings = list.turnings.iter();
+        let place = turnings.position(|turning| match turning {
+            Arrangement::Upright => name == "upright",
+            Arrangement::Found(found) => found.id().to_string() == name,
+            Arrangement::Plain { .. } => false,
+        });
+        let place = place.expect("the turning exists");
+        session.act(Action::Single, |session| session.choose_turning(place));
+        assert_eq!(session.chosen_turning(), Some(place));
+    }
+
     #[test]
-    fn closed_panel_starts_no_search_and_the_awaited_arrangement_comes_first() {
+    fn panel_lists_each_colouring_with_every_number_of_pictures_once() {
+        for (text, polygons, expected) in [
+            ("*632", "{6,3}", [(1, 1), (2, 0), (3, 1), (4, 3)].as_slice()),
+            ("*442", "{4,4}", &[(1, 1), (2, 1)]),
+            ("*732", "{7,3}", &[(1, 1), (2, 0)]),
+            ("*732", "111", &[(3, 1)]),
+            ("*(33)32", "{33,3}", &[(1, 1)]),
+        ] {
+            let mut session = open(text);
+            choose_polygons(&mut session, polygons);
+            assert_eq!(session.selected_number(), Some(expected[0].0), "{text}");
+            search_all(&mut session);
+            let numbers = session.numbers().into_iter();
+            let known = numbers.map(|number| (number, session.known(number)));
+            let known: Vec<_> = known.take(expected.len()).collect();
+            let expected = expected.iter();
+            let expected = expected.map(|&(number, count)| (number, Known::Listed(count)));
+            assert_eq!(known, expected.collect::<Vec<_>>(), "{text} {polygons}");
+        }
+    }
+
+    #[test]
+    fn upright_pictures_come_first_and_the_arrangements_with_as_many_pictures_turn_them() {
+        for (text, polygons, number, turnings) in [
+            (
+                "*632",
+                "{6,3}",
+                1,
+                ["upright", "12a", "12b", "12c", "12d", "12e", "12f", "12g"].as_slice(),
+            ),
+            ("*732", "{7,3}", 1, &["upright", "14a", "14b", "14c"]),
+            (
+                "*442",
+                "001",
+                2,
+                &["upright", "8a", "8b", "8c", "8d", "8e", "8f"],
+            ),
+            ("*632", "111", 3, &["upright"]),
+            ("*732", "111", 3, &["upright"]),
+        ] {
+            let mut session = open(text);
+            choose_polygons(&mut session, polygons);
+            let before = session
+                .previewed()
+                .expect("the upright pictures are listed");
+            assert_eq!(
+                before.list.iter().map(name).collect::<Vec<_>>(),
+                ["upright"]
+            );
+            assert_eq!(session.chosen_place(), Some(0));
+            select(&mut session, number);
+            let list = session.previewed().expect("the search is complete");
+            assert!(list == before, "{text} {polygons}");
+            put_picture(&mut session, 0);
+            let mut shown = turning_names(&session);
+            for shown in &mut shown {
+                shown.truncate(shown.find(' ').unwrap_or(shown.len()));
+            }
+            let expected = if turnings.len() > 1 { turnings } else { &[] };
+            assert_eq!(shown, expected, "{text} {polygons}");
+            assert_eq!(session.chosen_turning(), Some(0));
+        }
+    }
+
+    #[test]
+    fn upright_pictures_stay_listed_after_a_stopped_search() {
+        let mut session = open("*632");
+        choose_polygons(&mut session, "{6,3}");
+        let one_step = SearchBudget::new(1).expect("one step is allowed");
+        assert_eq!(searched(&mut session, one_step), Some(1));
+        assert!(matches!(session.known(1), Known::Stopped(_)));
+        assert_eq!(session.chosen_place(), Some(0));
+        let previewed = session
+            .previewed()
+            .expect("the upright pictures are listed");
+        assert_eq!(previewed.list.len(), 1);
+        session.select_number(3);
+        assert!(session.previewed().is_none());
+        assert_eq!(searched(&mut session, one_step), Some(3));
+        assert!(session.previewed().is_none());
+    }
+
+    #[test]
+    fn turnings_are_offered_only_for_a_picture_and_the_choice_of_one_is_a_step() {
+        let mut session = polygons("*442", "{4,4}");
+        select(&mut session, 1);
+        assert_eq!(session.turnings(), []);
+        put_picture(&mut session, 0);
+        let upright = session.artwork.clone();
+        assert_eq!(turning_names(&session).len(), 17);
+        choose_turning(&mut session, "8c");
+        assert_eq!(present_id(&session).as_deref(), Some("8c"));
+        assert_eq!(session.chosen_place(), Some(0));
+        let turned = session.artwork.clone();
+        assert_eq!(turned.slots, upright.slots);
+        session.act(Action::Single, |session| session.choose(0));
+        assert_eq!(session.artwork, turned);
+        session.act(Action::Single, |session| session.choose_turning(99));
+        assert_eq!(session.artwork, turned);
+        assert!(session.undo());
+        assert_eq!(session.artwork, upright);
+        select(&mut session, 2);
+        assert_eq!(session.turnings(), []);
+        session.act(Action::Single, |session| session.choose(0));
+        assert_eq!(turning_names(&session).len(), 6);
+        assert!(
+            session
+                .artwork
+                .tiles
+                .arrangement()
+                .is_some_and(|found| { !found.has_mirrored_neighbour() })
+        );
+    }
+
+    #[test]
+    fn missing_further_arrangements_are_known_only_after_every_search() {
+        let mut session = open("*532");
+        assert!(!session.has_no_further_arrangement());
+        choose_polygons(&mut session, "{5,3}");
+        assert!(!session.has_no_further_arrangement());
+        search_all(&mut session);
+        let further = session.numbers().into_iter().skip(1);
+        let has_none = further
+            .map(|number| session.known(number))
+            .all(|known| known == Known::Listed(0));
+        assert_eq!(session.has_no_further_arrangement(), has_none);
+        choose_polygons(&mut session, "111");
+        assert_eq!(session.numbers(), [3]);
+        assert!(session.has_no_further_arrangement());
+        let mut session = open("*442");
+        choose_polygons(&mut session, "{4,4}");
+        search_all(&mut session);
+        assert!(!session.has_no_further_arrangement());
+    }
+
+    #[test]
+    fn arrangement_outside_the_list_stays_until_another_is_chosen() {
+        let mut session = open("*632");
+        arrange(&mut session, 0, 2);
+        assert_eq!(session.selected_number(), Some(2));
+        assert!(!session.has_unlisted_arrangement());
+        search(&mut session);
+        assert_eq!(session.known(2), Known::Listed(0));
+        assert!(session.has_unlisted_arrangement());
+        assert_eq!(
+            (session.selected_number(), session.chosen_place()),
+            (Some(2), None)
+        );
+        select(&mut session, 1);
+        assert!(!session.has_unlisted_arrangement());
+        session.act(Action::Single, |session| session.choose(0));
+        assert!(!session.has_unlisted_arrangement());
+        assert_eq!(present_id(&session), None);
+        session.select_number(2);
+        assert_eq!(session.selected_number(), Some(1));
+        assert!(session.undo());
+        assert!(session.has_unlisted_arrangement());
+    }
+
+    #[test]
+    fn closed_panel_starts_no_search() {
         let mut session = open("*732");
         let running = session.take_search().expect("a number is searched");
         assert!(session.take_search().is_none());
         session.choose_tiles(Some(0));
         assert!(session.take_search().is_none());
-        session.receive_finding(running.run(SearchBudget::DEFAULT));
-        assert_eq!(session.known(2), Known::Nothing);
-        let next = session.take_search();
-        assert!(matches!(next, Some(Search::Arrangement(_))), "{next:?}");
-        session.receive_finding(next.expect("a search runs").run(SearchBudget::DEFAULT));
+        session.receive_finding(Finding::of(running, SearchBudget::DEFAULT));
         assert_eq!(searched(&mut session, SearchBudget::DEFAULT), Some(1));
-        assert!(session.previewed().is_some());
         session.choose_tiles(None);
         assert_eq!(session.known(2), Known::Listed(1));
         assert!(session.previewed().is_some());
@@ -392,11 +673,62 @@ mod tests {
         assert!(session.take_search().is_none() && session.previewed().is_none());
     }
 
-    fn polygons(text: &str, name: &str) -> Session {
-        let mut session = open(text);
-        choose_polygons(&mut session, name);
-        search(&mut session);
-        session
+    #[test]
+    fn chosen_arrangement_stays_with_its_tiling() {
+        let mut session = polygons("*442", "{4,4}");
+        let before = session.artwork.clone();
+        choose_arrangement(&mut session, 2, 0);
+        let chosen = present_id(&session);
+        choose_polygons(&mut session, "{4,4}");
+        session.act(Action::Single, |session| {
+            session.choose_entry(Entry {
+                signature: "*442",
+                polygons: Some("{4,4}"),
+            });
+        });
+        assert_eq!(present_id(&session), chosen);
+        assert!(session.undo());
+        assert_eq!(session.artwork, before);
+        assert!(session.redo());
+        choose_polygons(&mut session, "011");
+        assert!(session.undo());
+        assert_eq!(present_id(&session), chosen);
+        choose_polygons(&mut session, "011");
+        choose_polygons(&mut session, "{4,4}");
+        assert_eq!(present_id(&session), None);
+        choose_arrangement(&mut session, 2, 0);
+        apply(&mut session, "*442");
+        assert_eq!(session.artwork.tiles, before.tiles);
+    }
+
+    #[test]
+    fn arrangement_returns_after_plain_colours_and_a_preview_replaces_them() {
+        let mut session = polygons("*442", "001");
+        select(&mut session, 2);
+        put_picture(&mut session, 0);
+        choose_turning(&mut session, "8b");
+        let chosen = session.artwork.clone();
+        choose_plain(&mut session, true);
+        assert!(session.shows_plain_polygons());
+        assert_eq!(
+            (session.selected_number(), session.chosen_place()),
+            (Some(2), None)
+        );
+        assert_eq!(session.turnings(), []);
+        let plain = session.artwork.clone();
+        choose_plain(&mut session, false);
+        assert_eq!(session.artwork, chosen);
+        assert!(session.undo());
+        assert_eq!(session.artwork, plain);
+        session.act(Action::Single, |session| session.choose(0));
+        assert!(!session.shows_plain_polygons());
+        assert_eq!(present_id(&session), None);
+        assert!(session.undo());
+        choose_polygons(&mut session, "011");
+        choose_polygons(&mut session, "001");
+        choose_plain(&mut session, true);
+        choose_plain(&mut session, false);
+        assert_eq!(present_id(&session), None);
     }
 
     fn choose_polygons(session: &mut Session, name: &str) {
@@ -407,12 +739,8 @@ mod tests {
         session.act(Action::Single, |session| session.choose_tiles(place));
     }
 
-    fn choose_arrangement(session: &mut Session, pictures: u8, id: &str) {
+    fn choose_arrangement(session: &mut Session, pictures: u8, place: usize) {
         select(session, pictures);
-        let list = session.selected_list().expect("the search is complete");
-        let mut ids = list.list().iter().map(|found| found.id().to_string());
-        let place = ids.position(|found| found == id);
-        let place = place.expect("the arrangement exists");
         session.act(Action::Single, |session| session.choose(place));
         assert_eq!(session.chosen_place(), Some(place));
     }
@@ -423,117 +751,34 @@ mod tests {
     }
 
     #[test]
-    fn panel_lists_the_arrangements_of_every_number_that_can_occur() {
-        for (text, name, expected) in [
-            ("*632", "{6,3}", [(1, 7)].as_slice()),
-            ("*532", "{5,3}", &[(1, 1), (2, 2), (3, 1), (4, 1), (5, 0)]),
-            ("*632", "111", &[(6, 3), (12, 5)]),
-            ("*732", "001", &[(10, 14)]),
-            ("*732", "111", &[]),
-        ] {
-            let mut session = open(text);
-            choose_polygons(&mut session, name);
-            while let Some(next) = session.take_search() {
-                session.receive_finding(next.run(SearchBudget::DEFAULT));
-            }
-            let numbers = session.numbers();
-            let known = numbers
-                .iter()
-                .map(|&number| (number, session.known(number)));
-            let known: Vec<_> = known.take(expected.len().max(1)).collect();
-            let expected = expected
-                .iter()
-                .map(|&(number, count)| (number, Known::Listed(count)));
-            assert_eq!(known, expected.collect::<Vec<_>>(), "{text} {name}");
-            assert_eq!(
-                session.selected_number(),
-                numbers.first().copied(),
-                "{text} {name}"
-            );
-        }
-    }
-
-    #[test]
     fn chosen_arrangement_fills_like_its_id_in_one_step_and_needs_no_search() {
-        for (text, name, marks, pictures, id) in [
-            ("*442", "{4,4}", [false, true, false], 1, "8c"),
-            ("*632", "001", [false, false, true], 6, "24b"),
-            ("*732", "{7,3}", [false, true, false], 2, "28c"),
+        for (text, name, marks, pictures, place) in [
+            ("*442", "{4,4}", [false, true, false], 2, 0),
+            ("*632", "{6,3}", [false, true, false], 4, 0),
+            ("*632", "111", [true, true, true], 6, 1),
         ] {
             let mut session = polygons(text, name);
             session.command(Command::ZoomIn);
             let (view, before) = (session.view(), session.artwork.clone());
             let steps = session.can_undo();
             assert!(steps);
-            choose_arrangement(&mut session, pictures, id);
+            choose_arrangement(&mut session, pictures, place);
             assert_eq!(session.view(), view);
-            assert!(!session.awaits_arrangement() && session.image_request().is_some());
+            assert!(session.image_request().is_some());
             let after = session.artwork.clone();
             assert_ne!(before, after, "{text}");
             let request = session.take_request().expect("the tiles changed");
             let face = whole_face(&symmetry(text).domain, marks).expect("the polygons exist");
             let paints = colours(&session).into_iter().map(Paint::Solid).collect();
-            let id = ColouringId::parse_arrangement(id).expect("the id is valid");
-            let expected = whole_face_fill(face, id, paints, SearchBudget::DEFAULT);
+            let id = present_id(&session).expect("an arrangement is chosen");
+            let choice = ColouringId::parse_arrangement(&id).expect("the id is valid");
+            let expected = whole_face_fill(face, choice.into(), paints, SearchBudget::DEFAULT);
             assert_eq!(request.fill().ok(), expected.ok(), "{text}");
             assert!(session.undo());
             assert_eq!(session.artwork, before, "{text}");
             assert!(session.redo());
             assert_eq!(session.artwork, after, "{text}");
-            assert_eq!(present_id(&session), Some(id.to_string()));
-        }
-    }
-
-    #[test]
-    fn chosen_arrangement_stays_with_its_tiling_and_the_default_is_no_step() {
-        let mut session = polygons("*442", "{4,4}");
-        let default = present_id(&session).expect("the default is found");
-        choose_arrangement(&mut session, 1, &default);
-        let before = session.artwork.clone();
-        choose_arrangement(&mut session, 1, "8c");
-        choose_arrangement(&mut session, 1, "8c");
-        choose_polygons(&mut session, "{4,4}");
-        session.act(Action::Single, |session| {
-            session.choose_entry(Entry {
-                signature: "*442",
-                polygons: Some("{4,4}"),
-            });
-        });
-        assert_eq!(present_id(&session).as_deref(), Some("8c"));
-        assert!(session.undo());
-        assert_eq!(session.artwork, before);
-        assert!(session.redo());
-        choose_polygons(&mut session, "011");
-        search(&mut session);
-        assert!(session.undo());
-        assert_eq!(present_id(&session).as_deref(), Some("8c"));
-        choose_polygons(&mut session, "011");
-        choose_polygons(&mut session, "{4,4}");
-        assert_eq!(present_id(&session), Some(default));
-        choose_arrangement(&mut session, 1, "8c");
-        apply(&mut session, "*442");
-        assert_eq!(session.artwork.tiles, before.tiles);
-    }
-
-    #[test]
-    fn plain_polygons_offer_the_arrangements_and_a_choice_replaces_the_colours() {
-        let mut session = polygons("*632", "001");
-        let default = present_id(&session).expect("the default is found");
-        session.act(Action::Single, |session| {
-            session.choose_plain_polygons(true);
-        });
-        assert_eq!(
-            (session.selected_number(), session.chosen_place()),
-            (Some(3), None)
-        );
-        let plain = session.artwork.clone();
-        for id in ["12b", default.as_str()] {
-            choose_arrangement(&mut session, 3, id);
-            assert!(!session.shows_plain_polygons());
-            assert_eq!(present_id(&session).as_deref(), Some(id));
-            assert_eq!(session.slots().active(), 3);
-            assert!(session.undo());
-            assert_eq!(session.artwork, plain);
+            assert_eq!(present_id(&session), Some(id));
         }
     }
 
@@ -544,158 +789,17 @@ mod tests {
     }
 
     #[test]
-    fn pictures_return_in_the_chosen_arrangement_of_the_same_tiling() {
-        let mut session = polygons("*632", "001");
-        let default = present_id(&session);
-        choose_arrangement(&mut session, 3, "12b");
-        put_picture(&mut session, 2);
-        let chosen = session.artwork.clone();
-        choose_plain(&mut session, true);
-        assert!(session.shows_plain_polygons() && session.no_pictures().is_none());
-        let plain = session.artwork.clone();
-        choose_plain(&mut session, false);
-        assert_eq!(session.artwork, chosen);
-        assert_eq!(present_id(&session).as_deref(), Some("12b"));
-        assert!(!session.awaits_arrangement() && session.image_request().is_some());
-        assert!(session.undo());
-        assert_eq!(session.artwork, plain);
-        assert!(session.undo() && session.redo());
-        assert_eq!(session.artwork, plain);
-        choose_plain(&mut session, false);
-        assert_eq!(session.artwork, chosen);
-        choose_plain(&mut session, true);
-        choose_polygons(&mut session, "011");
-        choose_polygons(&mut session, "001");
-        assert_eq!(present_id(&session), default);
-        choose_plain(&mut session, true);
-        choose_plain(&mut session, false);
-        assert_eq!(present_id(&session), default);
-    }
-
-    fn stop_default(session: &mut Session) {
-        let Some(Search::Arrangement(tiling)) = session.take_search() else {
-            panic!("the default is searched");
-        };
-        let missing = Arrangement::Missing("It stopped.".to_owned());
-        session.receive_finding(Finding::Arrangement(tiling, missing));
-    }
-
-    #[test]
-    fn pictures_need_a_choice_after_a_stopped_search_and_then_keep_it() {
-        let mut session = open("*632");
-        choose_polygons(&mut session, "001");
-        stop_default(&mut session);
-        assert_eq!(session.no_pictures().as_deref(), Some("It stopped."));
-        assert!(!session.offers_arrangements());
-        select(&mut session, 3);
-        assert!(session.offers_arrangements());
-        assert_eq!(
-            session.no_pictures().as_deref(),
-            Some("It stopped. To use pictures, click a small picture below.")
-        );
-        let before = session.artwork.clone();
-        choose_plain(&mut session, false);
-        assert_eq!(session.artwork, before);
-        choose_arrangement(&mut session, 3, "12b");
-        choose_plain(&mut session, true);
-        assert!(session.no_pictures().is_none());
-        choose_plain(&mut session, false);
-        assert_eq!(present_id(&session).as_deref(), Some("12b"));
-        assert!(session.undo() && session.undo() && session.undo());
-        assert_eq!(session.artwork, before);
-        assert!(session.no_pictures().is_some());
-    }
-
-    #[test]
-    fn plain_colours_after_the_choice_of_a_late_default_return_to_it() {
-        let mut session = open("*632");
-        choose_polygons(&mut session, "001");
-        let awaited = session.take_search().expect("the default is searched");
-        choose_plain(&mut session, true);
-        let default = awaited.run(SearchBudget::DEFAULT);
-        let Finding::Arrangement(_, Arrangement::Found { arrangement, .. }) = &default else {
-            panic!("the tiling has an arrangement: {default:?}");
-        };
-        let id = arrangement.id().to_string();
-        session.receive_finding(Finding::Arrangement(
-            symmetry("*442").tilings.remove(0),
-            Arrangement::Missing("none".to_owned()),
-        ));
-        choose_arrangement(&mut session, 3, &id);
-        choose_plain(&mut session, true);
-        session.receive_finding(default);
-        choose_plain(&mut session, false);
-        assert_eq!(present_id(&session), Some(id));
-        let settled = session.artwork.settled(&session.arrangements);
-        assert_eq!(session.artwork, settled);
-        assert!(session.undo());
-        assert!(session.shows_plain_polygons());
-        assert!(session.undo());
-        assert!(!session.shows_plain_polygons());
-    }
-
-    #[test]
-    fn default_that_arrives_after_its_own_choice_makes_no_step() {
-        let mut session = open("*632");
-        choose_polygons(&mut session, "001");
-        let awaited = session.take_search().expect("the default is searched");
-        session.act(Action::Single, |session| {
-            session.choose_plain_polygons(true);
-        });
-        let default = awaited.run(SearchBudget::DEFAULT);
-        let Finding::Arrangement(_, Arrangement::Found { arrangement, .. }) = &default else {
-            panic!("the tiling has an arrangement: {default:?}");
-        };
-        let id = arrangement.id().to_string();
-        session.receive_finding(Finding::Arrangement(
-            symmetry("*442").tilings.remove(0),
-            Arrangement::Plain(None),
-        ));
-        choose_arrangement(&mut session, 3, &id);
-        session.receive_finding(default);
-        choose_arrangement(&mut session, 3, &id);
-        assert!(session.undo());
-        assert!(session.shows_plain_polygons());
-    }
-
-    #[test]
-    fn arrangement_can_be_chosen_where_the_default_search_failed() {
-        let mut session = open("*732");
-        choose_polygons(&mut session, "{3,7}");
-        stop_default(&mut session);
-        assert_eq!(session.selected_number(), Some(1));
-        while session
-            .selected_list()
-            .is_none_or(|list| list.list().is_empty())
-        {
-            assert!(searched(&mut session, SearchBudget::DEFAULT).is_some());
-        }
-        assert_eq!(
-            (session.selected_number(), session.known(2)),
-            (Some(3), Known::Listed(0))
-        );
-        choose_arrangement(&mut session, 3, "18a");
-        assert_eq!(session.message(), Message::None);
-        assert!(session.no_pictures().is_none());
-        assert!(session.undo());
-        assert_eq!(
-            session.message(),
-            Message::Problem("It stopped.".to_owned())
-        );
-    }
-
-    #[test]
     fn pictures_and_colours_stay_with_their_slots_when_the_arrangement_changes() {
         let mut session = polygons("*442", "{4,4}");
-        choose_arrangement(&mut session, 3, "24a");
+        choose_arrangement(&mut session, 4, 0);
         paint(&mut session, 1, red());
         put_picture(&mut session, 2);
         let (_, kept) = session.slots().listed().nth(2).expect("the slot exists");
         let kept = kept.clone();
-        choose_arrangement(&mut session, 1, "8c");
+        choose_arrangement(&mut session, 1, 0);
         assert_eq!(session.slots().active(), 1);
         assert!(session.slots().shown_picture(2).is_none());
-        choose_arrangement(&mut session, 3, "24b");
+        choose_arrangement(&mut session, 4, 1);
         assert_eq!(colours(&session)[1], red());
         assert!(session.slots().shown_picture(2).is_some());
         assert_eq!(session.slots().get(2), Some(&kept));
@@ -707,13 +811,15 @@ mod tests {
         let late = session.take_search().expect("a number is searched");
         choose_polygons(&mut session, "011");
         let before = session.artwork.clone();
-        session.receive_finding(late.run(SearchBudget::DEFAULT));
+        session.receive_finding(Finding::of(late, SearchBudget::DEFAULT));
         assert_eq!(session.artwork, before);
         assert_eq!(session.known(2), Known::Searching);
-        assert!(session.previewed().is_none());
+        assert_eq!(session.chosen_turning(), Some(0));
         search(&mut session);
         choose_polygons(&mut session, "{4,4}");
-        assert_eq!(session.known(1), Known::Listed(16));
+        assert_eq!(session.known(1), Known::Listed(1));
+        put_picture(&mut session, 0);
+        assert_eq!(turning_names(&session).len(), 17);
     }
 
     #[test]
@@ -828,7 +934,7 @@ mod tests {
         apply(&mut session, "*442");
         let before = session.artwork.clone();
         session.act(Action::Single, |session| session.choose(0));
-        session.receive_finding(late.run(SearchBudget::DEFAULT));
+        session.receive_finding(Finding::of(late, SearchBudget::DEFAULT));
         assert_eq!(session.artwork, before);
         assert!(session.take_request().is_none());
         assert_eq!(session.known(2), Known::Searching);
@@ -837,7 +943,7 @@ mod tests {
         let running = session.take_search().expect("another number is searched");
         let chosen = session.artwork.clone();
         assert!(session.undo() && session.redo());
-        session.receive_finding(running.run(SearchBudget::DEFAULT));
+        session.receive_finding(Finding::of(running, SearchBudget::DEFAULT));
         assert_eq!(session.artwork, chosen);
     }
 

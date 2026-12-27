@@ -47,7 +47,7 @@ const OTHER_PROJECT: &str =
 const NO_COLOURING: &str =
     "Escher did not find the colouring of the project and shows the default one.";
 const NO_ARRANGEMENT: &str =
-    "Escher did not find the arrangement of the project and shows the default one.";
+    "Escher did not find the arrangement of the project and shows upright pictures.";
 const NO_KEPT_ARRANGEMENT: &str =
     "Escher did not find the arrangement that the project keeps for its pictures.";
 const BACKEND_VARIABLE: &str = "SLINT_BACKEND";
@@ -786,13 +786,15 @@ fn describe(session: &Session, window: &MainWindow) {
             }
             Tiles::Polygons {
                 tiling,
-                arrangement: Arrangement::Found { colours, .. },
-            } => format!("{}, {}", summary(tiling), counted(colours.len(), "picture")),
-            Tiles::Polygons { tiling, .. } if session.shows_plain_polygons() => {
-                let colours = counted(tiling.kinds().len(), "colour");
-                format!("{}, {colours}", summary(tiling))
+                arrangement,
+            } => {
+                let part = match arrangement {
+                    Arrangement::Upright | Arrangement::Found(_) => "picture",
+                    Arrangement::Plain { .. } => "colour",
+                };
+                let count = session.slots().active();
+                format!("{}, {}", summary(tiling), counted(count, part))
             }
-            Tiles::Polygons { tiling, .. } => summary(tiling),
         };
         window.set_summary(format!("{}, {surface}, {fills}", symmetry.signature).into());
     }
@@ -803,7 +805,6 @@ fn describe(session: &Session, window: &MainWindow) {
     let message = match message {
         Message::None => SharedString::new(),
         Message::PanLimit => "The view cannot move further.".into(),
-        Message::Searching => "Finding the arrangement".into(),
         Message::Problem(problem) => problem.into(),
         Message::Missing(Missing::Colouring) => NO_COLOURING.into(),
         Message::Missing(Missing::Arrangement) => NO_ARRANGEMENT.into(),
@@ -820,7 +821,6 @@ mod tests {
     use std::sync::Arc;
     use std::time::{Duration, Instant};
 
-    use escher_group::SearchBudget;
     use escher_render::{Colour, Fill, PictureMap, RenderOptions, Renderer};
     use glam::DVec2;
     use i_slint_backend_testing::{
@@ -834,12 +834,10 @@ mod tests {
     use crate::panel::shown_text;
     use crate::project::{ProjectFile, Saved};
     use crate::save::{Destination, PathKind, Stamp, Stop};
-    use crate::search::Finding;
     use crate::session::{Action, NextTiles, Shown};
     use crate::slots::Picture;
     use crate::symmetry::Symmetry;
     use crate::threads::{Cancel, PATIENCE};
-    use crate::tiles::Arrangement;
     use crate::ui::{
         ExportStage, ExportState, Panel, PanelState, ProjectQuestion, ProjectState, ProjectWork,
         SymmetryState, TilesState,
@@ -1302,50 +1300,6 @@ mod tests {
     }
 
     #[test]
-    fn missing_arrangement_is_explained_until_the_basic_tiles_return() {
-        init_no_event_loop();
-        let (window, controller) = assemble(None).expect("the window opens");
-        let number = controller
-            .session
-            .borrow_mut()
-            .ask_symmetry(NextTiles::Same);
-        let built = Symmetry::build("*732".parse().expect("the signature is valid"));
-        controller.receive(&window, number, built);
-        let picture = Picture::grey("grey.png");
-        controller.change(|session| {
-            let opening = session.open_picture(0).expect("the slot exists");
-            session.receive_picture(0, opening, Ok(picture));
-        });
-        let text = || window.get_slots().row_data(0).map(|row| row.text);
-        assert_eq!(text().as_deref(), Some("grey.png"));
-        let export = window.global::<ExportState<'_>>();
-        assert!(!export.get_waiting());
-        window.global::<TilesState<'_>>().invoke_choose(1);
-        assert!(export.get_waiting());
-        assert_eq!(text().as_deref(), Some("Finding its place"));
-        assert_eq!(window.get_message(), "Finding the arrangement");
-        assert_eq!(window.global::<TilesState<'_>>().get_chosen(), 1);
-        let tiling = controller.session.borrow().tiles().tiling().cloned();
-        let tiling = Arc::unwrap_or_clone(tiling.expect("the heptagons are chosen"));
-        let missing = Arrangement::Missing("None was found.".to_owned());
-        let missing = Finding::Arrangement(tiling, missing);
-        controller.change(|session| session.receive_finding(missing));
-        assert!(!export.get_waiting());
-        assert_eq!(window.get_message(), "None was found.");
-        assert_eq!(window.get_summary(), "*732, hyperbolic plane, {7,3}");
-        assert_eq!(text().as_deref(), Some("No place on these polygons"));
-        assert_eq!(
-            window.get_picture_hint(),
-            "These polygons take no pictures. Choose others with the button Tiles."
-        );
-        assert!(!window.get_slot_can_open());
-        window.global::<TilesState<'_>>().invoke_choose(0);
-        assert_eq!(window.get_message(), "");
-        assert_eq!(window.global::<TilesState<'_>>().get_chosen(), 0);
-        assert_eq!(window.get_summary(), "*732, hyperbolic plane, 2 colours");
-    }
-
-    #[test]
     fn placement_field_keeps_the_focus_when_a_frame_has_no_outlines_yet() {
         init_no_event_loop();
         let (window, controller) = assemble(None).expect("the window opens");
@@ -1427,19 +1381,14 @@ mod tests {
         receive("*632");
         let state = window.global::<TilesState<'_>>();
         state.invoke_choose(3);
-        assert_eq!(window.get_summary(), "*632, plane, hexagons and triangles");
         let picture = Picture::grey("grey.png");
-        let tiling = controller.session.borrow().tiles().tiling().cloned();
-        let tiling = Arc::unwrap_or_clone(tiling.expect("the polygons are chosen"));
-        let found = Arrangement::search(&tiling, SearchBudget::DEFAULT);
         controller.change(|session| {
             let opening = session.open_picture(0).expect("the slot exists");
             session.receive_picture(0, opening, Ok(picture));
-            session.receive_finding(Finding::Arrangement(tiling, found));
         });
         assert_eq!(
             window.get_summary(),
-            "*632, plane, hexagons and triangles, 3 pictures"
+            "*632, plane, hexagons and triangles, 2 pictures"
         );
         let text = || window.get_slots().row_data(0).map(|row| row.text);
         assert_eq!(text().as_deref(), Some("grey.png"));
@@ -1449,17 +1398,18 @@ mod tests {
             window.get_picture_hint(),
             "Plain colours are chosen. To use pictures, choose them with the button Tiles."
         );
+        assert_eq!(
+            window.get_summary(),
+            "*632, plane, hexagons and triangles, 2 colours"
+        );
         receive("*732");
         state.invoke_choose(7);
-        assert_eq!(text().as_deref(), Some("No place on plain colours"));
-        assert_eq!(
-            window.get_picture_hint(),
-            "These polygons take no pictures. Choose others with the button Tiles."
-        );
+        assert_eq!(text().as_deref(), Some("grey.png"));
+        assert!(window.get_slot_can_open());
     }
 
     #[test]
-    fn export_and_replace_wait_for_the_arrangement() {
+    fn export_starts_right_after_a_choice_of_polygons() {
         init_no_event_loop();
         let (window, controller) = assemble(None).expect("the window opens");
         window.show().expect("the window is shown");
@@ -1489,47 +1439,16 @@ mod tests {
         state.invoke_path_edited();
         let find = |label: &str| ElementHandle::find_by_accessible_label(&window, label).next();
         let enabled = |label: &str| find(label).and_then(|button| button.accessible_enabled());
-        let note = "The export can start when the arrangement of the pictures is found.";
         assert_eq!(enabled("Export image"), Some(true));
-        assert!(find(note).is_none());
         state.invoke_start();
         wait(&|| !state.get_busy());
         assert_eq!(state.get_stage(), ExportStage::Asking);
-        assert_eq!(enabled("Replace"), Some(true));
-
         window.global::<TilesState<'_>>().invoke_choose(1);
-        assert_eq!(enabled("Replace"), Some(false));
-        assert!(find(note).is_some());
-        state.invoke_replace();
-        assert_eq!(state.get_stage(), ExportStage::Asking);
-        state.invoke_forget_result();
-        assert_eq!(enabled("Export image"), Some(false));
-        assert!(find(note).is_some());
-        state.invoke_start();
-        assert_eq!(state.get_stage(), ExportStage::Idle);
-
-        wait(&|| !controller.session.borrow().awaits_arrangement());
-        assert_eq!(enabled("Export image"), Some(true));
-        assert!(find(note).is_none());
-        state.invoke_start();
-        wait(&|| !state.get_busy());
-        assert_eq!(state.get_stage(), ExportStage::Asking);
         assert_eq!(enabled("Replace"), Some(true));
-        assert!(find(note).is_none());
-
         state.invoke_replace();
         wait(&|| !state.get_busy());
         assert_eq!(state.get_stage(), ExportStage::Saved);
         let saved = state.get_status();
-        assert!(find(&saved).is_some());
-        window.global::<TilesState<'_>>().invoke_choose(0);
-        let other = Symmetry::build("*732".parse().expect("the signature is valid"));
-        controller
-            .change(|session| session.receive_symmetry(other.expect("the signature is supported")));
-        window.global::<TilesState<'_>>().invoke_choose(1);
-        assert!(state.get_waiting());
-        assert!(find(&saved).is_none());
-        wait(&|| !state.get_waiting());
         assert!(find(&saved).is_some());
         std::fs::remove_file(&file).expect("the file is removed");
     }

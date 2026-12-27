@@ -44,11 +44,4 @@ impl Requests {
             .find(|&&(subject, _)| counts(subject))
             .map(|&(_, number)| number)
     }
-
-    pub(super) fn keep_slots_below(&mut self, count: usize) {
-        self.waiting.retain(|&(subject, _)| match subject {
-            Subject::Symmetry => true,
-            Subject::Picture(slot) => slot < count,
-        });
-    }
 }

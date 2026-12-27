@@ -172,7 +172,7 @@ mod tests {
     use escher_scene::{ChosenColouring, colourings_with, default_colours};
     use glam::DVec2;
 
-    use super::super::tests::{MIDDLE, apply, search, session, shown, symmetry};
+    use super::super::tests::{MIDDLE, apply, session, shown, symmetry};
     use super::super::{
         Action, Command, DragPath, Failure, FrameProblem, Grip, Message, Session, Shown,
     };
@@ -386,7 +386,6 @@ mod tests {
     fn hint_for_pictures_on_polygons_names_the_arrangement() {
         let mut session = session("*732");
         session.choose_tiles(Some(0));
-        search(&mut session);
         let problem = FrameProblem::OpenRing(Refusal::Unmatched);
         let number = session.laid;
         session.report(Failure { number, problem });

@@ -7,14 +7,14 @@ use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::Instant;
 
-use escher_group::{Colouring, ColouringsOfIndex, SearchBudget};
+use escher_group::SearchBudget;
 use escher_project::{ErrorKind, FoundResult, Project, StoredArrangement, TileColouring};
 use escher_render::{
     Colour, Fill, HyperbolicModel, PicturePlacement, RenderOptions, Renderer, View,
 };
 use escher_scene::{PolygonTiling, default_colours, find_by_table};
 
-use crate::choices::{ChoiceSearch, Choices, chosen};
+use crate::choices::{Choice, ChoiceSearch, Choices};
 use crate::error::Result;
 use crate::files::{self, Loaded, shortened, shown_name, unreadable};
 use crate::look::Look;
@@ -24,6 +24,7 @@ use crate::page::Page;
 use crate::recovery::Offer;
 use crate::ring::disk_for_a_ring;
 use crate::save::{Destination, PathKind, Stamp, Stop};
+use crate::search::Finding;
 use crate::setup::Setup;
 use crate::shape::TileShape;
 use crate::symmetry::{Symmetry, counted, reason};
@@ -34,8 +35,7 @@ use crate::tiles::{Arrangement, Tiles};
 pub(crate) struct Contents {
     pub(crate) symmetry: Symmetry,
     pub(crate) tiles: Tiles,
-    pub(crate) known: Option<(PolygonTiling, Arrangement)>,
-    pub(crate) searched: Option<(ChoiceSearch, Choices)>,
+    pub(crate) searched: Option<Finding>,
     pub(crate) slots: Vec<LoadedSlot>,
     pub(crate) setup: Setup,
     pub(crate) missing: Option<Missing>,
@@ -424,7 +424,6 @@ impl Contents {
         Ok(Self {
             symmetry,
             tiles: Tiles::Basic(None),
-            known: None,
             searched: None,
             slots: Vec::new(),
             setup: Setup::default(),
@@ -440,7 +439,6 @@ impl Contents {
         check(cancel)?;
         let Found {
             tiles,
-            known,
             searched,
             missing,
         } = Found::of(project.tiles(), &symmetry)?;
@@ -455,7 +453,6 @@ impl Contents {
         Ok(Self {
             symmetry,
             tiles,
-            known,
             searched,
             slots,
             setup,
@@ -519,15 +516,14 @@ fn drawable(symmetry: &Symmetry, view: View, model: HyperbolicModel) -> View {
 
 struct Found {
     tiles: Tiles,
-    known: Option<(PolygonTiling, Arrangement)>,
-    searched: Option<(ChoiceSearch, Choices)>,
+    searched: Option<Finding>,
     missing: Option<Missing>,
 }
 
 #[derive(Default)]
 struct Match {
-    found: Option<Colouring>,
-    searched: Option<(ChoiceSearch, Choices)>,
+    found: Option<Tiles>,
+    searched: Option<Finding>,
 }
 
 impl Found {
@@ -536,11 +532,10 @@ impl Found {
             escher_project::Tiles::Colouring(colouring) => {
                 let default = Self {
                     tiles: Tiles::Basic(None),
-                    known: None,
                     searched: None,
                     missing: None,
                 };
-                let first = |list: &ColouringsOfIndex| list.list().first().cloned();
+                let first = |choice: &Choice| Some(choice.tiles.clone());
                 let Match { found, searched } = match colouring {
                     TileColouring::One if symmetry.colouring.number() == 1 => return Ok(default),
                     TileColouring::Parity if symmetry.colouring.number() == 2 => {
@@ -554,11 +549,9 @@ impl Found {
                         stored_result(found, symmetry, None, within_limit(number, "colour")?)
                     }
                 };
-                let tiles = found.and_then(|found| chosen(None, &found).ok());
                 Ok(Self {
-                    missing: tiles.is_none().then_some(Missing::Colouring),
-                    tiles: tiles.unwrap_or(Tiles::Basic(None)),
-                    known: None,
+                    missing: found.is_none().then_some(Missing::Colouring),
+                    tiles: found.unwrap_or(Tiles::Basic(None)),
                     searched,
                 })
             }
@@ -581,45 +574,46 @@ impl Found {
         let find = |stored: &FoundResult| -> Halting<_> {
             let number = within_limit(tiling.pictures_with(stored.id()), "picture")?;
             let Match { found, searched } = stored_result(stored, symmetry, Some(&tiling), number);
-            let found = found.and_then(|found| {
-                let arrangement = tiling.arrangement(found).and_then(Arrangement::chosen);
-                arrangement.ok()
-            });
+            let listed = match found {
+                Some(Tiles::Polygons { arrangement, .. }) => Some(arrangement),
+                Some(Tiles::Basic(_)) | None => None,
+            };
+            let found = listed.or_else(|| unlisted(&tiling, stored, number?));
             Ok((found, searched))
         };
-        let default = || Arrangement::default_of(&tiling);
         let (arrangement, searched, missing) = match stored {
-            StoredArrangement::Plain { kept: None } => (Arrangement::Plain(None), None, None),
-            StoredArrangement::Default => (default(), None, None),
-            StoredArrangement::Plain { kept: Some(kept) } => match find(kept)? {
-                (Some(kept), searched) => (kept.in_plain_colours(), searched, None),
-                (None, searched) => {
-                    let missing = Some(Missing::KeptArrangement);
-                    (Arrangement::Plain(None), searched, missing)
-                }
-            },
-            StoredArrangement::Found(found) => match find(found)? {
-                (Some(found), searched) => (found, searched, None),
-                (None, searched) => (default(), searched, Some(Missing::Arrangement)),
-            },
-        };
-        let known = match arrangement {
-            Arrangement::Awaited => {
-                let found = Arrangement::search(&tiling, SearchBudget::DEFAULT);
-                Some((PolygonTiling::clone(&tiling), found))
+            StoredArrangement::Upright => (Arrangement::Upright, None, None),
+            StoredArrangement::Plain { kept: None } => {
+                (Arrangement::Plain { kept: None }, None, None)
             }
-            Arrangement::Plain(_) | Arrangement::Missing(_) | Arrangement::Found { .. } => None,
+            StoredArrangement::Plain { kept: Some(kept) } => {
+                let (found, searched) = find(kept)?;
+                let missing = found.is_none().then_some(Missing::KeptArrangement);
+                let kept = found.unwrap_or(Arrangement::Upright);
+                (kept.in_plain_colours(), searched, missing)
+            }
+            StoredArrangement::Found(found) => {
+                let (found, searched) = find(found)?;
+                let missing = found.is_none().then_some(Missing::Arrangement);
+                (found.unwrap_or(Arrangement::Upright), searched, missing)
+            }
         };
         Ok(Self {
             tiles: Tiles::Polygons {
                 tiling,
                 arrangement,
             },
-            known,
             searched,
             missing,
         })
     }
+}
+
+fn unlisted(tiling: &PolygonTiling, stored: &FoundResult, number: u8) -> Option<Arrangement> {
+    let found = tiling.arrangements(number.into(), SearchBudget::DEFAULT);
+    let found = find_by_table(&found.ok()?, stored.table()).cloned()?;
+    let arrangement = tiling.arrangement(found).ok()?;
+    Some(Arrangement::Found(Arc::new(arrangement)))
 }
 
 fn within_limit(number: escher_scene::Result<u32>, part: &str) -> Halting<Option<u8>> {
@@ -640,7 +634,7 @@ fn stored_result(
     tiling: Option<&Arc<PolygonTiling>>,
     number: Option<u8>,
 ) -> Match {
-    let find = |list: &ColouringsOfIndex| find_by_table(list, stored.table()).cloned();
+    let find = |choice: &Choice| choice.stored(&symmetry.domain, stored.table());
     number.map_or_else(Match::default, |number| {
         matched(symmetry, tiling, number, find)
     })
@@ -650,7 +644,7 @@ fn matched(
     symmetry: &Symmetry,
     tiling: Option<&Arc<PolygonTiling>>,
     number: u8,
-    find: impl Fn(&ColouringsOfIndex) -> Option<Colouring>,
+    find: impl Fn(&Choice) -> Option<Tiles>,
 ) -> Match {
     let search = ChoiceSearch {
         signature: symmetry.signature.clone(),
@@ -658,14 +652,14 @@ fn matched(
         tiling: tiling.cloned(),
         number,
     };
-    let choices = search.run(SearchBudget::DEFAULT);
-    let found = match &choices {
-        Choices::Listed(list) => find(list),
+    let finding = Finding::of(search, SearchBudget::DEFAULT);
+    let found = match &finding.choices {
+        Choices::Listed(list) => list.iter().find_map(find),
         Choices::Stopped(_) | Choices::Failed(_) => None,
     };
     Match {
         found,
-        searched: Some((search, choices)),
+        searched: Some(finding),
     }
 }
 
@@ -800,7 +794,7 @@ pub(crate) mod tests {
             refusal(Parts {
                 tiles: Tiles::Polygons {
                     marks: [false; 3],
-                    arrangement: StoredArrangement::Default,
+                    arrangement: StoredArrangement::Upright,
                 },
                 ..base()
             }),

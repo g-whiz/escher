@@ -68,9 +68,9 @@ impl Session {
     pub(super) fn make_step(&mut self, change: impl FnOnce(&mut Self)) {
         let present = self.moment();
         change(self);
-        if self.differ(&present.artwork, &self.artwork) {
+        if present.artwork != self.artwork {
             if let Some(Running { before, .. }) = self.history.running.take()
-                && self.differ(&before.artwork, &present.artwork)
+                && before.artwork != present.artwork
             {
                 self.history.record(before);
             }
@@ -95,8 +95,7 @@ impl Session {
         self.gesture = None;
         self.source_hold = None;
         if let Some(Running { before, .. }) = self.history.running.take() {
-            let artwork = before.artwork.settled(&self.arrangements);
-            let left = core::mem::replace(&mut self.artwork, artwork);
+            let left = core::mem::replace(&mut self.artwork, before.artwork);
             self.follow_shape(&left);
             self.change_image();
             self.replace_view(before.view);
@@ -141,7 +140,6 @@ impl Session {
         };
         let left = self.restore(moment);
         self.history.past.push(left);
-        self.requests.keep_slots_below(self.slots().count());
         true
     }
 
@@ -154,7 +152,6 @@ impl Session {
             self.start_tiles();
         } else {
             self.follow_shape(&left.artwork);
-            self.artwork.settle(&self.arrangements);
             if !self.slots().is_listed(self.selected) {
                 self.select(0);
             }
@@ -172,7 +169,7 @@ impl Session {
 
     fn end_action(&mut self) {
         if let Some(Running { before, .. }) = self.history.running.take()
-            && self.differ(&before.artwork, &self.artwork)
+            && before.artwork != self.artwork
         {
             self.history.record(before);
         }
@@ -184,7 +181,7 @@ impl Session {
 
     fn has_running_change(&self) -> bool {
         let running = self.history.running.as_ref();
-        running.is_some_and(|running| self.differ(&running.before.artwork, &self.artwork))
+        running.is_some_and(|running| running.before.artwork != self.artwork)
     }
 
     fn withdrawable(&self) -> Option<u64> {
@@ -192,10 +189,6 @@ impl Session {
             Subject::Symmetry => self.artwork.symmetry.is_some(),
             Subject::Picture(_) => true,
         })
-    }
-
-    fn differ(&self, one: &Artwork, other: &Artwork) -> bool {
-        one.settled(&self.arrangements) != other.settled(&self.arrangements)
     }
 
     fn moment(&self) -> Moment {
@@ -210,19 +203,15 @@ impl Session {
 mod tests {
     use std::rc::Rc;
 
-    use escher_group::SearchBudget;
     use escher_render::{Colour, HyperbolicModel, PicturePlacement, Shading, View};
-    use escher_scene::PolygonTiling;
     use glam::DVec2;
 
     use super::Action;
     use crate::look::Look;
-    use crate::search::Finding;
     use crate::session::artwork::Artwork;
-    use crate::session::tests::{MIDDLE, SIZE, search, session, shown, symmetry};
+    use crate::session::tests::{MIDDLE, SIZE, arrange, search, session, shown, symmetry};
     use crate::session::{DragPath, NextTiles, Session};
     use crate::slots::Picture;
-    use crate::tiles::Arrangement;
     use crate::ui::{Command, Grip, PlacementField};
 
     type Act = fn(&mut Session);
@@ -352,13 +341,11 @@ mod tests {
                 session.act(Action::Single, Session::remove_picture);
             }),
             ("polygons", |session| choose_tiles(session, Some(0))),
-            ("polygons with their result", |session| {
-                choose_tiles(session, Some(0));
-                search(session);
+            ("arranged polygons", |session| {
+                session.act(Action::Single, |session| arrange(session, 0, 3));
             }),
-            ("polygons of several kinds with their result", |session| {
+            ("polygons of several kinds", |session| {
                 choose_tiles(session, Some(4));
-                search(session);
             }),
             ("look", |session| {
                 session.act(Action::Single, |session| {
@@ -654,10 +641,11 @@ mod tests {
     }
 
     #[test]
-    fn result_of_a_search_keeps_a_drag_and_the_end_of_the_editing_ends_one() {
+    fn result_of_a_search_keeps_a_drag_and_another_slot_ends_one() {
         let mut session = session("*732");
         put(&mut session, 0, "first.png");
         choose_tiles(&mut session, Some(0));
+        session.watch_tiles_panel(true);
         draw(&mut session);
         session.act(Action::Drag, |session| session.grab(Grip::Slide, AT));
         search(&mut session);
@@ -745,24 +733,6 @@ mod tests {
     }
 
     #[test]
-    fn redo_withdraws_an_opening_whose_slot_is_gone() {
-        let mut session = session("*732");
-        choose_tiles(&mut session, Some(1));
-        choose_tiles(&mut session, None);
-        assert!(session.undo());
-        search(&mut session);
-        assert_eq!(session.slots().active(), 3);
-        let kept = ask(&mut session, 1);
-        let gone = ask(&mut session, 2);
-        assert!(session.redo());
-        assert_eq!(session.slots().count(), 2);
-        session.receive_picture(2, gone, Err("refused".to_owned()));
-        assert_eq!(session.problem(2), None);
-        session.receive_picture(1, kept, Ok(picture("kept.png")));
-        assert!(session.slots().has_pictures());
-    }
-
-    #[test]
     fn first_symmetry_makes_no_step_and_cannot_be_withdrawn() {
         let mut session = Session::new();
         let first = ask_symmetry(&mut session);
@@ -776,64 +746,6 @@ mod tests {
         receive_symmetry(&mut session, first, "*442");
         assert!(session.symmetry().is_some());
         assert!(!session.can_undo() && !session.undo());
-    }
-
-    #[test]
-    fn result_of_a_search_makes_no_step_and_applies_to_each_state_with_its_polygons() {
-        let mut session = session("*732");
-        put(&mut session, 0, "first.png");
-        choose_tiles(&mut session, Some(1));
-        paint(&mut session, red());
-        assert!(session.undo() && session.undo());
-        let basic = session.artwork.clone();
-        search_for(&mut session, 1);
-        assert_eq!(session.artwork, basic);
-        assert!(session.redo());
-        assert!(!session.awaits_arrangement());
-        assert!(session.take_search().is_none());
-        assert_eq!(session.slots().active(), 3);
-        assert!(session.slots().shown_picture(0).is_some());
-        assert!(session.redo());
-        assert_eq!(session.slots().active(), 3);
-        let slot = session.slots().get(0).expect("the slot exists");
-        assert_eq!(slot.colour, red());
-        assert!(session.undo() && session.undo());
-        assert_eq!(session.artwork, basic);
-    }
-
-    fn search_for(session: &mut Session, polygons: usize) {
-        let symmetry = session.symmetry().expect("a symmetry is applied");
-        let tiling = symmetry.tilings.get(polygons).cloned();
-        let tiling: PolygonTiling = tiling.expect("the symmetry has the polygons");
-        let arrangement = Arrangement::search(&tiling, SearchBudget::DEFAULT);
-        session.receive_finding(Finding::Arrangement(tiling, arrangement));
-    }
-
-    #[test]
-    fn restored_polygons_without_a_result_wait_for_the_search() {
-        let mut session = session("*732");
-        choose_tiles(&mut session, Some(1));
-        choose_tiles(&mut session, None);
-        assert!(session.undo());
-        assert!(session.awaits_arrangement());
-        search(&mut session);
-        assert!(!session.awaits_arrangement());
-        assert_eq!(session.slots().active(), 3);
-        assert!(session.can_redo());
-        assert!(session.undo());
-        assert!(!session.can_undo());
-    }
-
-    #[test]
-    fn slider_change_there_and_back_makes_no_step_when_a_search_ends_during_it() {
-        let mut session = session("*732");
-        choose_tiles(&mut session, Some(1));
-        let colour = session.slots().get(0).expect("the slot exists").colour;
-        slide(&mut session, 10);
-        search(&mut session);
-        session.act(Action::Slide, |session| session.paint(colour));
-        session.act(Action::Single, |_| {});
-        assert_eq!(undo_all(&mut session).len(), 2);
     }
 
     #[test]

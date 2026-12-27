@@ -7,17 +7,25 @@ use std::sync::Arc;
 use slint::{ComponentHandle as _, Image, ModelRc, SharedString, VecModel};
 
 use super::{Controller, index};
-use crate::choices::{Place, Preview, PreviewOrder, Previewed, Previews, Words};
+use crate::choices::{
+    Choice, Place, Preview, PreviewOrder, Previewed, Previews, Words, shows_alike,
+};
 use crate::panel::update_rows;
-use crate::session::{Action, Known, Session};
+use crate::session::{Action, Known, Session, Turning};
 use crate::symmetry::{capitalized, counted};
 use crate::tiles::name;
 use crate::ui::{MainWindow, NumberItem, PreviewItem, TilesState};
+
+const NO_FURTHER_ARRANGEMENT: &str =
+    "Escher finds no other arrangement here in which equal pictures never touch.";
+const UNLISTED: &str =
+    "The arrangement of the project is not in this list. It stays until you choose another.";
 
 pub(super) struct TilesPanel {
     names: Rc<VecModel<SharedString>>,
     numbers: Rc<VecModel<NumberItem>>,
     previews: Rc<VecModel<PreviewItem>>,
+    turnings: Rc<VecModel<SharedString>>,
     drawn: RefCell<Drawn>,
     set: Cell<u64>,
 }
@@ -29,7 +37,7 @@ struct Drawn {
     large_side: u32,
     visible: Range<usize>,
     pointed: Option<usize>,
-    pictures: BTreeMap<Place, (Result<Image, String>, bool)>,
+    pictures: BTreeMap<Place, Result<Image, String>>,
 }
 
 impl Drawn {
@@ -58,7 +66,7 @@ impl Drawn {
     }
 
     fn pointed_picture(&self) -> Option<&Image> {
-        let picture = |place| self.pictures.get(&place)?.0.as_ref().ok();
+        let picture = |place| self.pictures.get(&place)?.as_ref().ok();
         let index = self.pointed?;
         picture(self.large(index)).or_else(|| picture(self.small(index)))
     }
@@ -93,6 +101,12 @@ pub(super) fn connect(window: &MainWindow, controller: &Rc<Controller>) {
         });
     });
     let handler = Rc::clone(controller);
+    state.on_choose_turning(move |index| {
+        if let Ok(index) = usize::try_from(index) {
+            handler.act(Action::Single, |session| session.choose_turning(index));
+        }
+    });
+    let handler = Rc::clone(controller);
     state.on_view_changed(move || handler.change(|_| {}));
 }
 
@@ -101,14 +115,17 @@ impl TilesPanel {
         let names = Rc::new(VecModel::default());
         let numbers = Rc::new(VecModel::default());
         let previews = Rc::new(VecModel::default());
+        let turnings = Rc::new(VecModel::default());
         let state = window.global::<TilesState<'_>>();
         state.set_names(ModelRc::from(Rc::clone(&names)));
         state.set_numbers(ModelRc::from(Rc::clone(&numbers)));
         state.set_previews(ModelRc::from(Rc::clone(&previews)));
+        state.set_turnings(ModelRc::from(Rc::clone(&turnings)));
         Self {
             names,
             numbers,
             previews,
+            turnings,
             drawn: RefCell::default(),
             set: Cell::default(),
         }
@@ -127,7 +144,6 @@ impl TilesPanel {
         state.set_chosen(index(Some(chosen)));
         state.set_mixed(polygons.is_some_and(|tiling| tiling.has_several_kinds()));
         state.set_plain(session.shows_plain_polygons());
-        state.set_no_pictures(session.no_pictures().unwrap_or_default().into());
         if !window.get_tiles_shown() {
             return self.show_previews(None, window);
         }
@@ -140,7 +156,11 @@ impl TilesPanel {
         state.set_number(selected.map_or(0, i32::from));
         let note = selected.map(|number| note(words, number, session.known(number)));
         state.set_note(note.unwrap_or_default().into());
+        state.set_remark(remark(session).into());
         state.set_chosen_preview(index(session.chosen_place()));
+        let turnings = session.turnings().into_iter().map(turning_text);
+        update_rows(&self.turnings, turnings.collect());
+        state.set_turning(index(session.chosen_turning()));
         self.show_previews(session.previewed(), window)
     }
 
@@ -152,9 +172,13 @@ impl TilesPanel {
         let mut drawn = self.drawn.borrow_mut();
         let is_new = drawn.of != of || (drawn.side, drawn.large_side) != (side, large_side);
         if is_new {
-            let list = |of: &Option<Previewed>| of.as_ref().map(|of| Arc::as_ptr(&of.list));
-            if list(&drawn.of) != list(&of) {
-                state.set_preview_count(index(of.as_ref().map(|of| of.list.list().len())).max(0));
+            let is_same_list = match (&drawn.of, &of) {
+                (Some(drawn), Some(of)) => shows_alike(&drawn.list, &of.list),
+                (None, None) => true,
+                (Some(_), None) | (None, Some(_)) => false,
+            };
+            if !is_same_list {
+                state.set_preview_count(index(of.as_ref().map(|of| of.list.len())).max(0));
                 state.set_scroll(0.0);
             }
             *drawn = Drawn {
@@ -165,7 +189,7 @@ impl TilesPanel {
             };
             self.set.set(self.set.get() + 1);
         }
-        let count = drawn.of.as_ref().map_or(0, |of| of.list.list().len());
+        let count = drawn.of.as_ref().map_or(0, |of| of.list.len());
         let [first, rows, columns] = [
             state.get_first_row(),
             state.get_row_count(),
@@ -201,34 +225,37 @@ impl TilesPanel {
             set,
             place,
             picture,
-            is_mirrored,
         } = preview;
         let mut drawn = self.drawn.borrow_mut();
         if set == self.set.get() && drawn.keeps(place) {
             let picture = picture.map(Image::from_rgb8);
-            drawn.pictures.insert(place, (picture, is_mirrored));
+            drawn.pictures.insert(place, picture);
             self.show_visible(&drawn);
             show_pointed(&drawn, &window.global::<TilesState<'_>>());
         }
     }
 
     fn show_visible(&self, drawn: &Drawn) {
-        let words = Words::of(drawn.of.as_ref().and_then(|of| of.tiling.as_deref()));
-        let list = drawn.of.iter().flat_map(|of| of.list.list().iter());
+        let list = drawn.of.iter().flat_map(|of| of.list.iter());
         let visible = list.enumerate().skip(drawn.visible.start);
-        let items = visible.take(drawn.visible.len()).map(|(place, found)| {
+        let items = visible.take(drawn.visible.len()).map(|(place, choice)| {
             let drawn = drawn.pictures.get(&drawn.small(place));
             let (picture, problem) = match drawn {
-                Some((Ok(picture), _)) => (picture.clone(), SharedString::new()),
-                Some((Err(problem), _)) => (Image::default(), problem.into()),
+                Some(Ok(picture)) => (picture.clone(), SharedString::new()),
+                Some(Err(problem)) => (Image::default(), problem.into()),
                 None => Default::default(),
             };
-            let id = found.id();
+            let name = preview_name(choice);
             PreviewItem {
                 index: index(Some(place)),
-                name: id.to_string().into(),
-                label: format!("{} {id}", capitalized(words.choice)).into(),
-                mirrored: drawn.is_some_and(|&(_, is_mirrored)| is_mirrored),
+                label: match choice.id() {
+                    Some(id) => {
+                        let words = Words::of(choice.tiles.tiling().map(Arc::as_ref));
+                        format!("{} {id}", capitalized(words.choice)).into()
+                    }
+                    None => name.clone(),
+                },
+                name,
                 picture,
                 problem,
             }
@@ -243,9 +270,14 @@ fn show_pointed(drawn: &Drawn, state: &TilesState<'_>) {
         .as_ref()
         .zip(drawn.pointed)
         .and_then(|(of, index)| {
-            let words = Words::of(of.tiling.as_deref());
-            let id = of.list.list().get(index)?.id();
-            Some(format!("Larger preview of {} {id}", words.choice))
+            let choice = of.list.get(index)?;
+            Some(match choice.id() {
+                Some(id) => {
+                    let words = Words::of(choice.tiles.tiling().map(Arc::as_ref));
+                    format!("Larger preview of {} {id}", words.choice)
+                }
+                None => format!("Larger preview: {}", preview_name(choice)),
+            })
         });
     let picture = drawn.pointed_picture();
     state.set_pointed_shown(picture.is_some());
@@ -253,13 +285,49 @@ fn show_pointed(drawn: &Drawn, state: &TilesState<'_>) {
     state.set_pointed_picture(picture.cloned().unwrap_or_default());
 }
 
-fn number_item(Words { choice, part }: Words, number: u8, known: &Known) -> NumberItem {
+fn preview_name(choice: &Choice) -> SharedString {
+    match (choice.id(), choice.tiles.tiling()) {
+        (Some(id), _) => id.to_string().into(),
+        (None, Some(tiling)) if tiling.has_several_kinds() => "One picture for each kind".into(),
+        (None, _) => "One picture for all".into(),
+    }
+}
+
+fn turning_text(turning: Turning) -> SharedString {
+    match turning {
+        Turning::Upright => "Upright".into(),
+        Turning::Arranged {
+            id,
+            has_mirrored_neighbour: false,
+        } => id.to_string().into(),
+        Turning::Arranged {
+            id,
+            has_mirrored_neighbour: true,
+        } => format!("{id}, with mirrored neighbours").into(),
+    }
+}
+
+fn remark(session: &Session) -> String {
+    let unlisted = session.has_unlisted_arrangement().then_some(UNLISTED);
+    let further = session
+        .has_no_further_arrangement()
+        .then_some(NO_FURTHER_ARRANGEMENT);
+    let remarks: Vec<_> = unlisted.into_iter().chain(further).collect();
+    remarks.join(" ")
+}
+
+fn number_item(words: Words, number: u8, known: &Known) -> NumberItem {
+    let Words {
+        choice,
+        part,
+        condition,
+    } = words;
     let (note, description) = match known {
         Known::Nothing => (String::new(), String::new()),
         Known::Searching => ("Searching".to_owned(), "Searching".to_owned()),
         Known::Stopped(reason) => ("too many".to_owned(), reason.clone()),
         Known::Failed(reason) => ("failed".to_owned(), reason.clone()),
-        Known::Listed(0) => (String::new(), format!("No {choice}s")),
+        Known::Listed(0) => (String::new(), format!("No {choice}s{condition}")),
         Known::Listed(count) => (count.to_string(), counted(*count, choice)),
     };
     NumberItem {
@@ -271,13 +339,18 @@ fn number_item(Words { choice, part }: Words, number: u8, known: &Known) -> Numb
     }
 }
 
-fn note(Words { choice, part }: Words, number: u8, known: Known) -> String {
+fn note(words: Words, number: u8, known: Known) -> String {
+    let Words {
+        choice,
+        part,
+        condition,
+    } = words;
     let parts = counted(number, part);
     match known {
         Known::Nothing => String::new(),
         Known::Searching => format!("Searching the {choice}s with {parts}"),
         Known::Stopped(reason) | Known::Failed(reason) => reason,
-        Known::Listed(0) => format!("No {choice}s with {parts}"),
+        Known::Listed(0) => format!("No {choice}s with {parts}{condition}"),
         Known::Listed(count) => format!("{} with {parts}", counted(count, choice)),
     }
 }
@@ -353,7 +426,6 @@ mod tests {
                 set,
                 place: Place { index, side },
                 picture,
-                is_mirrored: false,
             };
             panel.receive(preview, &window);
         };
@@ -439,7 +511,7 @@ mod tests {
         assert!(order.into_iter().all(|place| drawn.keeps(place)));
         assert!(drawn.keeps(place(5, 360)));
         assert!(!drawn.keeps(place(6, 360)) && !drawn.keeps(place(4, 24)));
-        let picture = (Err("It failed.".to_owned()), false);
+        let picture = Err("It failed.".to_owned());
         drawn.pictures.insert(place(4, 72), picture);
         assert_eq!(drawn.missing(), [order[0], order[2], order[3]]);
         assert!(drawn.pointed_picture().is_none());

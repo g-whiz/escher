@@ -14,6 +14,7 @@ use std::sync::Arc;
 use escher_render::{Fill, HyperbolicModel, Paint, Renderer, View};
 use glam::DVec2;
 
+use crate::choices::ChoiceSearch;
 use crate::fit::Fits;
 use crate::gallery::Entry;
 use crate::look::Look;
@@ -22,17 +23,16 @@ use crate::outline::Target;
 use crate::page::{Page, Shape, Size};
 use crate::project::Missing;
 use crate::ring::Refusal;
-use crate::search::Search;
 use crate::setup::Setup;
 use crate::slots::Pictures;
 use crate::source;
 use crate::symmetry::Symmetry;
-use crate::tiles::{Arrangement, Tiles};
+use crate::tiles::Tiles;
 use crate::ui::{Command, Grip};
 
 use artwork::Artwork;
 use choices::ChoicePanel;
-pub(crate) use choices::Known;
+pub(crate) use choices::{Known, Turning};
 use document::Saved;
 pub(crate) use document::{Document, Standing};
 pub(crate) use history::Action;
@@ -41,7 +41,6 @@ pub(crate) use pictures::Marked;
 use pictures::{Edited, Hold};
 use requests::{Requests, Subject};
 use ring::RingMemory;
-use tiles::Arrangements;
 
 const CLICK_REACH: f64 = 4.0;
 const WHEEL_STEP: f64 = 60.0;
@@ -54,10 +53,9 @@ pub(crate) struct Session {
     artwork: Artwork,
     history: History,
     requests: Requests,
-    arrangements: Arrangements,
     choices: ChoicePanel,
     fits: Fits,
-    search: Option<Search>,
+    search: Option<ChoiceSearch>,
     model: HyperbolicModel,
     ring: RingMemory,
     view: View,
@@ -164,7 +162,6 @@ pub(crate) enum DragPath {
 pub(crate) enum Message {
     None,
     PanLimit,
-    Searching,
     Problem(String),
     Missing(Missing),
 }
@@ -197,7 +194,6 @@ impl Session {
             artwork: Artwork::new(),
             history: History::default(),
             requests: Requests::default(),
-            arrangements: Arrangements::default(),
             choices: ChoicePanel::default(),
             fits: Fits::default(),
             search: None,
@@ -268,11 +264,7 @@ impl Session {
                     })
                     .map_or(Message::None, Message::Problem)
             }
-            Tiles::Polygons { arrangement, .. } => match arrangement {
-                Arrangement::Awaited => Message::Searching,
-                Arrangement::Missing(reason) => Message::Problem(reason.clone()),
-                Arrangement::Plain(_) | Arrangement::Found { .. } => Message::None,
-            },
+            Tiles::Polygons { .. } => Message::None,
         }
     }
 
@@ -438,7 +430,7 @@ impl Session {
     }
 
     pub(crate) fn image_request(&self) -> Option<Request> {
-        if self.awaits_arrangement() || self.open_ring().is_some() {
+        if self.open_ring().is_some() {
             return None;
         }
         let Size { width, height } = self.image_size(self.page).ok()?;
@@ -684,16 +676,17 @@ mod tests {
     use escher_render::{
         Colour, Fill, HyperbolicModel, PicturePlacement, RenderOptions, Renderer, Shading, View,
     };
-    use escher_scene::PolygonTiling;
+    use escher_scene::PolygonArrangement;
     use escher_signature::Geometry;
     use glam::DVec2;
 
     use super::{Action, Area, DragPath, Failure, FrameProblem, Message, Session, Shown};
     use crate::look::Look;
     use crate::page::{Page, Shape, Size};
-    use crate::search::Search;
+    use crate::search::Finding;
     use crate::slots::Picture;
     use crate::symmetry::Symmetry;
+    use crate::tiles::{Arrangement, Tiles};
     use crate::ui::{Command, Grip};
 
     pub(super) const SIZE: DVec2 = DVec2::new(400.0, 300.0);
@@ -736,7 +729,7 @@ mod tests {
 
     pub(super) fn search(session: &mut Session) {
         let search = session.take_search().expect("a search is needed");
-        session.receive_finding(search.run(SearchBudget::DEFAULT));
+        session.receive_finding(Finding::of(search, SearchBudget::DEFAULT));
     }
 
     pub(super) fn put_picture(session: &mut Session, slot: usize) {
@@ -745,11 +738,23 @@ mod tests {
         session.receive_picture(slot, opening, Ok(picture));
     }
 
-    pub(super) fn take_polygons(session: &mut Session) -> PolygonTiling {
-        match session.take_search() {
-            Some(Search::Arrangement(tiling)) => tiling,
-            other => panic!("no arrangement is searched: {other:?}"),
-        }
+    pub(super) fn arrange(session: &mut Session, polygons: usize, pictures: u32) {
+        let symmetry = session.symmetry().expect("a symmetry is applied");
+        let tiling = symmetry.tilings.get(polygons).expect("the tiling exists");
+        let found = tiling.arrangements(pictures, SearchBudget::DEFAULT);
+        let found = found.expect("the search runs");
+        let arrangements = found.list().iter();
+        let arrangements: Vec<_> = arrangements
+            .map(|found| tiling.arrangement(found.clone()).expect("it is valid"))
+            .collect();
+        let straight = |found: &&PolygonArrangement| !found.has_mirrored_neighbour();
+        let chosen = arrangements.iter().find(straight).or(arrangements.first());
+        let chosen = chosen.expect("an arrangement exists").clone();
+        session.artwork.tiles = Tiles::Polygons {
+            tiling: Arc::new(tiling.clone()),
+            arrangement: Arrangement::Found(Arc::new(chosen)),
+        };
+        session.start_tiles();
     }
 
     pub(super) fn failure(number: u64) -> Failure {
@@ -803,8 +808,6 @@ mod tests {
         let basic = masks(&session);
         assert_eq!(basic.len(), 2);
         session.choose_tiles(Some(1));
-        assert!(session.awaits_arrangement() && session.mask_request().is_none());
-        search(&mut session);
         let before = masks(&session);
         assert_eq!(before.len(), session.slots().active());
         assert_ne!(before, basic);

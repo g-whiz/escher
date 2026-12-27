@@ -92,7 +92,6 @@ impl PartialEq for Picture {
 pub(crate) enum Pictures {
     #[default]
     Refused,
-    Awaited,
     Shown,
 }
 
@@ -100,9 +99,8 @@ pub(crate) enum Pictures {
 pub(crate) struct Slots {
     list: Vec<Slot>,
     active: usize,
-    carried: usize,
     kept: usize,
-    held: Option<usize>,
+    is_new_symmetry: bool,
     pictures: Pictures,
 }
 
@@ -146,20 +144,16 @@ impl Slots {
 
     pub(crate) fn carry_over(&mut self, defaults: &[Colour], pictures: Pictures) {
         self.show(defaults, pictures);
-        self.carried = self.active;
-        self.kept = self.carried.max(self.held.take().unwrap_or(self.kept));
+        self.kept = if core::mem::take(&mut self.is_new_symmetry) {
+            self.active
+        } else {
+            self.active.max(self.kept)
+        };
     }
 
     pub(crate) fn start_symmetry(&mut self) {
-        self.kept = self.carried;
-        self.held = Some(0);
-    }
-
-    pub(crate) fn hold_back(&mut self, defaults: &[Colour], pictures: Pictures) {
-        self.show(defaults, pictures);
-        self.carried = self.carried.max(self.active);
-        self.kept = self.kept.max(self.active);
-        self.held = self.held.map(|held| held.max(self.active));
+        self.kept = self.active;
+        self.is_new_symmetry = true;
     }
 
     fn show(&mut self, defaults: &[Colour], pictures: Pictures) {
@@ -183,7 +177,7 @@ impl Slots {
     }
 
     pub(crate) fn can_open(&self, index: usize) -> bool {
-        self.pictures != Pictures::Refused && index < self.active
+        self.has_place(index)
     }
 
     pub(crate) fn get(&self, index: usize) -> Option<&Slot> {
@@ -229,10 +223,6 @@ impl Slots {
 
     pub(crate) fn keeps(&self, index: usize) -> bool {
         index < self.kept || self.has_picture(index)
-    }
-
-    pub(crate) fn count(&self) -> usize {
-        self.list.len()
     }
 
     fn has_picture(&self, index: usize) -> bool {

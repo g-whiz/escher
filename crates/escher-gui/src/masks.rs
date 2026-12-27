@@ -344,7 +344,7 @@ mod tests {
     use escher_group::SearchBudget;
     use escher_reference::link_file;
     use escher_render::{Image, Paint, PicturePlacement, RenderOptions, Renderer};
-    use escher_scene::whole_face;
+    use escher_scene::{PolygonTiling, whole_face};
     use glam::DVec2;
     use rayon::{ThreadPool, ThreadPoolBuilder};
 
@@ -362,6 +362,12 @@ mod tests {
     const SIDE: u32 = 256;
 
     struct Folder(PathBuf);
+
+    fn arranged(tiling: &PolygonTiling, pictures: u32) -> Option<Arrangement> {
+        let found = tiling.arrangements(pictures, SearchBudget::DEFAULT).ok()?;
+        let found = tiling.arrangement(found.list().first()?.clone());
+        Some(Arrangement::Found(Arc::new(found.expect("it is valid"))))
+    }
 
     impl Folder {
         fn new(name: &str) -> Self {
@@ -401,13 +407,7 @@ mod tests {
             let tiling = tilings.find(|tiling| tiling.to_string() == "{4,6}");
             let tiling = tiling.expect("the squares are offered");
             let tiles = Tiles::Polygons {
-                arrangement: Arrangement::chosen(
-                    tiling
-                        .arrangements(3, SearchBudget::DEFAULT)
-                        .and_then(|found| tiling.arrangement(found.list()[0].clone()))
-                        .expect("an arrangement with three pictures exists"),
-                )
-                .expect("there are enough colours"),
+                arrangement: arranged(tiling, 3).expect("the squares take three pictures"),
                 tiling: Arc::new(tiling.clone()),
             };
             MaskExport {
@@ -800,10 +800,12 @@ mod tests {
             let symmetry = Arc::new(built(signature));
             offered.push((Arc::clone(&symmetry), Tiles::Basic(None)));
             for tiling in &symmetry.tilings {
-                if tiling.takes_pictures() {
+                let numbers = tiling.picture_counts().into_iter();
+                let first = numbers.take(4).find_map(|number| arranged(tiling, number));
+                for arrangement in core::iter::once(Arrangement::Upright).chain(first) {
                     let tiles = Tiles::Polygons {
                         tiling: Arc::new(tiling.clone()),
-                        arrangement: Arrangement::search(tiling, SearchBudget::DEFAULT),
+                        arrangement,
                     };
                     offered.push((Arc::clone(&symmetry), tiles));
                 }
@@ -822,17 +824,8 @@ mod tests {
             let tiling = tiles.tiling().map(ToString::to_string);
             let name = format!("{} {tiling:?}", symmetry.signature);
             let Ok(set) = tiles.masks(&symmetry) else {
-                assert!(
-                    tiling.is_none() && symmetry.pictures == Pictures::Refused
-                        || matches!(
-                            tiles,
-                            Tiles::Polygons {
-                                arrangement: Arrangement::Missing(_),
-                                ..
-                            }
-                        ),
-                    "{name}"
-                );
+                assert!(tiling.is_none(), "{name}");
+                assert_eq!(symmetry.pictures, Pictures::Refused, "{name}");
                 continue;
             };
             let fits = Fits::of(&tiles);
@@ -863,12 +856,13 @@ mod tests {
                 check_edges(&name, row_reader(&set, slot), &outline);
                 if placement.scale() < 1.0 {
                     enlarged += 1;
-                } else if let Some((tiling, arrangement)) = tiles.tiling().zip(tiles.arrangement())
-                {
+                } else if let Some(tiling) = tiles.tiling() {
                     let face = whole_face(&symmetry.domain, tiling.marks()).expect(&name);
-                    let mask = face
-                        .render_mask(arrangement.colouring(), slot, SIDE, SIDE)
-                        .expect(&name);
+                    let mask = match tiles.arrangement() {
+                        Some(found) => face.render_mask(found.colouring(), slot, SIDE, SIDE),
+                        None => face.render_upright_mask(slot, SIDE, SIDE),
+                    };
+                    let mask = mask.expect(&name);
                     assert!(pixels(&set, slot) == mask.as_chunks::<3>().0, "{name}");
                 }
             }
