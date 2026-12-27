@@ -1,5 +1,7 @@
 use escher_group::{Colouring, SearchBudget};
-use escher_project::{ErrorKind, FoundResult, Project, StoredArrangement, TileColouring, Tiles};
+use escher_project::{
+    ErrorKind, FoundArrangement, FoundResult, Project, StoredArrangement, TileColouring, Tiles,
+};
 use escher_render::{CosetFill, Fill, Paint, WholeFaceFill};
 use escher_scene::{arrangements_of_index, colourings_with, default_colours, find_by_table};
 
@@ -12,7 +14,7 @@ fn stored(project: &Project) -> &FoundResult {
     match project.tiles() {
         Tiles::Colouring(TileColouring::Found(found))
         | Tiles::Polygons {
-            arrangement: StoredArrangement::Found(found),
+            arrangement: StoredArrangement::Found(FoundArrangement::Arranged(found)),
             ..
         } => found,
         other => panic!("the project has no found result: {other:?}"),

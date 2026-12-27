@@ -13,7 +13,9 @@ use crate::picture_map::PictureMap;
 use crate::ring::{Ring, RingPath};
 use crate::screen::{Lift, ScreenMap};
 use crate::texture::Shown;
+use crate::upright::LastTurn;
 use crate::view::View;
+use crate::whole_face::{FacePoint, Start};
 use crate::wythoff::Wythoff;
 
 /// Renders the tiling of a fundamental domain into 8-bit sRGB pixels, in the
@@ -86,6 +88,12 @@ pub struct Renderer {
     tiling: Tiling,
     tiles: Tiles,
     ring: Option<RingPath>,
+}
+
+#[derive(Debug, Default)]
+struct Scratch {
+    sides: Vec<u8>,
+    last_turn: LastTurn,
 }
 
 #[derive(Clone, Debug)]
@@ -626,14 +634,13 @@ impl Renderer {
             Fill::Wythoff(fill) => (fill.wythoff().face_of(point), None),
             Fill::WholeFace(fill) => {
                 let face = fill.wythoff().face_of(point);
-                fill.position(
-                    self.first_coset(lengths),
+                let place = FacePoint {
+                    start: self.start(lengths),
                     face,
-                    &sides,
+                    sides: &sides,
                     point,
-                    width,
-                    height,
-                )
+                };
+                fill.position(place, width, height)
             }
         };
         Some(Location::new(
@@ -798,10 +805,10 @@ impl Renderer {
         }
     }
 
-    fn first_coset(&self, lengths: u32) -> u32 {
+    fn start(&self, lengths: u32) -> Start {
         self.ring
             .as_ref()
-            .map_or(0, |path| path.first_coset(lengths))
+            .map_or(Start::HOME, |path| path.start(lengths))
     }
 
     fn tile(&self, point: DVec3, sides: &[u8], lengths: u32) -> Option<Tile> {
@@ -835,14 +842,14 @@ impl Renderer {
         let grid = self.options.samples;
         let weight = f64::from(grid * grid);
         let mut stats = RenderStats::default();
-        let mut sides = Vec::new();
+        let mut scratch = Scratch::default();
         for (row, bytes) in (first_row..).zip(pixels.chunks_exact_mut(self.row_bytes)) {
             for (column, pixel) in (0..).zip(bytes.as_chunks_mut::<3>().0) {
                 let mut sum = [0.0; 3];
                 for down in 0..grid {
                     for across in 0..grid {
                         let position = self.screen.position(column, row, across, down);
-                        let colour = self.sample(position, &mut stats, &mut sides);
+                        let colour = self.sample(position, &mut stats, &mut scratch);
                         for (total, channel) in sum.iter_mut().zip(colour) {
                             *total += channel;
                         }
@@ -856,7 +863,7 @@ impl Renderer {
         stats
     }
 
-    fn sample(&self, position: DVec2, stats: &mut RenderStats, sides: &mut Vec<u8>) -> [f64; 3] {
+    fn sample(&self, position: DVec2, stats: &mut RenderStats, scratch: &mut Scratch) -> [f64; 3] {
         stats.samples = stats.samples.saturating_add(1);
         let Some(lift) = self.screen.point(position) else {
             stats.outside = stats.outside.saturating_add(1);
@@ -864,15 +871,15 @@ impl Renderer {
         };
         let (result, tangents) = match &self.options.fill {
             Fill::Cosets(_) | Fill::WholeFace(_) => {
-                sides.clear();
-                self.fold(&lift, |side| sides.push(side_byte(side)))
+                scratch.sides.clear();
+                self.fold(&lift, |side| scratch.sides.push(side_byte(side)))
             }
             Fill::One(_) | Fill::Parity(_) | Fill::Wythoff(_) => self.fold(&lift, |_| {}),
         };
         stats.folds = stats.folds.saturating_add(u64::from(result.steps()));
         stats.largest_fold = stats.largest_fold.max(result.steps());
         let colour = if result.converged() {
-            self.converged_colour(result, tangents, sides, lift.lengths)
+            self.converged_colour(result, tangents, scratch, lift.lengths)
         } else {
             stats.unconverged = stats.unconverged.saturating_add(1);
             self.options.border_colour
@@ -898,22 +905,25 @@ impl Renderer {
         &self,
         result: Fold,
         tangents: [DVec3; 2],
-        sides: &[u8],
+        scratch: &mut Scratch,
         lengths: u32,
     ) -> Colour {
+        let Scratch { sides, last_turn } = scratch;
         match &self.options.fill {
             Fill::Wythoff(fill) => match self.face(fill.wythoff(), result.point(), tangents) {
                 Some(face) => fill.colour(face),
                 None => self.options.border_colour,
             },
             Fill::WholeFace(fill) => match self.face(fill.wythoff(), result.point(), tangents) {
-                Some(face) => fill.value(
-                    self.first_coset(lengths),
-                    face,
-                    sides,
-                    result.point(),
-                    self.options.background,
-                ),
+                Some(face) => {
+                    let place = FacePoint {
+                        start: self.start(lengths),
+                        face,
+                        sides,
+                        point: result.point(),
+                    };
+                    fill.value(place, last_turn, self.options.background)
+                }
                 None => self.options.border_colour,
             },
             Fill::One(_) | Fill::Parity(_) | Fill::Cosets(_)
@@ -1158,6 +1168,8 @@ mod tests {
     use crate::reference::{self, ReferenceExt, count_bound, plane_border_distance};
     use crate::screen::ScreenMap;
     use crate::texture::{PicturePlacement, Shown};
+    use crate::upright::LastTurn;
+    use crate::whole_face::FacePoint;
     use escher_reference::{Reference, Worst, error, int, num, sub, vector};
 
     const FOLD_TRIPLES: [&str; 7] = [
@@ -2639,8 +2651,12 @@ mod tests {
                 let Fill::WholeFace(fill) = &renderer.options.fill else {
                     panic!("the fill is not a whole-face fill");
                 };
-                fill.value(0, 0, sides, point, renderer.options.background)
-                    .linear()
+                fill.value(
+                    FacePoint::of(0, sides, point),
+                    &mut LastTurn::default(),
+                    renderer.options.background,
+                )
+                .linear()
             },
         );
     }

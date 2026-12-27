@@ -11,6 +11,8 @@ mod common;
 #[cfg(test)]
 mod errors;
 #[cfg(test)]
+mod polygon_colourings;
+#[cfg(test)]
 mod polygons;
 #[cfg(test)]
 mod tables;

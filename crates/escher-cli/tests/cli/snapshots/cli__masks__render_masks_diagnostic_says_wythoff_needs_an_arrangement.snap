@@ -1,9 +1,0 @@
----
-source: crates/escher-cli/tests/cli/masks.rs
-expression: "masks_snapshot(&[\"*632\", \"--wythoff\", \"010\"], &output)"
----
-status: Failure
---- stdout
---- stderr
-error: cannot render the masks of *632: --wythoff needs --arrangement
---- end

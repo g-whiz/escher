@@ -13,6 +13,7 @@ use crate::image::Placement;
 use crate::mask::{EdgeStyle, MASK_GRID, Mask, Tick, projected, seam_classes};
 use crate::options::check_size;
 use crate::texture::{SMALLEST_SCALE, Shown};
+use crate::upright::{LastTurn, Line, Upright, UprightFace};
 use crate::wythoff::{Face, Wythoff};
 
 const VERTEX_MIRROR: usize = 1;
@@ -817,6 +818,95 @@ impl WholeFace {
             .map(|mask| mask.render())
     }
 
+    /// Draws the mask of one of the upright pictures of
+    /// [`WholeFaceFill::upright`], counted from 0 in the order of
+    /// [`face_types`](WholeFace::face_types).
+    ///
+    /// Use it to get a template that an artist paints over. The mask shows the
+    /// polygon of the face type in white on black, at the scale of
+    /// [`render_mask`](WholeFace::render_mask). Its border is grey and has no
+    /// marks, because the edges of neighbouring upright pictures do not match
+    /// in general. The top of the mask is the top of the upright picture. The
+    /// buffer has the layout of
+    /// [`Renderer::render_rows`](crate::Renderer::render_rows).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use escher_domain::FundamentalDomain;
+    /// use escher_render::{WholeFace, Wythoff};
+    /// use escher_signature::Signature;
+    ///
+    /// let domain = FundamentalDomain::build(&"*732".parse::<Signature>()?)?;
+    /// let heptagons = WholeFace::new(&domain, Wythoff::new(&domain, [false, true, false])?)?;
+    /// let mask = heptagons.render_upright_mask(0, 64, 64)?;
+    /// assert_eq!(mask.len(), 3 * 64 * 64);
+    /// assert!(mask.as_chunks::<3>().0.contains(&[128; 3]));
+    /// assert!(heptagons.render_upright_mask(1, 64, 64).is_err());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns an error of kind
+    /// [`ErrorKind::InvalidOption`](crate::ErrorKind::InvalidOption) for a
+    /// picture at or above the number of face types, and then the errors of
+    /// [`RenderOptionsBuilder::size`](crate::RenderOptionsBuilder::size) for
+    /// the size, with their kinds.
+    pub fn render_upright_mask(&self, picture: u32, width: u32, height: u32) -> Result<Vec<u8>> {
+        let polygons = self.upright_polygons(&self.upright());
+        one_scale_upright_mask(&polygons, picture, width, height)
+    }
+
+    /// Draws the mask of one of the upright pictures of
+    /// [`WholeFaceFill::upright_in`], counted from 0 in the order of
+    /// [`WholeFaceFill::new`].
+    ///
+    /// Use this like [`render_upright_mask`](Self::render_upright_mask), for
+    /// several pictures on the faces of one type. The masks of these pictures
+    /// are equal.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use escher_domain::FundamentalDomain;
+    /// use escher_group::{SearchBudget, free_classes_of_index};
+    /// use escher_render::{WholeFace, Wythoff};
+    /// use escher_signature::Signature;
+    ///
+    /// let domain = FundamentalDomain::build(&"*442".parse::<Signature>()?)?;
+    /// let squares = WholeFace::new(&domain, Wythoff::new(&domain, [false, true, false])?)?;
+    /// let found = free_classes_of_index(
+    ///     squares.presentation(),
+    ///     squares.stabilizer(),
+    ///     2 * squares.index(),
+    ///     SearchBudget::DEFAULT,
+    /// )?;
+    /// let arrangement = found.list().first().ok_or("no arrangement")?;
+    /// let mask = |picture| squares.render_upright_mask_in(arrangement, picture, 32, 32);
+    /// assert_eq!(mask(0)?, mask(1)?);
+    /// assert_eq!(mask(0)?, squares.render_upright_mask(0, 32, 32)?);
+    /// assert!(mask(2).is_err());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`WholeFace::edges`] for the arrangement, and
+    /// then those of [`render_upright_mask`](Self::render_upright_mask), for a
+    /// picture at or above the number of pictures of the arrangement.
+    pub fn render_upright_mask_in(
+        &self,
+        arrangement: &Colouring,
+        picture: u32,
+        width: u32,
+        height: u32,
+    ) -> Result<Vec<u8>> {
+        let Reading { pictures, .. } = self.read(arrangement, FACE_MASK)?;
+        let polygons = self.upright_polygons_in(&self.upright(), &pictures);
+        one_scale_upright_mask(&polygons, picture, width, height)
+    }
+
     fn mask(
         &self,
         arrangement: &Colouring,
@@ -827,10 +917,8 @@ impl WholeFace {
     ) -> Result<Mask> {
         let reading = self.read(arrangement, FACE_MASK)?;
         let count = reading.pictures.len();
-        let chosen = usize::try_from(picture)
-            .ok()
-            .filter(|&chosen| chosen < count)
-            .ok_or_else(|| Error::mask_picture(picture, count))?;
+        let chosen =
+            chosen_picture(picture, count).ok_or_else(|| Error::mask_picture(picture, count))?;
         check_size(width, height).map_err(|error| error.during(FACE_MASK))?;
         let firsts = self.first_edges(&reading.pictures);
         let styles = face_mask_styles(&reading.edges, &firsts);
@@ -845,6 +933,36 @@ impl WholeFace {
             height,
             MASK_GRID,
         ))
+    }
+
+    pub(crate) fn upright(&self) -> Upright {
+        let faces: Vec<_> = self
+            .kinds
+            .iter()
+            .map(|kind| UprightFace {
+                centre: kind.centre,
+                foot: kind.foot,
+                flat_angle: kind.turn,
+                sides: to_u32(kind.polygon.len()),
+            })
+            .collect();
+        Upright::new(self.geometry, self.pairings.clone(), &faces)
+    }
+
+    fn upright_polygons(&self, upright: &Upright) -> Vec<Vec<DVec2>> {
+        self.kinds
+            .iter()
+            .zip(upright.angles())
+            .map(|(kind, &angle)| flat_face(to_u32(kind.polygon.len()), angle, kind.radius))
+            .collect()
+    }
+
+    fn upright_polygons_in(&self, upright: &Upright, pictures: &[Picture]) -> Vec<Vec<DVec2>> {
+        let of_kinds = self.upright_polygons(upright);
+        let polygons = pictures.iter();
+        polygons
+            .map(|picture| of_kinds[picture.kind].clone())
+            .collect()
     }
 
     fn first_edges(&self, pictures: &[Picture]) -> Vec<usize> {
@@ -1021,6 +1139,46 @@ impl WholeFace {
     }
 }
 
+fn chosen_picture(picture: u32, count: usize) -> Option<usize> {
+    let chosen = usize::try_from(picture).ok()?;
+    (chosen < count).then_some(chosen)
+}
+
+fn one_scale_upright_mask(
+    polygons: &[Vec<DVec2>],
+    picture: u32,
+    width: u32,
+    height: u32,
+) -> Result<Vec<u8>> {
+    let one_scale = |polygons: &[Vec<DVec2>], chosen: usize| {
+        Placement::arrangement(polygons, width, height)[chosen]
+    };
+    upright_mask(polygons, picture, width, height, one_scale).map(|mask| mask.render())
+}
+
+fn upright_mask(
+    polygons: &[Vec<DVec2>],
+    picture: u32,
+    width: u32,
+    height: u32,
+    placement: impl FnOnce(&[Vec<DVec2>], usize) -> Placement,
+) -> Result<Mask> {
+    let count = polygons.len();
+    let chosen = chosen_picture(picture, count)
+        .ok_or_else(|| Error::upright_mask_picture(picture, count))?;
+    check_size(width, height).map_err(|error| error.during(FACE_MASK))?;
+    let polygon = &polygons[chosen];
+    Ok(Mask::new(
+        polygon,
+        placement(polygons, chosen),
+        &vec![EdgeStyle::UNPAIRED; polygon.len()],
+        Tick::Absent,
+        width,
+        height,
+        MASK_GRID,
+    ))
+}
+
 pub(crate) fn face_mask_styles(edges: &[EdgeMeeting], firsts: &[usize]) -> Vec<EdgeStyle> {
     let meetings: Vec<Vec<usize>> = edges
         .iter()
@@ -1038,10 +1196,11 @@ pub(crate) fn face_mask_styles(edges: &[EdgeMeeting], firsts: &[usize]) -> Vec<E
     seam_classes(&meetings, &turned)
 }
 
-/// A [`WholeFace`] with an arrangement and the picture that the faces of each
-/// of its orbits show.
+/// A [`WholeFace`] with the pictures that its faces show, as an arrangement
+/// says or upright.
 ///
-/// Build it with [`WholeFaceFill::new`] and render it as
+/// Build it with [`WholeFaceFill::new`] for an arrangement or with
+/// [`WholeFaceFill::upright`] and render it as
 /// [`Fill::WholeFace`](crate::Fill::WholeFace) with the domain of the whole
 /// face. The renderer draws the faces and their borders as a
 /// [`WythoffFill`](crate::WythoffFill) of the construction does. Inside a
@@ -1049,7 +1208,8 @@ pub(crate) fn face_mask_styles(edges: &[EdgeMeeting], firsts: &[usize]) -> Vec<E
 /// picture of the face type of the sample, by the map of that face type,
 /// followed by the turn or mirror of the element of its stabilizer that the
 /// side sequence of the fold selects in the arrangement, and by the turn of
-/// the face mask of the picture that it selects. A
+/// the face mask of the picture that it selects. For upright pictures, the
+/// turn of the face takes the place of that element. A
 /// [`Paint::Image`](crate::Paint::Image) is read where that point lies in the
 /// face mask of its picture at the size of the image, and a
 /// [`Paint::Placed`](crate::Paint::Placed) is moved there first, so an image
@@ -1093,12 +1253,60 @@ pub(crate) fn face_mask_styles(edges: &[EdgeMeeting], firsts: &[usize]) -> Vec<E
 #[derive(Clone, Debug, PartialEq)]
 pub struct WholeFaceFill {
     face: Box<WholeFace>,
-    arrangement: Colouring,
-    elements: Vec<Vec<(usize, DMat2)>>,
-    turns: Vec<DMat2>,
+    layout: Layout,
     polygons: Vec<Vec<DVec2>>,
     shown: Vec<Shown>,
     linear: Box<[f64; 256]>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+enum Layout {
+    Arranged(Arranged),
+    Upright {
+        upright: Upright,
+        arranged: Option<Box<Arranged>>,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct Arranged {
+    arrangement: Colouring,
+    elements: Vec<Vec<(usize, DMat2)>>,
+    turns: Vec<DMat2>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Start {
+    pub(crate) coset: u32,
+    pub(crate) line: Option<Line>,
+}
+
+impl Start {
+    pub(crate) const HOME: Self = Self {
+        coset: 0,
+        line: None,
+    };
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct FacePoint<'sides> {
+    pub(crate) start: Start,
+    pub(crate) face: usize,
+    pub(crate) sides: &'sides [u8],
+    pub(crate) point: DVec3,
+}
+
+fn shown_in(polygons: &[Vec<DVec2>], paints: Vec<Paint>) -> Result<Vec<Shown>> {
+    paints
+        .into_iter()
+        .enumerate()
+        .map(|(picture, paint)| {
+            Shown::of(paint, |image| {
+                let (width, height) = (image.width(), image.height());
+                Ok(Placement::arrangement(polygons, width, height)[picture])
+            })
+        })
+        .collect()
 }
 
 impl WholeFaceFill {
@@ -1114,49 +1322,128 @@ impl WholeFaceFill {
     /// [`ErrorKind::InvalidOption`](crate::ErrorKind::InvalidOption) when
     /// `paints` does not hold exactly one paint for each picture.
     pub fn new(face: WholeFace, arrangement: Colouring, paints: Vec<Paint>) -> Result<Self> {
-        let reading = face.read(&arrangement, WHOLE_FACE_FILL)?;
-        if paints.len() != reading.pictures.len() {
-            return Err(Error::paint_count(reading.pictures.len(), paints.len()));
-        }
-        let elements = reading
-            .elements
-            .iter()
-            .zip(&face.kinds)
-            .map(|(elements, kind)| {
-                elements
-                    .iter()
-                    .map(|element| (element.picture, kind.matrices[element.word]))
-                    .collect()
-            })
-            .collect();
-        let turns = reading
-            .pictures
-            .iter()
-            .map(|picture| {
-                let kind = &face.kinds[picture.kind];
-                DMat2::from_angle(face.picture_turn(kind, &picture.base) - kind.turn)
-            })
-            .collect();
-        let polygons = face.picture_polygons_of(&reading.pictures);
-        let shown = paints
-            .into_iter()
-            .enumerate()
-            .map(|(picture, paint)| {
-                Shown::of(paint, |image| {
-                    let (width, height) = (image.width(), image.height());
-                    Ok(Placement::arrangement(&polygons, width, height)[picture])
-                })
-            })
-            .collect::<Result<_>>()?;
+        let (arranged, pictures) = Arranged::new(&face, arrangement, paints.len())?;
+        let polygons = face.picture_polygons_of(&pictures);
+        Self::shown(face, Layout::Arranged(arranged), polygons, paints)
+    }
+
+    fn shown(
+        face: WholeFace,
+        layout: Layout,
+        polygons: Vec<Vec<DVec2>>,
+        paints: Vec<Paint>,
+    ) -> Result<Self> {
         Ok(Self {
             face: Box::new(face),
-            arrangement,
-            elements,
-            turns,
+            layout,
+            shown: shown_in(&polygons, paints)?,
             polygons,
-            shown,
             linear: Box::new(decode_table()),
         })
+    }
+
+    /// Returns the fill that shows one picture on every face of a type, never
+    /// mirrored, and turned as near to upright as the corners of the face
+    /// allow.
+    ///
+    /// Use this for one picture on every polygon, or one for each kind of
+    /// polygon, that should be easy to read. It needs no arrangement and no
+    /// search. The edges of neighbouring pictures do not match in general. For
+    /// edges that match, use [`WholeFaceFill::new`].
+    ///
+    /// The paints are in the order of [`WholeFace::face_types`], one for each
+    /// face type, and the number of a picture is the position of its face type
+    /// there. The first face of the first type shows its picture upright. That
+    /// direction is carried along a straight line to the centre of each other
+    /// face, and the picture there takes the turn nearest to it. A picture
+    /// halfway between two turns always takes the same one of them. In a
+    /// [ring](crate::HyperbolicModel::Ring), upright is the direction from the
+    /// middle line of the ring toward its outer circle. The pictures are fixed
+    /// to the tiling, so another [`View`](crate::View) moves them along.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use escher_domain::FundamentalDomain;
+    /// use escher_render::{
+    ///     Fill, Image, Paint, RenderOptions, Renderer, WholeFace, WholeFaceFill, Wythoff,
+    /// };
+    /// use escher_signature::Signature;
+    ///
+    /// let domain = FundamentalDomain::build(&"*732".parse::<Signature>()?)?;
+    /// let heptagons = WholeFace::new(&domain, Wythoff::new(&domain, [false, true, false])?)?;
+    /// let picture = Image::from_rgba8(1, 2, &[200, 0, 0, 255, 0, 0, 200, 255])?;
+    /// let fill = WholeFaceFill::upright(heptagons, vec![Paint::Image(picture)])?;
+    /// let options = RenderOptions::builder(Fill::WholeFace(fill)).size(32, 32).build()?;
+    /// let (_, stats) = Renderer::new(&domain, options)?.render();
+    /// assert_eq!(stats.unconverged(), 0);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns an error of kind
+    /// [`ErrorKind::InvalidOption`](crate::ErrorKind::InvalidOption) when the
+    /// number of paints is not the number of face types.
+    pub fn upright(face: WholeFace, paints: Vec<Paint>) -> Result<Self> {
+        let types = face.types.len();
+        if paints.len() != types {
+            return Err(Error::upright_paint_count(types, paints.len()));
+        }
+        let upright = face.upright();
+        let polygons = face.upright_polygons(&upright);
+        let layout = Layout::Upright {
+            upright,
+            arranged: None,
+        };
+        Self::shown(face, layout, polygons, paints)
+    }
+
+    /// Returns the fill that shows on every face the picture that the
+    /// arrangement gives it, but upright as
+    /// [`WholeFaceFill::upright`] does.
+    ///
+    /// Use this for several pictures on the faces of one type that should be
+    /// easy to read. The arrangement only says which face shows which picture:
+    /// how it turns and mirrors them does not count. The paints and the
+    /// numbers of the pictures are in the order of [`WholeFaceFill::new`]. The
+    /// masks come from [`WholeFace::render_upright_mask_in`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use escher_domain::FundamentalDomain;
+    /// use escher_group::{SearchBudget, free_classes_of_index};
+    /// use escher_render::{Colour, Paint, WholeFace, WholeFaceFill, Wythoff};
+    /// use escher_signature::Signature;
+    ///
+    /// let domain = FundamentalDomain::build(&"*442".parse::<Signature>()?)?;
+    /// let squares = WholeFace::new(&domain, Wythoff::new(&domain, [false, true, false])?)?;
+    /// let found = free_classes_of_index(
+    ///     squares.presentation(),
+    ///     squares.stabilizer(),
+    ///     2 * squares.index(),
+    ///     SearchBudget::DEFAULT,
+    /// )?;
+    /// let arrangement = found.list().first().ok_or("no arrangement")?.clone();
+    /// let paints = vec![Paint::Solid(Colour::BLACK), Paint::Solid(Colour::WHITE)];
+    /// let fill = WholeFaceFill::upright_in(squares, arrangement, paints)?;
+    /// assert_eq!(fill.picture_outline(0, 64, 64), fill.picture_outline(1, 64, 64));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`WholeFaceFill::new`].
+    pub fn upright_in(face: WholeFace, arrangement: Colouring, paints: Vec<Paint>) -> Result<Self> {
+        let (arranged, pictures) = Arranged::new(&face, arrangement, paints.len())?;
+        let upright = face.upright();
+        let polygons = face.upright_polygons_in(&upright, &pictures);
+        let layout = Layout::Upright {
+            upright,
+            arranged: Some(Box::new(arranged)),
+        };
+        Self::shown(face, layout, polygons, paints)
     }
 
     /// Returns the outline of the polygon through which the faces of a picture
@@ -1203,13 +1490,13 @@ impl WholeFaceFill {
     /// that fits an image of the given size to the faces of its own type, with
     /// the pictures counted from 0.
     ///
-    /// All pictures of an arrangement lie in their images at one scale, which
+    /// All pictures of a fill lie in their images at one scale, which
     /// fits the largest polygon, so a small polygon shows only the middle of
     /// its image. At the scale returned, the polygons with the same number of
     /// sides fill the image as far as every one of them fits. The scale is at
     /// most 1, and it is 1 for the pictures that set the common scale and thus
     /// for every picture of a regular tiling. Returns `None` for a picture
-    /// that the arrangement does not have and for an image without a pixel.
+    /// that the fill does not have and for an image without a pixel.
     ///
     /// # Examples
     ///
@@ -1246,13 +1533,14 @@ impl WholeFaceFill {
     /// Returns the mask of a picture, counted from 0, at the given size, at
     /// the scale of [`picture_fit`](Self::picture_fit).
     ///
-    /// It is the mask of [`WholeFace::render_mask`] with the polygon enlarged
-    /// about its centre by the inverse of that fit, and the border and the
-    /// tick as deep as there. A picture painted over it fills the faces when a
+    /// It is the mask of [`WholeFace::render_mask`], or for upright pictures of
+    /// [`WholeFace::render_upright_mask`] or
+    /// [`WholeFace::render_upright_mask_in`], with the polygon enlarged about its
+    /// centre by the inverse of that fit, and the border and the tick as deep
+    /// as there. A picture painted over it fills the faces when a
     /// [`PicturePlacement`](crate::PicturePlacement) scales it by the fit. No
     /// placement is smaller than 0.05, so the inverse of 0.05 is the largest
-    /// enlargement. Where the fit is 1, the pixels are those of
-    /// [`WholeFace::render_mask`].
+    /// enlargement. Where the fit is 1, the pixels are those of that mask.
     ///
     /// # Examples
     ///
@@ -1285,8 +1573,8 @@ impl WholeFaceFill {
     ///
     /// Returns an error of kind
     /// [`ErrorKind::InvalidOption`](crate::ErrorKind::InvalidOption) for a
-    /// picture at or above the number of pictures of the arrangement, and then
-    /// the errors of
+    /// picture at or above the number of pictures of the fill, and then the
+    /// errors of
     /// [`RenderOptionsBuilder::size`](crate::RenderOptionsBuilder::size) for
     /// the size, with their kinds.
     pub fn picture_mask(&self, picture: u32, width: u32, height: u32) -> Result<Mask> {
@@ -1295,55 +1583,73 @@ impl WholeFaceFill {
             Placement::arrangement(polygons, width, height)[chosen]
                 .magnified(1.0 / fit.max(SMALLEST_SCALE))
         };
-        self.face
-            .mask(&self.arrangement, picture, width, height, fitted)
+        match &self.layout {
+            Layout::Arranged(arranged) => {
+                self.face
+                    .mask(&arranged.arrangement, picture, width, height, fitted)
+            }
+            Layout::Upright { .. } => upright_mask(&self.polygons, picture, width, height, fitted),
+        }
     }
 
-    pub(crate) fn table(&self) -> &CosetTable {
-        self.arrangement.table()
+    pub(crate) fn table(&self) -> Option<&CosetTable> {
+        self.arranged().map(|arranged| arranged.arrangement.table())
+    }
+
+    fn arranged(&self) -> Option<&Arranged> {
+        match &self.layout {
+            Layout::Arranged(arranged) => Some(arranged),
+            Layout::Upright { arranged, .. } => arranged.as_deref(),
+        }
     }
 
     pub(crate) fn wythoff(&self) -> &Wythoff {
         &self.face.wythoff
     }
 
-    #[expect(
-        clippy::expect_used,
-        reason = "the renderer uses a whole-face fill only with a domain of its construction, whose sides are the generators of the table and whose face types are those of the fill, and the fill holds a picture and a matrix for each coset and face type"
-    )]
     pub(crate) fn picture(
         &self,
-        first_coset: u32,
-        face: usize,
-        sides: &[u8],
-        point: DVec3,
+        place: FacePoint<'_>,
+        last: &mut LastTurn,
     ) -> (usize, Option<DVec2>) {
-        let table = self.arrangement.table();
-        let &(picture, matrix) = sides
-            .iter()
-            .try_fold(first_coset, |coset, &side| {
-                table.image(coset, Letter::generator(side))
+        let (picture, element) = self.held(place);
+        (picture, self.turned(place, (picture, element), last))
+    }
+
+    fn held(&self, place: FacePoint<'_>) -> (usize, DMat2) {
+        self.arranged()
+            .map_or((place.face, DMat2::IDENTITY), |arranged| {
+                arranged.held(place.start.coset, place.face, place.sides)
             })
-            .and_then(|coset| usize::try_from(coset).ok())
-            .and_then(|coset| self.elements.get(face)?.get(coset))
-            .expect("internal error: every side sequence of the domain of a whole-face fill reaches a coset");
-        let flat = self.face.kinds[face]
-            .map
-            .and_then(|matrix| projected(matrix, point))
-            .map(|flat| self.turns[picture] * (matrix * flat));
-        (picture, flat)
+    }
+
+    fn flat(&self, place: FacePoint<'_>) -> Option<DVec2> {
+        let map = self.face.kinds[place.face].map?;
+        projected(map, place.point)
+    }
+
+    fn turned(
+        &self,
+        place: FacePoint<'_>,
+        (picture, element): (usize, DMat2),
+        last: &mut LastTurn,
+    ) -> Option<DVec2> {
+        let flat = self.flat(place)?;
+        Some(match &self.layout {
+            Layout::Arranged(arranged) => arranged.turns[picture] * (element * flat),
+            Layout::Upright { upright, .. } => {
+                upright.turn(place.face, place.sides, place.start.line, last) * flat
+            }
+        })
     }
 
     pub(crate) fn position(
         &self,
-        first_coset: u32,
-        face: usize,
-        sides: &[u8],
-        point: DVec3,
+        place: FacePoint<'_>,
         width: u32,
         height: u32,
     ) -> (usize, Option<DVec2>) {
-        let (picture, flat) = self.picture(first_coset, face, sides, point);
+        let (picture, flat) = self.picture(place, &mut LastTurn::default());
         let position = flat.and_then(|flat| {
             Placement::arrangement(&self.polygons, width, height)[picture].relative(flat)
         });
@@ -1352,17 +1658,72 @@ impl WholeFaceFill {
 
     pub(crate) fn value(
         &self,
-        first_coset: u32,
-        face: usize,
-        sides: &[u8],
-        point: DVec3,
+        place: FacePoint<'_>,
+        last: &mut LastTurn,
         background: Colour,
     ) -> Colour {
-        let (picture, flat) = self.picture(first_coset, face, sides, point);
-        match &self.shown[picture] {
-            Shown::Solid(colour) => flat.map_or(background, |_| *colour),
-            Shown::Texture(texture) => texture.value(flat, background, &self.linear),
+        let held = self.held(place);
+        match &self.shown[held.0] {
+            Shown::Solid(colour) => self.flat(place).map_or(background, |_| *colour),
+            Shown::Texture(texture) => {
+                texture.value(self.turned(place, held, last), background, &self.linear)
+            }
         }
+    }
+}
+
+impl Arranged {
+    fn new(
+        face: &WholeFace,
+        arrangement: Colouring,
+        paints: usize,
+    ) -> Result<(Self, Vec<Picture>)> {
+        let Reading {
+            pictures, elements, ..
+        } = face.read(&arrangement, WHOLE_FACE_FILL)?;
+        if paints != pictures.len() {
+            return Err(Error::paint_count(pictures.len(), paints));
+        }
+        let elements = elements
+            .iter()
+            .zip(&face.kinds)
+            .map(|(elements, kind)| {
+                elements
+                    .iter()
+                    .map(|element| (element.picture, kind.matrices[element.word]))
+                    .collect()
+            })
+            .collect();
+        let turns = pictures
+            .iter()
+            .map(|picture| {
+                let kind = &face.kinds[picture.kind];
+                DMat2::from_angle(face.picture_turn(kind, &picture.base) - kind.turn)
+            })
+            .collect();
+        let arranged = Self {
+            arrangement,
+            elements,
+            turns,
+        };
+        Ok((arranged, pictures))
+    }
+
+    #[expect(
+        clippy::expect_used,
+        reason = "the renderer uses a whole-face fill only with a domain of its construction, whose sides are the generators of the table and whose face types are those of the fill, and the fill holds a picture and a matrix for each coset and face type"
+    )]
+    fn held(&self, first_coset: u32, face: usize, sides: &[u8]) -> (usize, DMat2) {
+        let table = self.arrangement.table();
+        let &held = sides
+            .iter()
+            .try_fold(first_coset, |coset, &side| {
+                table.image(coset, Letter::generator(side))
+            })
+            .and_then(|coset| usize::try_from(coset).ok())
+            .and_then(|coset| self.elements.get(face)?.get(coset))
+            .expect("internal error: every side sequence of the domain of a whole-face fill reaches a coset");
+        held
     }
 }
 
@@ -1385,6 +1746,25 @@ pub(crate) const WHOLE_FACE_SET: [(&str, [bool; 3]); 16] = [
     ("*542", crate::golden_images::DUAL),
     ("*642", crate::golden_images::DUAL),
 ];
+
+#[cfg(test)]
+impl<'sides> FacePoint<'sides> {
+    pub(crate) const fn of(face: usize, sides: &'sides [u8], point: DVec3) -> Self {
+        Self {
+            start: Start::HOME,
+            face,
+            sides,
+            point,
+        }
+    }
+}
+
+#[cfg(test)]
+impl WholeFaceFill {
+    fn arrangement(&self) -> Option<&Colouring> {
+        self.arranged().map(|arranged| &arranged.arrangement)
+    }
+}
 
 #[cfg(test)]
 impl Reading {
@@ -1431,7 +1811,7 @@ mod tests {
     use glam::{DVec2, DVec3};
 
     use super::{
-        EDGE_PAIRING, EdgeMeeting, Element, PICTURE_COUNTS, WHOLE_FACE_SET, WholeFace,
+        EDGE_PAIRING, EdgeMeeting, Element, FacePoint, PICTURE_COUNTS, WHOLE_FACE_SET, WholeFace,
         WholeFaceFill,
     };
     use crate::colour::Fill;
@@ -1455,6 +1835,7 @@ mod tests {
     };
     use crate::renderer::Renderer;
     use crate::texture::{PicturePlacement, Shown};
+    use crate::upright::LastTurn;
     use crate::wythoff::Wythoff;
 
     const DISTINCT: f64 = 1e-6;
@@ -2113,7 +2494,12 @@ mod tests {
 
     fn folded_value(fill: &WholeFaceFill, domain: &FundamentalDomain, point: DVec3) -> [f64; 3] {
         let (sides, folded) = folded(domain, point);
-        fill.value(0, 0, &sides, folded, Colour::WHITE).linear()
+        fill.value(
+            FacePoint::of(0, &sides, folded),
+            &mut LastTurn::default(),
+            Colour::WHITE,
+        )
+        .linear()
     }
 
     fn stated_marks(edges: &[EdgeMeeting], order: usize) -> Vec<[bool; 2]> {
@@ -2495,8 +2881,10 @@ mod tests {
         ] {
             let mut fill = whole_face_fill(face.clone(), arrangement.clone(), vec![paint]);
             fill.face.kinds[0].map = None;
-            assert_eq!(fill.value(0, 0, &[], domain.centre(), background), expected);
-            assert_eq!(fill.position(0, 0, &[], domain.centre(), 4, 3), (0, None));
+            let place = FacePoint::of(0, &[], domain.centre());
+            let value = fill.value(place, &mut LastTurn::default(), background);
+            assert_eq!(value, expected);
+            assert_eq!(fill.position(place, 4, 3), (0, None));
         }
     }
 
@@ -2519,14 +2907,17 @@ mod tests {
             let Fill::WholeFace(fill) = &options.fill else {
                 panic!("{} has no whole-face fill", image.golden.file);
             };
+            let arrangement = fill
+                .arrangement()
+                .unwrap_or_else(|| panic!("{} has no arrangement", image.golden.file));
             assert_eq!(
-                fill.arrangement.id().to_string(),
+                arrangement.id().to_string(),
                 image.arrangement,
                 "{}",
                 image.golden.file
             );
             assert_eq!(
-                several_firsts(&fill.face, &fill.arrangement).len(),
+                several_firsts(&fill.face, arrangement).len(),
                 usize::try_from(image.pictures).unwrap_or(0),
                 "{}",
                 image.golden.file
@@ -3242,7 +3633,8 @@ mod tests {
                     let moved = apply(&matrix, &centre);
                     let point = DVec3::from_array(moved.map(|value| reference.approximate(&value)));
                     let (sides, folded) = folded(&scene.domain, point);
-                    let (shown, at) = fill.picture(0, 0, &sides, folded);
+                    let (shown, at) =
+                        fill.picture(FacePoint::of(0, &sides, folded), &mut LastTurn::default());
                     let at = at.unwrap_or_else(|| panic!("{name}: picture {picture} has no point"));
                     assert_eq!(shown, picture, "{name}");
                     let direction = picture_direction(&scene.domain, scene.corner, &matrix);
@@ -3279,7 +3671,9 @@ mod several_tests {
         EdgeValues, SEAM_IMAGE, SEAM_STEP, SEAM_TOLERANCE, assert_mask_marks, edge_point,
         edge_values, folded, on_surface_f64,
     };
-    use super::{EDGE_PAIRING, EdgeMeeting, Element, PICTURE_COUNTS, WHOLE_FACE_SET, WholeFace};
+    use super::{
+        EDGE_PAIRING, EdgeMeeting, Element, FacePoint, PICTURE_COUNTS, WHOLE_FACE_SET, WholeFace,
+    };
     use crate::colour::{Colour, Paint};
     use crate::golden_images::{
         ExactType, MIRRORED_BETWEEN_TYPES, SEVERAL_SET, TypeRule, arrangements_with, exact_wythoff,
@@ -3291,6 +3685,7 @@ mod several_tests {
         ExactPlacement, ExactWythoff, Flat, Measure, direction_toward, flat_apply, oriented,
         region_face,
     };
+    use crate::upright::LastTurn;
 
     const INDEX_84_ARRANGEMENTS: usize = 12;
 
@@ -4739,8 +5134,12 @@ mod several_tests {
                     let [inside, outside] = [step(SEAM_STEP), step(-SEAM_STEP)].map(|point| {
                         let (sides, folded) = folded(&domain, point);
                         let face_type = fill.wythoff().face_of(folded);
-                        fill.value(0, face_type, &sides, folded, Colour::WHITE)
-                            .linear()
+                        fill.value(
+                            FacePoint::of(face_type, &sides, folded),
+                            &mut LastTurn::default(),
+                            Colour::WHITE,
+                        )
+                        .linear()
                     });
                     let wanted_inside = expectations[picture].at(edge, quarter, true);
                     let wanted_outside = expectations[other].at(partner, quarter, !turned);

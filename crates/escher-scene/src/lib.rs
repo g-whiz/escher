@@ -18,9 +18,12 @@
 //! of a triangle, [`wythoff_fill`] gives each kind of polygon a colour.
 //! [`whole_face`], [`picture_count`], and [`whole_face_fill`] put pictures on
 //! the polygons, and [`arrangement_indices`] and [`arrangements_of_index`]
-//! list the ways to do so. [`PolygonTiling`] lists the tilings by
-//! polygons that a domain offers, lists the arrangements of each, and finds
-//! the one to use when the user has chosen none. [`table_entries`] and
+//! list the ways to do so, of which [`is_valid_arrangement`] tells the ones to
+//! offer. An [`ArrangementChoice`] names one, or upright pictures.
+//! [`PolygonTiling`] lists the tilings by polygons that a domain offers. For
+//! each, [`PolygonTiling::upright_fill`] draws the pictures of a user who has
+//! chosen no arrangement, and [`PolygonTiling::colourings`] lists the
+//! [colourings](PolygonColouring) to choose from. [`table_entries`] and
 //! [`find_by_table`] store a found colouring or arrangement and find it again.
 //!
 //! The crate starts no threads and opens no files. Its [`Error`] holds the
@@ -58,6 +61,7 @@ mod colour;
 mod colouring;
 mod error;
 mod faces;
+mod polygon_colourings;
 mod polygons;
 mod table;
 
@@ -65,30 +69,34 @@ pub use colour::{MOST_DEFAULT_COLOURS, colour_text, default_colours, parse_colou
 pub use colouring::{COLOURING_SET, ChosenColouring, ColouringChoice, colourings_with};
 pub use error::{Error, ErrorKind, Result};
 pub use faces::{
-    Picture, Pictures, arrangement_indices, arrangements_of_index, picture_count,
-    resolve_arrangement, whole_face, whole_face_fill, wythoff_fill,
+    ArrangementChoice, Picture, Pictures, arrangement_indices, arrangements_of_index,
+    is_valid_arrangement, picture_count, resolve_arrangement, whole_face, whole_face_fill,
+    wythoff_fill,
 };
-pub use polygons::{PictureRefusal, PolygonArrangement, PolygonTiling};
+pub use polygon_colourings::{PolygonColouring, PolygonColourings};
+pub use polygons::{PolygonArrangement, PolygonTiling};
 pub use table::{find_by_table, table_entries};
 
 #[cfg(test)]
 mod tests {
     use super::{
-        ChosenColouring, ColouringChoice, Error, ErrorKind, Picture, PictureRefusal, Pictures,
-        PolygonArrangement, PolygonTiling,
+        ArrangementChoice, ChosenColouring, ColouringChoice, Error, ErrorKind, Picture, Pictures,
+        PolygonArrangement, PolygonColouring, PolygonColourings, PolygonTiling,
     };
 
     fn assert_auto_traits<T: Send + Sync + 'static>() {}
 
     #[test]
     fn public_types_are_send_sync_and_static() {
+        assert_auto_traits::<ArrangementChoice>();
         assert_auto_traits::<ChosenColouring>();
         assert_auto_traits::<ColouringChoice>();
         assert_auto_traits::<PolygonArrangement>();
         assert_auto_traits::<Error>();
         assert_auto_traits::<ErrorKind>();
         assert_auto_traits::<Picture>();
-        assert_auto_traits::<PictureRefusal>();
+        assert_auto_traits::<PolygonColouring>();
+        assert_auto_traits::<PolygonColourings>();
         assert_auto_traits::<Pictures>();
         assert_auto_traits::<PolygonTiling>();
     }

@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Status | Draft |
-| Date | 2026-12-24 |
+| Date | 2026-12-27 |
 | Applies to | The choice of the polygons that the Escher renderer colours, and the computation of their colours and of the available numbers of colours |
 
 ## Abstract
@@ -1830,6 +1830,17 @@ Each item below is a candidate statement that needs a source or a machine-checke
 54. The meetings between face types: that half an edge of the face at corner $k$ on an active side $j$ is also half an edge of the face at the other corner $c$ of side $j$ in the same copy of the triangle when $c$ has a face, and lies on the other side through $c$ when it has none, and that the meetings read so from a coset table, with their flags, form an involution (Section 5.10.4, statement 4). No source read states it. The nearest statements are the perpendicular from the generator point to side $j$ as the line between the faces of the two corners of side $j$, which two shaders state and no paper does (Section 10.6.3, item 11), the digon that drops out at a corner of order 2 [HAREL1993, p. 9], and item 51, which records the meetings of one kind of polygon. The project records it as `UNV-55` of `docs/design/poc-plan.md`. Would close it: a source that treats the side pairing of a fundamental domain made of several polygons of different kinds for a group with orientation-reversing elements, or Lean.
 55. The point of a sample with several face types: that a point $g x$ with $x$ in the region of the face type $k$ lies in $g P_k$ and shows the point $h_X w x$ of the face $h_X P_k$ when $Sg = S h_X w$ with $w \in G_k$ (Section 5.10.4, statement 5). No source read states it. Item 52 records the case of one kind of polygon, and item 46 the composition of a face from the images of its region. The project records it as `UNV-56` of `docs/design/poc-plan.md`. Would close it: a source that states it, or Lean.
 56. Markings of a triangle with two corners of equal order: that two patterns of active mirrors that an exchange of these corners carries into each other give the same tiling up to an isometry, in the three geometries. No source read states it. Two statements come near. On the sphere, the order of the numbers on one side of the bar of a Wythoff symbol does not matter [CLM1954, pp. 406-408] (Section 10.1), which says nothing about an exchange across the bar. Triangles with the same angles are congruent in the hyperbolic plane (Section 4.2 of `docs/research/export-and-animation.md`) and, as an exercise, on the sphere (Section 11.3 of `docs/research/geometry-models.md`). Neither covers the Euclidean plane. The statement also rests on the uniqueness of the generator point (item 30). The project records it as `UNV-60` of `docs/design/poc-plan.md`. Would close it: a source that states it, or Lean.
+57. The turn of an upright picture: that the rule of Section 5.44 of `docs/design/render.md` gives every point of a polygon the same one of its turns, whichever element of the group carries the reference polygon there, and that upright measured from the line of a ring does not change under a translation along that line. No source read states either. A measurement by this project sampled polygons of 14 tilings in the three geometries and found no wrong turn up to the hyperbolic distance 14.4. The committed tests of `escher-render` sample fewer polygons, and also turns in rings. For the hexagons of `*632` and the squares of `*442`, the rule gave the arrangements by translations `12g` and `8n`. The rule took 1.4 to 2.7 times as long as an arrangement on one thread. The project records it as `UNV-70` of `docs/design/poc-plan.md`. Would close it: a source that states it, or Lean.
+58. Equal colourings of the polygons by different subgroups: that two arrangements colour the polygons alike, up to a symmetry of the group $G$ and a renaming of the pictures, exactly when the least tables of Section 6.4 of `docs/design/scene.md` are equal. No source read states it. The equivalence of two colourings under $G$ is that of Felix and Loquias (Section 3.2), and no source read computes it from coset tables. A prototype counted, up to 12 pictures, the arrangements, those in which no edge meets the same picture, and the colourings among these:
+
+    | Polygons | Arrangements | No equal neighbours | Colourings |
+    | --- | --- | --- | --- |
+    | Hexagons of `*632` | 66 | 8 | 5 |
+    | Triangles of `*632` | 169 | 32 | 26 |
+    | Squares of `*442` | 307 | 65 | 42 |
+    | Heptagons of `*732` | 84 | 0 | 0 |
+
+    The heptagons have at most 4 pictures within the index limit of 64. The project records it as `UNV-71` of `docs/design/poc-plan.md`. Would close it: a source that states it, or Lean.
 
 ### 14.2. Claims Resting on Secondary Sources or Inference
 

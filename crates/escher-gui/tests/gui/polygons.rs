@@ -42,13 +42,13 @@ fn picture_covers_whole_polygons_and_returns_to_the_basic_tiles() {
             ]
     });
     fixture.click(fixture.middle_of("Triangles {3,7}"));
-    fixture.wait("the arrangement", |window| {
-        window.get_summary() == "*732, hyperbolic plane, {3,7}, 3 pictures"
-    });
+    assert_eq!(
+        fixture.window().get_summary(),
+        "*732, hyperbolic plane, {3,7}, 1 picture"
+    );
     let colour = [200, 30, 40];
     let path = saved("polygon.png", colour);
     fixture.activate("Close");
-    fixture.click(fixture.middle_of("Tile C"));
     fixture.type_into(PATH, &path.to_string_lossy());
     fixture.wait("the picture", |window| shows(window, colour));
     fixture.click(fixture.middle_of("Tiling"));
@@ -57,10 +57,7 @@ fn picture_covers_whole_polygons_and_returns_to_the_basic_tiles() {
     fixture.wait("the squares", |window| {
         window.get_summary() == "*442, plane, {4,4}, 1 picture"
     });
-    assert_eq!(
-        texts(&fixture),
-        ["Plain colour", "No place on these polygons"]
-    );
+    assert_eq!(texts(&fixture), ["polygon.png"]);
     fixture.activate("Tiles");
     assert_eq!(
         choices(&fixture),
@@ -74,10 +71,7 @@ fn picture_covers_whole_polygons_and_returns_to_the_basic_tiles() {
     fixture.wait("the basic tiles", |window| {
         window.get_summary() == "*442, plane, 2 colours"
     });
-    assert_eq!(
-        texts(&fixture),
-        ["Plain colour", "Plain colour", "No place in this symmetry"]
-    );
+    assert_eq!(texts(&fixture), ["polygon.png", "Plain colour"]);
     fixture.enter("732");
     fixture.wait("a symmetry without polygons", |window| {
         window.get_summary() == "732, hyperbolic plane, 1 colour"
@@ -103,10 +97,11 @@ fn polygons_of_several_kinds_take_plain_colours_or_pictures() {
     assert!(headings.any(|element| element.accessible_role() == Some(AccessibleRole::Text)));
     assert!(!has(fixture.window(), "Pictures"));
     fixture.click(fixture.middle_of("Hexagons and triangles"));
-    fixture.wait("the arrangement", |window| {
-        window.get_summary() == "*632, plane, hexagons and triangles, 3 pictures"
-    });
-    assert_eq!(kinds(&fixture), ["Hexagons", "Triangles", "Triangles"]);
+    assert_eq!(
+        fixture.window().get_summary(),
+        "*632, plane, hexagons and triangles, 2 pictures"
+    );
+    assert_eq!(kinds(&fixture), ["Hexagons", "Triangles"]);
     let is_chosen = |label| fixture.element(label).accessible_checked() == Some(true);
     assert!(is_chosen("Pictures") && !is_chosen("Plain colours"));
     fixture.click(fixture.middle_of("Plain colours"));
@@ -116,21 +111,17 @@ fn polygons_of_several_kinds_take_plain_colours_or_pictures() {
     assert!(is_chosen("Plain colours") && !is_chosen("Pictures"));
     assert_eq!(kinds(&fixture), ["Hexagons", "Triangles"]);
     fixture.enter("*732");
-    fixture.wait("the default arrangement", |window| {
-        window.get_summary() == "*732, hyperbolic plane, heptagons and triangles, 10 pictures"
+    fixture.wait("the upright pictures", |window| {
+        window.get_summary() == "*732, hyperbolic plane, heptagons and triangles, 2 pictures"
     });
     fixture.click(fixture.middle_of("14-gons, hexagons, and squares"));
-    fixture.wait("the plain colours", |window| {
-        window.get_summary() == "*732, hyperbolic plane, 14-gons, hexagons, and squares, 3 colours"
-    });
     assert_eq!(
-        fixture.element("Pictures").accessible_enabled(),
-        Some(false)
+        fixture.window().get_summary(),
+        "*732, hyperbolic plane, 14-gons, hexagons, and squares, 3 pictures"
     );
+    assert!(is_chosen("Pictures") && fixture.is_enabled("Pictures"));
     assert!(has(
         fixture.window(),
-        "These polygons take plain colours only. They would need at least 41 different pictures, and Escher offers up to 12."
+        "Escher finds no other colouring here in which equal pictures never touch."
     ));
-    fixture.click(fixture.middle_of("Pictures"));
-    assert!(is_chosen("Plain colours"));
 }

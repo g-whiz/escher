@@ -1,8 +1,9 @@
-use escher_group::SearchBudget;
+use escher_group::{ColouringId, SearchBudget};
 use escher_render::{FaceType, Paint};
 use escher_scene::{
-    ErrorKind, PictureRefusal, PolygonArrangement, PolygonTiling, arrangements_of_index,
-    default_colours, whole_face, whole_face_fill,
+    ArrangementChoice, ErrorKind, PolygonArrangement, PolygonColouring, PolygonColourings,
+    PolygonTiling, arrangements_of_index, default_colours, picture_count, whole_face,
+    whole_face_fill,
 };
 
 use crate::common::{budget, domain, kind_of};
@@ -15,16 +16,23 @@ fn names(signature: &str) -> Vec<String> {
     tilings(signature).iter().map(ToString::to_string).collect()
 }
 
-fn default_of(
-    signature: &str,
-    name: &str,
-    budget: SearchBudget,
-) -> Result<PolygonArrangement, ErrorKind> {
-    let tiling = tilings(signature)
+fn tiling(signature: &str, name: &str) -> PolygonTiling {
+    tilings(signature)
         .into_iter()
         .find(|tiling| tiling.to_string() == name)
-        .expect("the signature has the tiling");
-    kind_of(tiling.default_arrangement(budget))
+        .expect("the signature has the tiling")
+}
+
+fn colourings(signature: &str, name: &str, pictures: u32) -> PolygonColourings {
+    let found = tiling(signature, name).colourings(pictures, SearchBudget::DEFAULT);
+    let found = found.expect("the search runs");
+    assert!(found.is_complete(), "{signature} {name} {pictures}");
+    found
+}
+
+fn turning_ids(colouring: &PolygonColouring) -> Vec<String> {
+    let turnings = colouring.turnings().iter();
+    turnings.map(|turning| turning.id().to_string()).collect()
 }
 
 fn paints(count: u32) -> Vec<Paint> {
@@ -109,11 +117,20 @@ fn the_listed_tiling_stands_for_the_marks_that_an_exchange_carries_into_its_own(
 }
 
 #[test]
-fn all_leaves_out_regular_polygons_with_more_than_32_sides() {
-    assert_eq!(regular_names("*(32)32"), ["{32,3}", "{3,32}"]);
-    assert_eq!(regular_names("*(33)32"), ["{3,33}"]);
-    assert_eq!(regular_names("*(33)(33)2"), [""; 0]);
-    assert_eq!(names("*(33)(33)2"), ["001", "011", "110", "111"]);
+fn all_lists_regular_polygons_with_any_number_of_sides() {
+    assert_eq!(regular_names("*(33)32"), ["{33,3}", "{3,33}"]);
+    assert_eq!(regular_names("*(33)(33)2"), ["{33,33}"]);
+    assert_eq!(regular_names("*(100)32"), ["{100,3}", "{3,100}"]);
+}
+
+#[test]
+fn polygons_with_too_many_sides_for_a_search_offer_the_upright_pictures_only() {
+    let domain = domain("*(33)32");
+    let tilings = PolygonTiling::all(&domain).expect("the tilings are listed");
+    assert_eq!(tilings[0].picture_counts(), [1]);
+    let found = tilings[0].colourings(1, SearchBudget::DEFAULT);
+    let found = found.expect("nothing is searched");
+    assert!(found.is_complete() && found.list().is_empty());
 }
 
 #[test]
@@ -170,104 +187,150 @@ fn the_kinds_and_marks_are_those_of_the_polygons() {
 }
 
 #[test]
-fn a_tiling_takes_pictures_when_few_enough_can_cover_it() {
-    let too_many = |fewest| Some(PictureRefusal::TooManyPictures { fewest, most: 12 });
-    for (signature, name, refusal) in [
-        ("*732", "{7,3}", None),
-        ("*632", "001", None),
-        ("*632", "111", None),
-        ("*642", "111", None),
-        ("*732", "111", too_many(41)),
-        ("*532", "111", too_many(31)),
-        ("*(50)(50)2", "001", Some(PictureRefusal::TooManySides)),
-        ("*(50)(50)2", "110", too_many(27)),
+fn upright_pictures_need_one_paint_for_each_kind_on_every_tiling() {
+    for (signature, name, expected) in [
+        ("*732", "{7,3}", ["A"].as_slice()),
+        ("*(100)32", "{100,3}", &["A"]),
+        ("*732", "101", &["0A", "1A"]),
+        ("*332", "110", &["0A", "1A", "2A"]),
+        ("*(50)(50)2", "111", &["0A", "1A", "2A"]),
     ] {
-        let tilings = tilings(signature);
-        let tiling = tilings.iter().find(|tiling| tiling.to_string() == name);
-        let tiling = tiling.expect("the signature has the tiling");
+        let tiling = tiling(signature, name);
+        let pictures = tiling.upright_pictures();
+        let list = pictures.list();
+        let names: Vec<_> = list.iter().map(escher_scene::Picture::name).collect();
+        assert_eq!(names, expected, "{signature} {name}");
+        let count = pictures.count();
+        assert_eq!(tiling.picture_counts().first(), Some(&count));
+        let fill = kind_of(tiling.upright_fill(paints(count)));
+        let face = whole_face(&domain(signature), tiling.marks()).expect("the polygons exist");
+        let expected = whole_face_fill(face, ArrangementChoice::Upright, paints(count), budget(1));
+        assert_eq!(fill, kind_of(expected), "{signature} {name}");
         assert_eq!(
-            (tiling.picture_refusal(), tiling.takes_pictures()),
-            (refusal, refusal.is_none()),
-            "{signature} {name}"
-        );
-        let refused = Some(ErrorKind::NoArrangement { max_pictures: 0 });
-        assert!(refusal.is_none() || default_of(signature, name, budget(1)).err() == refused);
-    }
-}
-
-#[test]
-fn default_arrangement_needs_few_pictures_and_turns_every_neighbour_where_it_can() {
-    for (signature, name, pictures, id) in [
-        ("*442", "{4,4}", 1, "8h"),
-        ("*632", "{6,3}", 1, "12a"),
-        ("*632", "{3,6}", 1, "6d"),
-        ("*332", "{3,3}", 1, "6a"),
-        ("*432", "{4,3}", 1, "8a"),
-        ("*432", "{3,4}", 1, "6d"),
-        ("*532", "{5,3}", 1, "10a"),
-        ("*532", "{3,5}", 2, "12a"),
-        ("*732", "{7,3}", 1, "14a"),
-        ("*732", "{3,7}", 3, "18a"),
-        ("*832", "{8,3}", 1, "16a"),
-        ("*542", "{5,4}", 1, "10j"),
-        ("*542", "{4,5}", 3, "24a"),
-        ("*642", "{6,4}", 1, "12x"),
-        ("*642", "{4,6}", 1, "8e"),
-        ("*632", "001", 3, "12a"),
-        ("*632", "111", 6, "12c"),
-        ("*442", "001", 2, "8a"),
-        ("*442", "111", 4, "8b"),
-        ("*532", "101", 8, "30a"),
-        ("*732", "001", 10, "42a"),
-    ] {
-        let found = default_of(signature, name, SearchBudget::DEFAULT)
-            .expect("the tiling has an arrangement");
-        assert_eq!(
-            (found.pictures().count(), found.id().to_string().as_str()),
-            (pictures, id),
-            "{name}"
+            kind_of(tiling.upright_fill(paints(count + 1))),
+            Err(ErrorKind::PaintCount {
+                needed: count,
+                given: paints(count + 1).len()
+            })
         );
     }
 }
 
 #[test]
-fn default_arrangement_names_the_number_of_pictures_at_which_a_search_stops() {
-    for (signature, name, steps, pictures) in [
-        ("*(20)32", "{20,3}", 1 << 16, 1),
-        ("*(31)32", "{31,3}", 1 << 16, 1),
-        ("*(31)32", "{3,31}", 1 << 16, 2),
-        ("*732", "{7,3}", 1, 1),
+fn as_many_pictures_as_kinds_have_one_colouring_with_every_arrangement_as_a_turning() {
+    for (signature, name, expected) in [
+        (
+            "*632",
+            "{6,3}",
+            ["12a", "12b", "12c", "12d", "12e", "12f", "12g"].as_slice(),
+        ),
+        ("*732", "{7,3}", &["14a", "14b", "14c"]),
+        ("*532", "{5,3}", &["10a"]),
+        ("*532", "{3,5}", &[]),
+        ("*632", "101", &[]),
+        ("*732", "111", &[]),
+        ("*(100)32", "{100,3}", &[]),
     ] {
-        assert_eq!(
-            default_of(signature, name, budget(steps)).err(),
-            Some(ErrorKind::DefaultArrangementSearchStopped { pictures }),
-            "{name}"
-        );
+        let kinds = tiling(signature, name).upright_pictures().count();
+        let found = colourings(signature, name, kinds);
+        let ids: Vec<_> = found.list().iter().map(turning_ids).collect();
+        if expected.is_empty() {
+            assert_eq!(ids, [[""; 0]; 0], "{signature} {name}");
+        } else {
+            assert_eq!(ids, [expected], "{signature} {name}");
+        }
     }
 }
 
 #[test]
-fn default_arrangement_tells_that_none_exists_among_the_numbers_of_default_colours() {
-    let found = default_of("*332", "110", SearchBudget::DEFAULT);
+fn colourings_keep_equal_pictures_apart_and_count_the_turnings_as_one() {
+    let counts = |signature, name, numbers: &[u32]| -> Vec<(usize, usize)> {
+        numbers
+            .iter()
+            .map(|&pictures| {
+                let found = colourings(signature, name, pictures);
+                let turnings = found.list().iter().map(|one| one.turnings().len());
+                (turnings.sum(), found.list().len())
+            })
+            .collect()
+    };
     assert_eq!(
-        found.err(),
-        Some(ErrorKind::NoArrangement { max_pictures: 7 })
+        counts("*442", "{4,4}", &[2, 3, 4, 5, 6, 7, 8]),
+        [(6, 1), (2, 1), (13, 8), (3, 2), (16, 11), (3, 2), (22, 17)]
     );
+    assert_eq!(counts("*632", "{6,3}", &[2, 3]), [(0, 0), (2, 1)]);
+    assert_eq!(counts("*632", "{3,6}", &[2]), [(3, 1)]);
+    assert_eq!(counts("*732", "{7,3}", &[2, 3, 4]), [(0, 0); 3]);
+}
+
+#[test]
+fn turnings_are_valid_and_in_the_order_of_their_ids() {
+    for (signature, name, pictures) in [
+        ("*632", "{6,3}", 1),
+        ("*442", "{4,4}", 2),
+        ("*442", "{4,4}", 4),
+        ("*632", "{3,6}", 6),
+    ] {
+        for colouring in colourings(signature, name, pictures).list() {
+            let turnings = colouring.turnings();
+            let ids: Vec<ColouringId> = turnings.iter().map(PolygonArrangement::id).collect();
+            assert!(ids.is_sorted(), "{signature} {name} {ids:?}");
+            assert!(turnings.iter().all(PolygonArrangement::is_valid));
+        }
+    }
+}
+
+#[test]
+fn several_upright_pictures_keep_the_pictures_of_the_id_and_check_the_number_of_paints() {
+    for (signature, name, count) in [
+        ("*442", "{4,4}", 2),
+        ("*732", "{3,7}", 3),
+        ("*632", "001", 3),
+    ] {
+        let tiling = tiling(signature, name);
+        let found = tiling.arrangements(count, SearchBudget::DEFAULT);
+        let found = found.expect("the search runs").list()[0].clone();
+        let found = tiling.arrangement(found).expect("the arrangement fits");
+        let face = whole_face(&domain(signature), tiling.marks()).expect("the polygons exist");
+        let choice = ArrangementChoice::UprightIn(found.id());
+        assert_eq!(picture_count(&face, choice).ok(), Some(count));
+        let fill = |given, budget| {
+            let face = face.clone();
+            kind_of(whole_face_fill(face, choice, paints(given), budget))
+        };
+        let upright = kind_of(found.upright_fill(paints(count)));
+        assert_eq!(upright, fill(count, SearchBudget::DEFAULT));
+        assert_ne!(upright, kind_of(found.fill(paints(count))));
+        let refused = Err(ErrorKind::PaintCount {
+            needed: count,
+            given: paints(count + 1).len(),
+        });
+        assert_eq!(kind_of(found.upright_fill(paints(count + 1))), refused);
+        assert_eq!(fill(count + 1, budget(1)), refused);
+    }
+}
+
+#[test]
+fn a_stopped_search_gives_an_incomplete_list_of_colourings() {
+    let found = tiling("*732", "{7,3}").colourings(1, budget(1));
+    let found = found.expect("a stopped search is no error");
+    assert_eq!((found.list().len(), found.is_complete()), (0, false));
 }
 
 #[test]
 fn fill_is_the_picture_fill_of_the_id_and_checks_the_number_of_paints() {
-    let domain = domain("*732");
-    let mut tilings = tilings("*732");
-    tilings.retain(PolygonTiling::takes_pictures);
-    assert_eq!(tilings.len(), 5);
-    for tiling in tilings {
-        let found = tiling
-            .default_arrangement(SearchBudget::DEFAULT)
-            .expect("the tiling has an arrangement");
-        let count = found.pictures().count();
-        let face = whole_face(&domain, tiling.marks()).expect("the tiling is regular");
-        let expected = whole_face_fill(face, found.id(), paints(count), SearchBudget::DEFAULT);
+    for (signature, name, count) in [
+        ("*732", "{7,3}", 1),
+        ("*732", "{3,7}", 3),
+        ("*632", "001", 3),
+    ] {
+        let tiling = tiling(signature, name);
+        let found = tiling.arrangements(count, SearchBudget::DEFAULT);
+        let found = found.expect("the search runs").list()[0].clone();
+        let found = tiling.arrangement(found).expect("the arrangement fits");
+        let face = whole_face(&domain(signature), tiling.marks()).expect("the polygons exist");
+        let choice = found.id().into();
+        let expected = whole_face_fill(face, choice, paints(count), SearchBudget::DEFAULT);
         assert_eq!(kind_of(found.fill(paints(count))), kind_of(expected));
         assert_eq!(
             kind_of(found.fill(paints(count + 1))),
@@ -286,19 +349,14 @@ fn arrangements_lists_those_of_the_index_with_that_number_of_pictures() {
         ("*632", "001", &[(3, 12), (6, 24), (9, 36), (12, 48)]),
         ("*732", "001", &[(10, 42)]),
     ] {
-        let tiling = tilings(signature)
-            .into_iter()
-            .find(|tiling| tiling.to_string() == name)
-            .expect("the signature has the tiling");
+        let tiling = tiling(signature, name);
         let face = whole_face(&domain(signature), tiling.marks()).expect("the polygons exist");
         let counts = tiling.picture_counts();
-        assert_eq!(
-            counts[..numbers.len()],
-            numbers
-                .iter()
-                .map(|&(number, _)| number)
-                .collect::<Vec<_>>()
-        );
+        let kinds = tiling.upright_pictures().count();
+        let further = numbers.iter().map(|&(number, _)| number);
+        let further = further.filter(|&number| number > kinds);
+        let expected: Vec<_> = core::iter::once(kinds).chain(further).collect();
+        assert_eq!(counts[..expected.len()], expected, "{signature} {name}");
         for &(number, index) in numbers {
             let found = tiling.arrangements(number, SearchBudget::DEFAULT);
             let found = found.expect("the search runs");
@@ -321,15 +379,22 @@ fn arrangements_lists_those_of_the_index_with_that_number_of_pictures() {
 
 #[test]
 fn a_number_without_arrangements_and_the_arrangement_of_another_tiling_are_refused() {
-    let hexagons = tilings("*632").remove(0);
-    let polygons = tilings("*732");
-    let heptagons = &polygons[0];
-    for (tiling, pictures) in [(&hexagons, 0), (&hexagons, 13), (&polygons[6], 41)] {
+    let hexagons = tiling("*632", "{6,3}");
+    let heptagons = tiling("*732", "{7,3}");
+    let polygons = tiling("*732", "111");
+    for (tiling, pictures) in [(&hexagons, 0), (&hexagons, 13), (&polygons, 41)] {
+        let expected = Some(ErrorKind::InvalidPictureCount { pictures });
         let refused = kind_of(tiling.arrangements(pictures, SearchBudget::DEFAULT));
-        let expected = ErrorKind::InvalidPictureCount { pictures };
-        assert_eq!(refused.err(), Some(expected), "{tiling}");
+        assert_eq!(refused.err(), expected, "{tiling}");
+        let refused = kind_of(tiling.colourings(pictures, SearchBudget::DEFAULT));
+        assert_eq!(refused.err(), expected, "{tiling}");
     }
-    assert_eq!(polygons[6].picture_counts(), [0_u32; 0]);
+    assert_eq!(polygons.picture_counts(), [3]);
+    let refused = kind_of(polygons.arrangements(3, SearchBudget::DEFAULT));
+    assert_eq!(
+        refused.err(),
+        Some(ErrorKind::InvalidPictureCount { pictures: 3 })
+    );
     let found = heptagons.arrangements(1, SearchBudget::DEFAULT);
     let found = found.expect("the search runs").list()[0].clone();
     let refused = kind_of(hexagons.arrangement(found));

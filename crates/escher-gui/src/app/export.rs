@@ -323,7 +323,6 @@ impl ExportPanel {
             Ok(Size { width, height }) => (format!("{width} x {height} pixels"), String::new()),
             Err(problem) => (String::new(), problem),
         };
-        state.set_waiting(session.awaits_arrangement());
         let open_ring = session.open_ring_hint();
         state.set_image_refusal(open_ring.unwrap_or_default().into());
         state.set_size(text.into());

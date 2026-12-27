@@ -234,7 +234,7 @@ fn normalized(geometry: Geometry, vector: DVec3) -> Option<DVec3> {
     }
 }
 
-fn translation(geometry: Geometry, target: DVec3) -> DMat3 {
+pub(crate) fn translation(geometry: Geometry, target: DVec3) -> DMat3 {
     match geometry {
         Geometry::Hyperbolic => hyperbolic::translation(target),
         Geometry::Euclidean => euclidean::translation(target),
@@ -242,7 +242,7 @@ fn translation(geometry: Geometry, target: DVec3) -> DMat3 {
     }
 }
 
-fn inverse_translation(geometry: Geometry, target: DVec3) -> DMat3 {
+pub(crate) fn inverse_translation(geometry: Geometry, target: DVec3) -> DMat3 {
     let matrix = translation(geometry, target);
     match geometry {
         Geometry::Hyperbolic => hyperbolic::inverse(matrix),

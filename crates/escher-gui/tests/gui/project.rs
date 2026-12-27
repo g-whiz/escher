@@ -64,7 +64,7 @@ pub(crate) fn save_as(fixture: &Fixture, path: &Path) {
     fixture.activate("Save as");
 }
 
-fn open_file(fixture: &Fixture, path: &Path) {
+pub(crate) fn open_file(fixture: &Fixture, path: &Path) {
     fixture.type_into(FIELD, &path.to_string_lossy());
     fixture.activate("Open");
 }

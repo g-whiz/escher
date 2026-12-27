@@ -8,6 +8,7 @@ use escher_render::{
     Colour, CosetFill, Fill, Image, Masks, Paint, RenderOptions, Renderer, WholeFace,
     WholeFaceFill, encode_png,
 };
+use escher_scene::whole_face;
 use escher_signature::Signature;
 
 use crate::common::{
@@ -15,7 +16,7 @@ use crate::common::{
     failure_with_no_named_mask_change, output_path, path_text, run_args, snapshot,
     whole_face_arrangement,
 };
-use crate::info::{CHECKERBOARD, THREE_TRIANGLES, TRANSLATIONS_ID, TRANSLATIONS_LINE};
+use crate::info::{CHECKERBOARD, TRANSLATIONS_ID, TRANSLATIONS_LINE};
 
 fn mask_path(test: &str) -> PathBuf {
     output_path(test).with_file_name("mask.png")
@@ -377,9 +378,101 @@ fn render_with_painted_masks_fills_each_tile_with_the_paint_of_its_colour() {
 }
 
 #[test]
-fn render_masks_diagnostic_says_wythoff_needs_an_arrangement() {
-    let output = mask_path("masks_wythoff_without_arrangement").with_file_name("face.png");
-    insta::assert_snapshot!(masks_snapshot(&["*632", "--wythoff", "010"], &output));
+fn render_masks_writes_the_masks_of_the_upright_pictures_without_an_arrangement() {
+    for (test, signature, marks, digits, files) in [
+        (
+            "one",
+            "*632",
+            [false, true, false],
+            "010",
+            &["face.png"][..],
+        ),
+        (
+            "many_sides",
+            "*(33)32",
+            [false, true, false],
+            "010",
+            &["face.png"],
+        ),
+        (
+            "kinds",
+            "*732",
+            [true, true, true],
+            "111",
+            &["face-0A.png", "face-1A.png", "face-2A.png"],
+        ),
+    ] {
+        let signature_read: Signature = signature.parse().expect("the signature is valid");
+        let domain = FundamentalDomain::build(&signature_read).expect("the domain is built");
+        let face = whole_face(&domain, marks).expect("the polygons exist");
+        for (choice, args) in [
+            ("default", &["--size", "40x30"][..]),
+            ("given", &["--size", "40x30", "--arrangement", "upright"]),
+        ] {
+            let test = format!("masks_upright_{test}_{choice}");
+            let output = mask_path(&test).with_file_name("face.png");
+            let mut all = vec![signature, "--wythoff", digits];
+            all.extend(args);
+            let outcome = render_masks(&all, &output);
+            assert_eq!(outcome.status, Status::Success, "{}", outcome.stderr);
+            assert_eq!(file_names(directory(&output)), names(files), "{test}");
+            for (picture, file) in (0..).zip(files) {
+                let pixels = face
+                    .render_upright_mask(picture, 40, 30)
+                    .expect("the mask is rendered");
+                assert_eq!(
+                    std::fs::read(output.with_file_name(file)).expect("the mask is written"),
+                    encode_png(40, 30, &pixels).expect("the mask is encoded"),
+                    "{test} {file}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn render_masks_writes_an_upright_mask_for_each_picture_of_an_id() {
+    for (signature, digits, id, files) in [
+        ("*442", "010", "16a", &["face-0.png", "face-1.png"][..]),
+        (
+            "*632",
+            "101",
+            "12b",
+            &["face-0A.png", "face-1A.png", "face-1B.png"],
+        ),
+    ] {
+        let masks = |test: &str, arrangement: &str| {
+            let test = format!("masks_upright_in_{test}_{digits}");
+            let output = mask_path(&test).with_file_name("face.png");
+            let args = [
+                signature,
+                "--wythoff",
+                digits,
+                "--size",
+                "40x30",
+                "--arrangement",
+                arrangement,
+            ];
+            let outcome = render_masks(&args, &output);
+            assert_eq!(outcome.status, Status::Success, "{}", outcome.stderr);
+            assert_eq!(file_names(directory(&output)), names(files), "{test}");
+            let read = |file: &&str| std::fs::read(output.with_file_name(file));
+            let read = files.iter().map(read).collect::<Result<Vec<_>, _>>();
+            read.expect("the masks are written")
+        };
+        let upright = masks("upright", &format!("upright:{id}"));
+        assert_ne!(upright, masks("arranged", id));
+        assert_eq!(upright[files.len() - 2], upright[files.len() - 1]);
+    }
+}
+
+#[test]
+fn render_masks_refuses_an_unknown_id_after_upright() {
+    let output = mask_path("masks_upright_unknown");
+    let args = ["*442", "--wythoff", "010", "--arrangement", "upright:16zzz"];
+    let outcome = render_masks(&args, &output);
+    assert_eq!(outcome.status, Status::Failure);
+    assert!(outcome.stderr.contains("16zzz"), "{}", outcome.stderr);
     assert_eq!(file_names(directory(&output)), names(&[]));
 }
 
@@ -448,11 +541,6 @@ fn render_masks_refuses_a_face_mask_with_the_diagnostic_of_render_and_changes_no
             "masks_face_not_regular",
             &["*522", "--wythoff", "010", "--arrangement", "10a"],
             "error: cannot render the masks of *522\n  caused by: cannot build whole face: the construction is not a regular tiling\n",
-        ),
-        (
-            "masks_face_without_arrangement",
-            &["*632", "--wythoff", "010"],
-            "error: cannot render the masks of *632: --wythoff needs --arrangement\n",
         ),
         (
             "masks_face_size",
@@ -668,7 +756,7 @@ struct SeveralPictures {
     marks_text: &'static str,
     id: &'static str,
     pictures: u32,
-    listed: &'static str,
+    listed: Option<&'static str>,
     masks: &'static [&'static str],
     swapped: (usize, usize),
 }
@@ -680,7 +768,7 @@ const SQUARES_TWO: SeveralPictures = SeveralPictures {
     marks_text: "010",
     id: "16ab",
     pictures: 2,
-    listed: CHECKERBOARD,
+    listed: Some(CHECKERBOARD),
     masks: &["0", "1"],
     swapped: (0, 1),
 };
@@ -692,7 +780,7 @@ const TRIANGLES_THREE: SeveralPictures = SeveralPictures {
     marks_text: "100",
     id: "18a",
     pictures: 3,
-    listed: THREE_TRIANGLES,
+    listed: None,
     masks: &["0", "1", "2"],
     swapped: (0, 1),
 };
@@ -704,7 +792,7 @@ const TRANSLATIONS_OF_KINDS: SeveralPictures = SeveralPictures {
     marks_text: "111",
     id: TRANSLATIONS_ID,
     pictures: 4,
-    listed: TRANSLATIONS_LINE,
+    listed: Some(TRANSLATIONS_LINE),
     masks: &["0A", "1A", "2A", "2B"],
     swapped: (1, 2),
 };
@@ -749,11 +837,11 @@ fn assert_flow_of_several_pictures(case: &SeveralPictures) {
     let (mask_size, tiling_size) = (96, 96);
     let listing = run_args(&["info", case.signature, "--wythoff", case.marks_text]);
     assert_eq!(listing.status, Status::Success, "{}", listing.stderr);
-    assert!(
-        listing.stdout.lines().any(|line| line == case.listed),
-        "{}",
-        case.id
-    );
+    let line = listing
+        .stdout
+        .lines()
+        .find(|line| line.starts_with(&format!("Arrangement: {},", case.id)));
+    assert_eq!(line, case.listed, "{}", case.id);
     let mask = mask_path(case.test).with_file_name("face.png");
     let size_text = format!("{mask_size}x{mask_size}");
     let outcome = render_masks(&case.tiling_args(&["--size", &size_text]), &mask);

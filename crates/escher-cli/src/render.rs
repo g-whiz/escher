@@ -6,14 +6,14 @@ use std::time::{Duration, Instant};
 
 use anyhow::Context as _;
 use escher_domain::{FundamentalDomain, ParameterSpec, ShapeParameters, parameters};
-use escher_group::{ColouringId, SearchBudget};
+use escher_group::SearchBudget;
 use escher_render::{
     Colour, Fill, Image, Paint, RenderOptions, RenderStats, Renderer, Ring, Shading, WholeFace,
     Wythoff, encode_png,
 };
 use escher_scene::{
-    ChosenColouring, ColouringChoice, ErrorKind, default_colours, parse_colour, picture_count,
-    whole_face, whole_face_fill, wythoff_fill,
+    ArrangementChoice, ChosenColouring, ColouringChoice, ErrorKind, default_colours, parse_colour,
+    picture_count, whole_face, whole_face_fill, wythoff_fill,
 };
 use escher_signature::Signature;
 use rayon::iter::{IndexedParallelIterator as _, ParallelIterator as _};
@@ -85,7 +85,7 @@ pub(crate) fn render(args: &RenderArgs, stdout: &mut dyn Write) -> anyhow::Resul
             }
         }
         (Some(marks), None) => wythoff_painting(&domain, task, marks, args)?,
-        (Some(marks), Some(id)) => whole_face_painting(&domain, task, marks, id, args)?,
+        (Some(marks), Some(choice)) => whole_face_painting(&domain, task, marks, choice, args)?,
     };
     let options_with =
         |fill| render_options(args, fill, border_colour, background).with_context(|| task.failed());
@@ -96,9 +96,11 @@ pub(crate) fn render(args: &RenderArgs, stdout: &mut dyn Write) -> anyhow::Resul
             colouring.fill(&domain, paints, SearchBudget::DEFAULT)
         }
         Painting::Wythoff { wythoff, colours } => wythoff_fill(*wythoff, colours),
-        Painting::WholeFace { face, id, paints } => {
-            whole_face_fill(*face, id, paints, SearchBudget::DEFAULT)
-        }
+        Painting::WholeFace {
+            face,
+            choice,
+            paints,
+        } => whole_face_fill(*face, choice, paints, SearchBudget::DEFAULT),
     }
     .map_err(|error| scene_error(task, error))?;
     let options = options_with(fill)?;
@@ -306,15 +308,19 @@ fn renderer_error(
     let side_given = args.ring_side.is_some();
     match error.kind() {
         escher_render::ErrorKind::RingNotClosed => {
-            let (name, option) = match args.tiling.arrangement {
-                Some(_) => ("arrangement", "--arrangement"),
-                None => ("colouring", "--colouring"),
+            let (name, advice) = match (args.tiling.arrangement, side_given) {
+                (Some(_), false) => ("arrangement", "--arrangement, such as upright"),
+                (Some(_), true) => (
+                    "arrangement",
+                    "--arrangement, such as upright, or another --ring-side",
+                ),
+                (None, false) => ("colouring", "--colouring"),
+                (None, true) => ("colouring", "--colouring or --ring-side"),
             };
-            let other_side = if side_given { " or --ring-side" } else { "" };
             cannot_render(
                 task,
                 format_args!(
-                    "the tiling does not close to a ring in this {name}, so try another {option}{other_side}"
+                    "the tiling does not close to a ring in this {name}, so try another {advice}"
                 ),
             )
         }
@@ -364,7 +370,7 @@ enum Painting {
     },
     WholeFace {
         face: Box<WholeFace>,
-        id: ColouringId,
+        choice: ArrangementChoice,
         paints: Vec<Paint>,
     },
 }
@@ -390,30 +396,46 @@ fn wythoff_painting(
 ) -> anyhow::Result<Painting> {
     refuse_colouring(task, args.tiling.colouring)?;
     let wythoff = Box::new(Wythoff::new(domain, marks).with_context(|| task.failed())?);
-    let colours = face_colours(wythoff.face_types(), args.colours.as_deref())
-        .map_err(|detail| cannot_render(task, detail))?;
-    Ok(Painting::Wythoff { wythoff, colours })
+    let items = items_or_defaults(
+        wythoff.face_types(),
+        args.colours.as_deref(),
+        "the Wythoff construction",
+    )
+    .map_err(|detail| cannot_render(task, detail))?;
+    let colour = |item: &Item<'_>| match *item {
+        Item::Colour(colour) => Some(colour),
+        Item::Image(_) => None,
+    };
+    if let Some(colours) = items.iter().map(colour).collect() {
+        return Ok(Painting::Wythoff { wythoff, colours });
+    }
+    let face = whole_face(domain, marks).map_err(|error| scene_error(task, error))?;
+    Ok(Painting::WholeFace {
+        face: Box::new(face),
+        choice: ArrangementChoice::Upright,
+        paints: read_paints(task, items)?,
+    })
 }
 
 fn whole_face_painting(
     domain: &FundamentalDomain,
     task: Task<'_>,
     marks: [bool; 3],
-    id: ColouringId,
+    choice: ArrangementChoice,
     args: &RenderArgs,
 ) -> anyhow::Result<Painting> {
     refuse_colouring(task, args.tiling.colouring)?;
     let face = Box::new(whole_face(domain, marks).map_err(|error| scene_error(task, error))?);
-    let pictures = picture_count(&face, id).map_err(|error| scene_error(task, error))?;
+    let pictures = picture_count(&face, choice).map_err(|error| scene_error(task, error))?;
     let items = items_or_defaults(
         pictures,
         args.colours.as_deref(),
-        format_args!("the arrangement {id}"),
+        format_args!("the arrangement {choice}"),
     )
     .map_err(|detail| cannot_render(task, detail))?;
     Ok(Painting::WholeFace {
         face,
-        id,
+        choice,
         paints: read_paints(task, items)?,
     })
 }
@@ -445,25 +467,6 @@ fn defaults(needed: u32, subject: impl Display) -> Result<Vec<Colour>, String> {
         ),
         kind => kind.to_string(),
     })
-}
-
-fn face_colours(face_types: u32, colours: Option<&str>) -> Result<Vec<Colour>, String> {
-    let subject = "the Wythoff construction";
-    let Some(text) = colours else {
-        return defaults(face_types, subject);
-    };
-    counted_items(text, face_types, subject)?
-        .iter()
-        .enumerate()
-        .map(|(index, item)| {
-            parse_colour(item).ok().ok_or_else(|| {
-                format!(
-                    "colour {} of --colours is not of the form #rgb or #rrggbb",
-                    index + 1
-                )
-            })
-        })
-        .collect()
 }
 
 fn read_items(text: &str, needed: u32, subject: impl Display) -> Result<Vec<Item<'_>>, String> {
@@ -604,8 +607,8 @@ mod tests {
     use escher_signature::Signature;
 
     use super::{
-        Item, Task, decode_image, face_colours, fill_item, items_or_defaults, scene_error,
-        setting_text, shape_parameters, statistics_text, thread_pool_error,
+        Item, Task, decode_image, fill_item, items_or_defaults, scene_error, setting_text,
+        shape_parameters, statistics_text, thread_pool_error,
     };
     use crate::Status;
     use crate::args::Setting;
@@ -728,27 +731,20 @@ mod tests {
     }
 
     #[test]
-    fn face_colours_count_the_face_types_in_words() {
+    fn items_of_a_wythoff_construction_count_the_face_types_in_words() {
+        let items = |needed, text| {
+            items_or_defaults(needed, Some(text), "the Wythoff construction")
+                .map(|items| items.len())
+        };
         assert_eq!(
-            face_colours(1, Some("#e9c,#2a9")),
+            items(1, "#e9c,#2a9"),
             Err("the Wythoff construction needs 1 colour, and 2 were given".to_owned())
         );
         assert_eq!(
-            face_colours(2, Some("#e9c")),
+            items(2, "#e9c"),
             Err("the Wythoff construction needs 2 colours, and 1 was given".to_owned())
         );
-    }
-
-    #[test]
-    fn face_colours_read_the_colours_in_order_and_no_image_item() {
-        assert_eq!(
-            face_colours(2, Some("#000,#fff")),
-            Ok(vec![Colour::BLACK, Colour::WHITE])
-        );
-        assert_eq!(
-            face_colours(2, Some("#000,image:fill.png")),
-            Err("colour 2 of --colours is not of the form #rgb or #rrggbb".to_owned())
-        );
+        assert_eq!(items(2, "#e9c,image:fill.png"), Ok(2));
     }
 
     #[test]

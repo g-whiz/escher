@@ -1,6 +1,5 @@
 use std::sync::Arc;
 
-use escher_group::SearchBudget;
 use escher_render::{Colour, HyperbolicModel, Paint, View};
 use escher_signature::{Geometry, Signature};
 use rayon::ThreadPool;
@@ -12,7 +11,7 @@ use crate::painter::{Quality, draw_rows, renderer, rows_of};
 use crate::session::Request;
 use crate::slots::Pictures;
 use crate::symmetry::{Symmetry, explained};
-use crate::tiles::{Arrangement, Tiles};
+use crate::tiles::Tiles;
 
 const SAMPLES: u32 = 4;
 const BORDER: f64 = 0.016;
@@ -73,9 +72,6 @@ fn request(entry: Entry, side: u32, stops: impl Fn() -> bool) -> Result<Option<R
         return Ok(None);
     }
     let tiles = entry.tiles(&symmetry);
-    if stops() {
-        return Ok(None);
-    }
     let colours = tiles.default_colours(&symmetry);
     let (zoom, border) = match symmetry.domain.geometry() {
         Geometry::Euclidean => (PLANE_ZOOM, BORDER),
@@ -123,19 +119,12 @@ impl Entry {
     }
 
     fn tiles(self, symmetry: &Symmetry) -> Tiles {
-        match self.tiling(&symmetry.tilings) {
-            Some(tiling) => Tiles::Polygons {
-                tiling: Arc::new(tiling.clone()),
-                arrangement: Arrangement::search(tiling, SearchBudget::DEFAULT),
-            },
-            None => Tiles::Basic(None),
-        }
+        Tiles::of(self.tiling(&symmetry.tilings).cloned())
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use core::cell::Cell;
     use std::collections::BTreeSet;
 
     use escher_render::Shading;
@@ -144,7 +133,7 @@ mod tests {
     use super::{draw, pixels, request};
     use crate::gallery::{Entry, GROUPS, entries};
     use crate::slots::Pictures;
-    use crate::tiles::{Arrangement, Tiles};
+    use crate::tiles::Tiles;
 
     fn pool() -> ThreadPool {
         let pool = ThreadPoolBuilder::new().num_threads(2).build();
@@ -162,14 +151,10 @@ mod tests {
                 let symmetry = &request.symmetry;
                 assert_eq!(symmetry.domain.geometry(), group.geometry, "{name}");
                 let colours = match &request.tiles {
-                    Tiles::Polygons {
-                        tiling,
-                        arrangement: Arrangement::Found { colours, .. },
-                    } => {
+                    Tiles::Polygons { tiling, .. } => {
                         assert_eq!(tiling.to_string(), name);
-                        colours.clone()
+                        request.tiles.default_colours(symmetry)
                     }
-                    Tiles::Polygons { .. } => panic!("{name} has no arrangement"),
                     Tiles::Basic(_) => {
                         assert_eq!(entry.polygons, None);
                         symmetry.colouring.colours.clone()
@@ -190,19 +175,11 @@ mod tests {
     }
 
     #[test]
-    fn drawing_stops_before_the_search_before_the_picture_and_in_it() {
+    fn drawing_stops_before_the_picture_and_in_it() {
         let polygons = |entry: &Entry| entry.polygons.is_some();
         let entry = entries().find(polygons).expect("a thumbnail has polygons");
-        for last in [1, 2] {
-            let asked = Cell::new(0);
-            let stops = || {
-                asked.set(asked.get() + 1);
-                asked.get() == last
-            };
-            let stopped = request(entry, 20, stops).expect("the entry is valid");
-            assert!(stopped.is_none());
-            assert_eq!(asked.get(), last);
-        }
+        let stopped = request(entry, 20, || true).expect("the entry is valid");
+        assert!(stopped.is_none());
         let request = request(entry, 20, || false).expect("the entry is valid");
         let request = request.expect("nothing stops the request");
         let stopped = pixels(&pool(), &request, || true);

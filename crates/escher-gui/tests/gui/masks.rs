@@ -133,7 +133,7 @@ fn painted_mask_fills_the_polygons_of_one_kind_to_their_edges() {
 
 #[test]
 fn painted_masks_fill_large_and_small_polygons_to_their_edges() {
-    let summary = "*632, plane, hexagons and triangles, 3 pictures";
+    let summary = "*632, plane, hexagons and triangles, 2 pictures";
     check_round_trip(
         "masks-several",
         "*632",

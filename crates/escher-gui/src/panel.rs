@@ -165,14 +165,10 @@ fn placeless(session: &Session) -> &'static str {
     match session.tiles() {
         Tiles::Basic(_) if has_lost_pictures(session) => "No place on this shape",
         Tiles::Basic(_) => "No place in this symmetry",
-        Tiles::Polygons { .. } if session.slots().pictures() == Pictures::Awaited => {
-            "Finding its place"
-        }
-        Tiles::Polygons {
-            arrangement: Arrangement::Plain(_),
-            ..
-        } => "No place on plain colours",
-        Tiles::Polygons { .. } => "No place on these polygons",
+        Tiles::Polygons { arrangement, .. } => match arrangement {
+            Arrangement::Plain { .. } => "No place on plain colours",
+            Arrangement::Upright | Arrangement::Found(_) => "No place on these polygons",
+        },
     }
 }
 
@@ -188,13 +184,8 @@ pub(crate) fn refusal(session: &Session) -> Option<&'static str> {
             "Escher cannot place pictures on this shape. Change the shape or the symmetry to see them again."
         }
         Tiles::Basic(_) => "This symmetry takes no pictures.",
-        Tiles::Polygons { .. }
-            if session.no_pictures().is_none() || session.offers_arrangements() =>
-        {
-            "Plain colours are chosen. To use pictures, choose them with the button Tiles."
-        }
         Tiles::Polygons { .. } => {
-            "These polygons take no pictures. Choose others with the button Tiles."
+            "Plain colours are chosen. To use pictures, choose them with the button Tiles."
         }
     })
 }

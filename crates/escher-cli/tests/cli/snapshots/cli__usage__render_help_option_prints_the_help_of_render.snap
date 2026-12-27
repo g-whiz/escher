@@ -28,10 +28,10 @@ Options:
           The fill colours, separated by commas, one for each colour of the colouring, each as #rgb, #rrggbb, or image:FILE for a PNG image painted over the mask of that colour that render-masks writes. The default takes the first colours of a built-in list of 12. In a POSIX shell, put the colours in single quotes, as in '#e9c46a,image:fill-1.png'
 
       --wythoff <MARKS>
-          Draw the Wythoff construction of a reflection triangle instead of its tiles, as three digits, one for each corner of the signature in the order that info prints, where 1 turns on the mirror opposite that corner, such as 010 for the regular tiling {7,3} of *732. --colours then gives one colour for each face type, in the order of the corners that have a face
+          Draw the Wythoff construction of a reflection triangle instead of its tiles, as three digits, one for each corner of the signature in the order that info prints, where 1 turns on the mirror opposite that corner, such as 010 for the regular tiling {7,3} of *732. --colours then gives one colour or image:FILE for each face type, in the order of the corners that have a face, and with an image the pictures stand upright
 
-      --arrangement <ID>
-          With --wythoff on a regular tiling or a tiling with several kinds of polygon, put a picture on every polygon, turned or mirrored as the arrangement with this id says, such as 12a, which the command info --wythoff lists. --colours then gives one colour or image:FILE for each picture of the arrangement, in the order A, B, and so on, or with several kinds in the order of the picture names, such as 0A, 1A, 1B, each painted over the mask that render-masks writes for that picture
+      --arrangement <ARRANGEMENT>
+          With --wythoff on a regular tiling or a tiling with several kinds of polygon, put a picture on every polygon: with upright one picture for each kind of polygon, never mirrored and turned as near to upright as the polygon allows, or with an id such as 12a, which the command info --wythoff lists, turned or mirrored so that the edges of the pictures match, or with both, such as upright:12a, the pictures of that id on the same polygons but upright. The default is upright when --colours names an image. --colours then gives one colour or image:FILE for each picture of the arrangement, in the order A, B, and so on, or with several kinds in the order of the picture names, such as 0A, 1A, 1B, each painted over the mask that render-masks writes for that picture
 
       --border-width <WIDTH>
           The border width, in the unit of --border-unit. 0 draws no border. The default is 1 for pixels and 0.05 for intrinsic

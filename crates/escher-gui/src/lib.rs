@@ -36,7 +36,6 @@ mod app;
 mod choices;
 mod error;
 mod export;
-mod figure;
 mod files;
 mod fit;
 mod gallery;

@@ -4,8 +4,8 @@ use std::sync::{Arc, LazyLock};
 use escher_domain::parameters;
 use escher_group::SearchBudget;
 use escher_project::{
-    ErrorKind, FoundResult, Look, Page, PageShape, Picture, Project, Slot, StoredArrangement,
-    Symmetry, TileColouring, Tiles, write,
+    ErrorKind, FoundArrangement, FoundResult, Look, Page, PageShape, Picture, Project, Slot,
+    StoredArrangement, Symmetry, TileColouring, Tiles, write,
 };
 use escher_render::{Colour, HyperbolicModel, PicturePlacement, Shading, View};
 use escher_scene::{arrangements_of_index, whole_face};
@@ -30,13 +30,27 @@ static TILES: LazyLock<Vec<Tiles>> = LazyLock::new(|| {
     tiles.extend(found.map(|found| Tiles::Colouring(TileColouring::Found(found))));
     let arrangements = arranged
         .iter()
-        .map(|arrangement| StoredArrangement::Found(FoundResult::new(arrangement)))
+        .map(FoundResult::new)
+        .flat_map(|found| {
+            [
+                FoundArrangement::Arranged(found.clone()),
+                FoundArrangement::Upright(found),
+            ]
+        })
+        .map(StoredArrangement::Found)
         .chain([
             StoredArrangement::Plain { kept: None },
             StoredArrangement::Plain {
-                kept: arranged.last().map(FoundResult::new),
+                kept: arranged
+                    .last()
+                    .map(|found| FoundArrangement::Arranged(FoundResult::new(found))),
             },
-            StoredArrangement::Default,
+            StoredArrangement::Plain {
+                kept: arranged
+                    .last()
+                    .map(|found| FoundArrangement::Upright(FoundResult::new(found))),
+            },
+            StoredArrangement::Upright,
         ]);
     for (place, arrangement) in arrangements.enumerate() {
         let marks = [1, 2, 4].map(|digit| (place % 7 + 1) & digit != 0);

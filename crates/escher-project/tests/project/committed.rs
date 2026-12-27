@@ -1,20 +1,26 @@
 use escher_group::SearchBudget;
 use escher_project::{
-    FoundResult, PageShape, Project, Slot, StoredArrangement, TileColouring, Tiles,
+    FoundArrangement, FoundResult, PageShape, Project, Slot, StoredArrangement, TileColouring,
+    Tiles,
 };
 use escher_render::{Colour, HyperbolicModel, PicturePlacement, Shading, View};
 use escher_scene::{arrangements_of_index, colourings_with, find_by_table};
 use glam::DVec3;
 
 use crate::common::{
-    Entry, HEXAGONS, JPEG, PNG, TEXT, archive, domain, entries_of, hexagons, opened, placement,
-    ring, ring_project, symmetry, text_of, written,
+    Entry, HEXAGONS, JPEG, PNG, TEXT, archive, domain, entries_of, hexagons, kept_upright_project,
+    opened, placement, ring, ring_project, several_upright_project, symmetry, text_of,
+    upright_project, written,
 };
 
 const COLOURING: &[u8] = include_bytes!("files/colouring-1.escher");
 const POLYGONS: &[u8] = include_bytes!("files/polygons-1.escher");
 const PLAIN: &[u8] = include_bytes!("files/plain-1.escher");
 const RING: &[u8] = include_bytes!("files/ring-2.escher");
+
+const UPRIGHT: &[u8] = include_bytes!("files/upright-2.escher");
+const PLAIN_UPRIGHT: &[u8] = include_bytes!("files/plain-upright-2.escher");
+const SEVERAL_UPRIGHT: &[u8] = include_bytes!("files/several-upright-2.escher");
 
 const COLOURING_TABLE: [u32; 36] = [
     1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 1, 0, 0, 0, 0, 2, 0, 1, 1, 1, 1, 0, 2, 2, 2, 2, 2, 0, 1, 0, 0,
@@ -37,6 +43,7 @@ fn assert_written_alike(file: &[u8], project: &Project) {
 
 fn in_version_2(text: &str) -> String {
     text.replacen("\"version\":1,", "\"version\":2,", 1)
+        .replacen("\"default\"", "\"upright\"", 1)
 }
 
 #[test]
@@ -80,7 +87,7 @@ fn the_committed_project_with_polygons_opens() {
     assert_eq!(project.symmetry(), &symmetry("*632", &[]));
     let Tiles::Polygons {
         marks,
-        arrangement: StoredArrangement::Found(found),
+        arrangement: StoredArrangement::Found(FoundArrangement::Arranged(found)),
     } = project.tiles()
     else {
         panic!("the project has a found arrangement");
@@ -114,7 +121,10 @@ fn the_committed_project_with_plain_colours_keeps_its_arrangement() {
     let project = opened(PLAIN).expect("the project opens");
     let Tiles::Polygons {
         marks: HEXAGONS,
-        arrangement: StoredArrangement::Plain { kept: Some(kept) },
+        arrangement:
+            StoredArrangement::Plain {
+                kept: Some(FoundArrangement::Arranged(kept)),
+            },
     } = project.tiles()
     else {
         panic!("the project has plain colours and an arrangement");
@@ -129,6 +139,40 @@ fn the_committed_project_with_plain_colours_keeps_its_arrangement() {
 fn the_committed_project_with_a_ring_opens() {
     assert_eq!(opened(RING), Ok(ring_project()));
     assert_written_alike(RING, &ring_project());
+}
+
+#[test]
+fn the_committed_projects_with_upright_pictures_open() {
+    for (file, project) in [
+        (UPRIGHT, upright_project()),
+        (SEVERAL_UPRIGHT, several_upright_project()),
+    ] {
+        assert_eq!(opened(file), Ok(project.clone()));
+        assert_written_alike(file, &project);
+    }
+    assert!(text_of(UPRIGHT).contains("\"arrangement\":\"upright\""));
+    let several = text_of(SEVERAL_UPRIGHT);
+    assert!(several.contains("\"arrangement\":{\"upright\":{\"id\":\"36"));
+}
+
+#[test]
+fn the_committed_project_with_plain_colours_keeps_its_upright_pictures() {
+    let project = opened(PLAIN_UPRIGHT).expect("the project opens");
+    let Tiles::Polygons {
+        arrangement:
+            StoredArrangement::Plain {
+                kept: Some(FoundArrangement::Upright(kept)),
+            },
+        ..
+    } = project.tiles()
+    else {
+        panic!("the project has plain colours and upright pictures");
+    };
+    assert_eq!(kept.id().colours(), 36);
+    assert_eq!(project, kept_upright_project());
+    let several = opened(SEVERAL_UPRIGHT).expect("the project opens");
+    assert_eq!(project.slots(), several.slots());
+    assert_written_alike(PLAIN_UPRIGHT, &project);
 }
 
 #[test]
@@ -179,7 +223,7 @@ fn every_name_in_the_text_has_its_value() {
     let found = found_text(POLYGONS);
     for (name, arrangement) in [
         ("\"plain\"", StoredArrangement::Plain { kept: None }),
-        ("\"default\"", StoredArrangement::Default),
+        ("\"default\"", StoredArrangement::Upright),
     ] {
         for (digits, marks) in [
             ("\"100\"", [true, false, false]),

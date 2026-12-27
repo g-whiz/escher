@@ -103,8 +103,8 @@ pub enum Fill {
     /// on the edges of the faces and not on the sides of the domain.
     Wythoff(WythoffFill),
     /// The faces of a regular tiling replace the tiles, and every face shows
-    /// the picture of its orbit in a [`WholeFaceFill`], turned or mirrored as
-    /// its arrangement says. The borders lie on the edges of the faces, as for
+    /// a picture of a [`WholeFaceFill`], upright or turned and mirrored as an
+    /// arrangement says. The borders lie on the edges of the faces, as for
     /// [`Fill::Wythoff`].
     WholeFace(WholeFaceFill),
 }
@@ -113,7 +113,7 @@ impl Fill {
     pub(crate) fn table(&self) -> Option<&CosetTable> {
         match self {
             Self::Cosets(fill) => Some(fill.table()),
-            Self::WholeFace(fill) => Some(fill.table()),
+            Self::WholeFace(fill) => fill.table(),
             Self::One(_) | Self::Parity(_) | Self::Wythoff(_) => None,
         }
     }

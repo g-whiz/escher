@@ -51,7 +51,7 @@ impl Session {
         match symmetry.reshaped(shape) {
             Ok(symmetry) => {
                 self.artwork.symmetry = Some(Arc::new(symmetry));
-                self.artwork.settle(&self.arrangements);
+                self.artwork.settle();
                 self.start_shape();
             }
             Err(problem) => self.shape_problem = Some(problem),
@@ -68,7 +68,7 @@ impl Session {
             ..Symmetry::clone(symmetry)
         }));
         self.outlined = None;
-        self.artwork.settle(&self.arrangements);
+        self.artwork.settle();
         self.source_hold = None;
         self.end_editing();
         self.change_image();
