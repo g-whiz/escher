@@ -223,7 +223,7 @@ The setting that the diagnostic names is the first whose name is not a parameter
 | `--colouring <COLOURING>` | `one`, `parity`, or a colouring id (CLI-42) | CLI-34 |
 | `--colours <COLOURS>` | Colour items separated by commas, as many as the colouring needs (`DEC-29`, `DEC-91`). CLI-63 and CLI-67 state the items with `--wythoff` | The first default colours, as many as are needed (CLI-44) |
 | `--wythoff <MARKS>` | Three characters, each `0` or `1` (CLI-62) | None. `render` draws the tiles of the domain |
-| `--arrangement <ARRANGEMENT>` | `upright` or an arrangement id, only with `--wythoff` (CLI-65) | `upright` for `render-masks`, and for `render` with an image item (CLI-63, CLI-69) |
+| `--arrangement <ARRANGEMENT>` | `upright`, an arrangement id, or `upright:` and an id, only with `--wythoff` (CLI-65) | `upright` for `render-masks`, and for `render` with an image item (CLI-63, CLI-69) |
 | `--border-width <WIDTH>` | A number that `f64` parses, in the unit of `--border-unit`. The value `0` draws no border | `1` with `pixels` and `0.05` with `intrinsic` (`DEC-7`, `DEC-79`) |
 | `--border-unit <UNIT>` | `pixels` or `intrinsic` | `pixels` |
 | `--border-colour <COLOUR>` | One colour | `#000000` (`DEC-7`) |
@@ -250,7 +250,7 @@ The private parsers return these messages, which `clap` puts into its usage erro
 | `--rotation`, `--light` | `expected three numbers separated by commas, such as 20,35,0` |
 | `--colouring` | `expected one, parity, or a colouring id such as 4a` |
 | `--wythoff` | `expected three digits 0 or 1, such as 010` |
-| `--arrangement` | `expected upright or an arrangement id such as 12a` |
+| `--arrangement` | `expected upright, an arrangement id such as 12a, or both such as upright:12a` |
 
 No parser trims a value. A NaN or infinite number reads as a number, and `escher-domain` or `escher-render` rejects it.
 
@@ -282,7 +282,7 @@ CLI-81. When `escher-render` refuses a ring (RND-98 of `docs/design/render.md`),
 
 | Error kind | Suggestion |
 | --- | --- |
-| `RingNotClosed` | Another `--colouring`, or another `--arrangement`, such as `upright`, when an id was given. With `--ring-side`, also another side |
+| `RingNotClosed` | Another `--colouring`, or with `--arrangement` another value of it, such as `upright`. With `--ring-side`, also another side |
 | `RingTooLong` | With `--ring-side`, another side when some side gives a ring with one colour, and otherwise another `--model`. Never another colouring |
 
 CLI-82. With `bent-band` and `star` on a hyperbolic signature, `render` MUST pass the view of `View::start` for the corner of `--centre`, or for no corner without that option, because the arms otherwise cut the tiling at an arbitrary place. When the result is `None`, it passes the position of `--centre` as CLI-72 states, so that `escher-render` refuses a corner that the domain does not have. A ring ignores `--centre`.
@@ -329,13 +329,13 @@ CLI-62. `render` MUST accept as the value of `--wythoff` exactly three character
 
 CLI-63. With `--wythoff` and without `--arrangement`, `render` MUST take exactly one item of `--colours` for each face type, in the order of the corners that have a face, or the first default colours without `--colours`, and MUST run no search (`DEC-68`, `DEC-105`). When every item is a colour, it MUST draw the Wythoff fill, which accepts constructions that `WholeFace::new` refuses. With an image item, it MUST draw upright pictures, as `--arrangement upright` does, because that choice needs one item for each face type too (`DEC-163`).
 
-**Arrangements.** `--arrangement` puts a picture on every face of a construction, turned or mirrored as an id says, or with `upright` one picture for each face type, turned nearest to upright. `WholeFace::new` refuses a construction with one face type that is not a regular tiling, such as `010` on `*522` (`DEC-120`). The owner decided the flow (`DEC-111`, `DEC-124`): `info --wythoff` lists the arrangements by id, `render-masks` writes one face mask for each picture, the user paints over each, and `render` puts them on the faces. Several pictures, more than three of them, mirrored neighbours, and one arrangement for every kind of polygon are the owner's decisions too (`DEC-112`, `DEC-129`, `DEC-137`). The commands, the options, the ids, and the names are proposals (`DEC-115`, `DEC-119`, `DEC-125` to `DEC-128`, `DEC-139` to `DEC-145`).
+**Arrangements.** `--arrangement` puts a picture on every face of a construction, turned or mirrored as an id says, or with `upright` one picture for each face type, turned nearest to upright. `upright:16w` puts the pictures of `16w` on the same polygons, but turned as `upright` does (`DEC-166`). `WholeFace::new` refuses a construction with one face type that is not a regular tiling, such as `010` on `*522` (`DEC-120`). The owner decided the flow (`DEC-111`, `DEC-124`): `info --wythoff` lists the arrangements by id, `render-masks` writes one face mask for each picture, the user paints over each, and `render` puts them on the faces. Several pictures, more than three of them, mirrored neighbours, and one arrangement for every kind of polygon are the owner's decisions too (`DEC-112`, `DEC-129`, `DEC-137`). The commands, the options, the ids, and the names are proposals (`DEC-115`, `DEC-119`, `DEC-125` to `DEC-128`, `DEC-139` to `DEC-145`).
 
 The number of an arrangement id tells how many pictures the id needs (Section 6.1 of `docs/design/scene.md`). A colouring id and an arrangement id can have the same text, and the two options never read each other's ids.
 
-CLI-65. `render` and `render-masks` MUST accept as the value of `--arrangement` exactly `upright` and the text that `ColouringId::parse_arrangement` accepts, whose number is at most 84 for every construction (GRP-48 of `docs/design/group.md`), and MUST give a usage error for every other value, because a second grammar could accept an id that `escher-group` cannot rank. They MUST stop at step 4 with a diagnostic and write no file when `--arrangement` is given without `--wythoff`, because an arrangement belongs to the faces of a construction.
+CLI-65. `render` and `render-masks` MUST accept as the value of `--arrangement` exactly `upright`, the text that `ColouringId::parse_arrangement` accepts, and `upright:` followed by such a text, whose number is at most 84 for every construction (GRP-48 of `docs/design/group.md`), and MUST give a usage error for every other value, because a second grammar could accept an id that `escher-group` cannot rank. They MUST stop at step 4 with a diagnostic and write no file when `--arrangement` is given without `--wythoff`, because an arrangement belongs to the faces of a construction.
 
-CLI-66. `render` and `render-masks` MUST resolve an arrangement id through `escher-scene`, for the whole face of the domain that they draw and with `SearchBudget::DEFAULT`, and MUST run no other search and none for `upright`, because the ids that `info --wythoff` lists are among those that it resolves (SCN-10 of `docs/design/scene.md`). They accept the id of an arrangement that is not valid (SCN-15). When the arrangement does not exist, the index is above the index limit, or the search stops at a limit, they MUST stop at step 6 with the diagnostic of Section 6.8 for that case and write no file, for the reason of SCN-6.
+CLI-66. `render` and `render-masks` MUST resolve an arrangement id, also one after `upright:`, through `escher-scene`, for the whole face of the domain that they draw and with `SearchBudget::DEFAULT`, and MUST run no other search and none for `upright` alone, because the ids that `info --wythoff` lists are among those that it resolves (SCN-10 of `docs/design/scene.md`). They accept the id of an arrangement that is not valid (SCN-15). When the arrangement does not exist, the index is above the index limit, or the search stops at a limit, they MUST stop at step 6 with the diagnostic of Section 6.8 for that case and write no file, for the reason of SCN-6.
 
 CLI-67. With `--arrangement`, `render` MUST draw the whole-face fill, and MUST take exactly one item of `--colours` for each picture of the choice, each a colour or an image item, which it reads as CLI-60 states. It MUST give the item in position $k$ to picture $k$ in the order of SCN-8 of `docs/design/scene.md`, because the names of the mask files follow the same order (CLI-71, CLI-76). Without `--colours`, it MUST take the first default colours, one for each picture, under CLI-44.
 
@@ -386,7 +386,7 @@ With `--wythoff`, the steps run in the order 1, 3, 4, 2, 5, 6, 7, 8, because the
 - Step 4 refuses `--colouring`, then builds the construction and the whole face, and refuses an id from 65 to 84 on a regular construction (CLI-75).
 - Step 2 finds the file names of CLI-71 or CLI-76, and none for a choice with one picture (CLI-69).
 - Step 6 resolves an id (CLI-66).
-- Steps 7 and 8 render the face mask of each picture in turn with `WholeFace::render_mask`, or for `upright` with `WholeFace::render_upright_mask`, encode it, and write it.
+- Steps 7 and 8 render the face mask of each picture in turn with `WholeFace::render_mask`, for `upright` with `WholeFace::render_upright_mask`, or for `upright:` and an id with `WholeFace::render_upright_mask_in`, encode it, and write it.
 
 A successful `render-masks` writes nothing to standard output or standard error.
 
@@ -398,7 +398,7 @@ CLI-59. `render-masks` MUST NOT create, truncate, or otherwise change any file b
 
 CLI-69. With `--wythoff` and without `--arrangement`, `render-masks` MUST take `upright`, the choice that `render` then makes for an image item (CLI-63). For a choice with one picture, it MUST write exactly one file, the face mask, to the value of `--output` as given, because one file needs no derived name (`DEC-118`).
 
-CLI-71. For an arrangement of a regular construction with $m \ge 2$ pictures, `render-masks` MUST write exactly $m$ files, the face mask of picture $k$, counted from 0 for A, to the name that CLI-58 gives for colour $k$, because the number is then the position of the item of `--colours` that takes the picture (`DEC-124`, `DEC-127`).
+CLI-71. For an arrangement of a regular construction with $m \ge 2$ pictures, also after `upright:`, `render-masks` MUST write exactly $m$ files, the face mask of picture $k$, counted from 0 for A, to the name that CLI-58 gives for colour $k$, because the number is then the position of the item of `--colours` that takes the picture (`DEC-124`, `DEC-127`).
 
 CLI-76. For an arrangement of a construction with several face types, and for its upright pictures, `render-masks` MUST write exactly one file for each picture, named as CLI-58 names a mask with the picture name in place of the colour, such as `tile-0A.png` and `tile-1B.png` from `-o tile.png`, in the order of the picture names, by corner and then by letter, because a user finds each mask by the name that the listing prints for it (`DEC-144`).
 
@@ -584,9 +584,9 @@ The first index has row 36, and each further index a row 38. Both choose their v
 | --- | --- |
 | A step returns an error, such as `Wythoff::new`, `WholeFace::new`, or an index above the limit | `none, ` followed by the `Display` text of the error |
 | The search stopped at a limit | `none, the search stopped at a limit` |
-| The search is complete | `<v> valid of <n>`, the numbers of valid and of all arrangements in decimal, such as `0 valid of 7`. The second number explains the gaps in the ids |
+| The search is complete | `<v> valid of <n>`, the numbers of valid and of all arrangements in decimal, such as `0 valid of 11`. The second number explains the gaps in the ids |
 
-The value of row 39 is `upright`, then parts 2 and 3 of the list below, and `edges not matched`. The value of row 37 is these parts, separated by `, `:
+The value of row 39 is `upright`, then parts 2 and 3 of the list below, and `edges not matched`. No row shows the form `upright:` with an id, because every listed id can take it. The value of row 37 is these parts, separated by `, `:
 
 1. The id.
 2. With more than one picture, `<m> pictures`.
@@ -594,13 +594,14 @@ The value of row 39 is `upright`, then parts 2 and 3 of the list below, and `edg
 4. `turned only` when no neighbour is mirrored, and `with mirrored neighbours` otherwise.
 5. `edges ` and the edge pairing from `WholeFace::edges`, each pair once in the order of its lower edge: `<i> and <j> turned` or `<i> and <j> mirrored`, and `<i> turned` or `<i> mirrored` for an edge that meets itself.
 
-An edge is the letter and the number, such as `B2`, and the picture name and the number with several face types, such as `1B2`. Edges are ordered by picture and then by number. They are numbered counterclockwise around each face mask from edge 0, which the mask marks with a black tick at its midpoint (`DEC-123`, Sections 5.31 and 5.32 of `docs/design/render.md`).
+An edge is its number with one picture, the letter and the number with several, such as `B2`, and the picture name and the number with several face types, such as `1B2`. Edges are ordered by picture and then by number. They are numbered counterclockwise around each face mask from edge 0, which the mask marks with a black tick at its midpoint (`DEC-123`, Sections 5.31 and 5.32 of `docs/design/render.md`).
 
-These lines show the forms of row 39 and then of row 37, each for a regular construction and for several face types:
+These lines show the forms of row 39 for a regular construction and for several face types, and then of row 37 for one picture, for several, and for several face types:
 
 ```text
 Arrangement: upright, edges not matched
 Arrangement: upright, 2 pictures, 0A of 6 sides, 2A of 3 sides, edges not matched
+Arrangement: 12a, turned only, edges 0 turned, 1 and 4 turned, 2 turned, 3 turned, 5 turned
 Arrangement: 16ab, 2 pictures, turned only, edges A0 and B0 turned, A1 and B1 turned, A2 and B2 turned, A3 and B3 turned
 Arrangement: 8b, 4 pictures, 0A of 8 sides, 1A of 8 sides, 2A to 2B of 4 sides, turned only, edges 0A0 and 1A1 turned, 0A1 and 2A0 turned, 0A2 and 1A3 turned, 0A3 and 2B2 turned, 0A4 and 1A5 turned, 0A5 and 2A2 turned, 0A6 and 1A7 turned, 0A7 and 2B0 turned, 1A0 and 2A1 turned, 1A2 and 2B3 turned, 1A4 and 2A3 turned, 1A6 and 2B1 turned
 ```
@@ -718,7 +719,7 @@ CLI-26. A diagnostic of `render` or `render-masks` MUST NOT repeat the value of 
 - The name of a setting that names no parameter of the signature, echoed with the replacement of CLI-9 but with no limit on its length.
 - The value of a setting outside the range of its parameter, as the `Display` text of the parsed `f64`.
 
-CLI-49. A diagnostic MUST name a colouring only by `one`, `parity`, or the `Display` text of the parsed `ColouringId`, and an arrangement only by `upright` or that text, and MUST NOT copy the text that the user gave, because the `Display` text holds only a decimal number and lower-case letters.
+CLI-49. A diagnostic MUST name a colouring only by `one`, `parity`, or the `Display` text of the parsed `ColouringId`, and an arrangement only by the `Display` text of its `ArrangementChoice`, and MUST NOT copy the text that the user gave, because the `Display` text holds only a decimal number, lower-case letters, and the colon of `upright:`.
 
 ### 6.9. Order Errors
 
@@ -980,7 +981,7 @@ None of these blocks the implementation. A missing number is a point that is set
 46. The option name `--arrangement` and the use of `--wythoff` on `info` (`DEC-119`). The alternatives are other names, such as `--picture`.
 47. The regular tilings with faces of more than 32 sides take upright pictures only, because of the index limit of 64. The alternative is a higher limit, whose cost is not measured.
 49. `--max-colours` bounds the number of pictures that `info` lists (`DEC-126`, `DEC-129`, CLI-70), so a default listing can be long and can spend a whole step budget. This reads the owner's "at least one per colour in the colouring" as the likeness of a picture to a colour, which the owner may mean otherwise. The alternatives are an option of its own, the index limit alone, or a shorter default.
-50. The printed form of an arrangement with several pictures (`DEC-126`). The alternative is a line for each picture.
+50. The printed form of an arrangement with several pictures (`DEC-126`). The alternatives are a line for each picture, or a letter on every edge also for one picture.
 51. The pictures are lettered in the listing, their masks numbered from 0, and the items of `--colours` counted from 1 in the diagnostics (`DEC-127`). The alternatives are mask files named with the letter, or numbered pictures.
 52. The diagnostic that an id does not exist names the number of pictures also for one picture (`DEC-128`). The alternative omits it.
 53. Each number of pictures has a count line of its own. The alternative is one count line for all.

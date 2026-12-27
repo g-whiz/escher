@@ -28,9 +28,10 @@ This document uses the terms of Section 2.1 of `docs/design/architecture.md` and
 - valid colouring: A colouring in which no two tiles that share a side have the same colour (`DEC-65`, GRP-42 of `docs/design/group.md`). In this document, the valid colourings are those of `ColouringSet::ValidClasses`, one for each conjugacy class of subgroups (`DEC-37`, GRP-44).
 - parity colouring: The valid colouring with 2 colours of a domain, `2a`, which some domains lack. A domain has at most one (`UNV-36`).
 - all-reversing domain: A domain with at least one side, every side of which has the orientation `Orientation::Reversing`.
-- valid arrangement: An arrangement in which no edge of a picture meets an edge of the same picture, itself included, as `WholeFace::edges` reports it (`DEC-161`).
+- valid arrangement: An arrangement with as many pictures as there are kinds of polygon, or one in which no edge of a picture meets an edge of the same picture, itself included, as `WholeFace::edges` reports it (`DEC-161`).
 - upright pictures: One picture for each kind of polygon, turned by the rule of Section 5.44 of `docs/design/render.md` instead of an arrangement (`DEC-163`).
-- turnings: The valid arrangements that give the polygons the same colouring and differ only in how the pictures are turned or mirrored (Section 6.4).
+- upright turning: The pictures of an arrangement on the same polygons, but turned by the rule of upright pictures (`DEC-166`).
+- turnings: The upright turning, and the valid arrangements that give the polygons the same colouring and differ only in how the pictures are turned or mirrored (Section 6.4).
 - least index: The least index $L$ of an arrangement of a construction, which `WholeFace::index` gives: $2n$ for a regular construction with faces of $n$ sides, and with several face types the least common multiple of the $2 n_k$ over the orders $n_k$ of the corners with a face.
 
 ## 3. Public Surface
@@ -112,11 +113,11 @@ An id whose number is not a multiple of the least index names no arrangement (`U
 
 The limits allow at most $\lfloor 32/n \rfloor$ pictures on a regular construction, so no arrangement when $n > 32$, and at most 63 with several face types.
 
-An `ArrangementChoice` is `Upright` or `Id`, which holds a `ColouringId`. It has `From<ColouringId>`, and `Display` writes `upright` or the id. `Upright` needs one picture for each face type, whatever the number of sides.
+An `ArrangementChoice` is `Upright`, `Id`, or `UprightIn`, and the last two hold a `ColouringId`. It has `From<ColouringId>`, which gives `Id`, and `Display` writes `upright`, the id, or `upright:` and the id. `Upright` needs one picture for each face type, whatever the number of sides. `UprightIn`, the upright turning of an arrangement, needs the pictures of its id.
 
 `picture_count` gives the number of pictures of a choice, for an id also when the least index is above 84, so that a front end can say how many paints it needs. On a regular construction, it refuses an id from 65 to 84 with the kind `Library` and the error of `IndexLimit::new`, because `ColouringId::parse_arrangement` accepts numbers up to 84 for every construction.
 
-SCN-8. `Pictures::list` MUST return the pictures by corner and then by letter, which is the order of the paints of `whole_face_fill`, and MUST name them with one letter from A, with the position of the corner before the letter when there are several face types, such as `1B`. The listing, the masks, and the paints then agree on which picture a name means. One letter is enough, because an index of at most 84 gives at most 21 pictures at one corner. `Pictures::upright` gives the pictures of `Upright`, with the names of the same rule.
+SCN-8. `Pictures::list` MUST return the pictures by corner and then by letter, which is the order of the paints of `whole_face_fill`, and MUST name them with one letter from A, with the position of the corner before the letter when there are several face types, such as `1B`. The listing, the masks, and the paints then agree on which picture a name means. One letter is enough, because an index of at most 84 gives at most 21 pictures at one corner. `Pictures::upright` gives the pictures of `Upright`, with the names of the same rule, and `Pictures::of_choice` those of any choice, with the errors of `picture_count`.
 
 ### 6.2. Listing and Resolution
 
@@ -124,13 +125,13 @@ SCN-9. `arrangement_indices` MUST return the least index first, whatever the lar
 
 `Pictures::of_index` and `arrangements_of_index` return `InvalidArrangementIndex` for an index that is 0, is not a multiple of the least index, or is above 84, because no arrangement can have it. For 0 and for a multiple above 84, the error of `arrangements_of_index` has the error of `escher-group` as its source. On a regular construction, a multiple from 65 to 84 is valid for `Pictures::of_index`, and `arrangements_of_index` refuses it with the kind `Library` and the error of `IndexLimit::new`.
 
-`arrangements_of_index` runs one call of `free_classes_of_index` with the presentation and the stabilizer words of the whole face. A search that stops at a limit is no error there, so its caller checks `is_complete()`. It returns every arrangement, valid or not, and `is_valid_arrangement` tells which ones a front end may list.
+`arrangements_of_index` runs one call of `free_classes_of_index` with the presentation and the stabilizer words of the whole face. A search that stops at a limit is no error there, so its caller checks `is_complete()`. It returns every arrangement, valid or not, and `is_valid_arrangement` tells which ones a front end may list. It takes the edges that `WholeFace::edges` gave, so a front end that also prints them computes them once.
 
 SCN-15. A front end MUST list the valid arrangements only, with the ids that the unfiltered search gives, and MUST still accept the id of any other arrangement, because an id must keep its meaning in commands and in projects. The listed ids therefore have gaps.
 
 SCN-10. `resolve_arrangement` MUST find an id through one call of `arrangements_of_index` and no other search, because the ids that a front end lists come from that function. It MUST return `MissingArrangement` only when the search is complete, and `ArrangementSearchStopped` otherwise, for the reason of SCN-6.
 
-`whole_face_fill` resolves an id and builds the fill. For `Upright` it calls `WholeFaceFill::upright` and runs no search. Like `fill`, it returns `PaintCount` for a wrong number of paints before any search. `wythoff_fill`, which needs no search, returns the same kind.
+`whole_face_fill` resolves an id and builds the fill. For `UprightIn` it resolves the id in the same way and calls `WholeFaceFill::upright_in`. For `Upright` it calls `WholeFaceFill::upright` and runs no search. Like `fill`, it returns `PaintCount` for a wrong number of paints before any search. `wythoff_fill`, which needs no search, returns the same kind.
 
 ### 6.3. Tilings by Polygons
 
@@ -148,19 +149,21 @@ Every tiling in the list takes upright pictures, which are the default for pictu
 
 For a front end that lets its user pick an arrangement, these functions list the choices, take one, and find a stored one again:
 
-- `picture_counts` gives the numbers of pictures that a user can choose, in increasing order and without a search. The first is the number of kinds, that of the upright pictures. The others are those of the indices of SCN-9 that are at most 84 and need at most 12 pictures (`MOST_DEFAULT_COLOURS`), because no default colours exist for more. A number other than the first can have no valid arrangement.
-- `colourings` runs at most one search for the valid arrangements with one of these numbers (Section 6.4).
-- `arrangements` runs one search for all arrangements with one of these numbers, valid or not, so that a stored one is found. Both functions return `InvalidPictureCount` for any other number, and a search that stops at a limit is no error, as for `arrangements_of_index`.
+- `picture_counts` gives the numbers of pictures that a user can choose, in increasing order and without a search. The first is the number of kinds, that of the upright pictures. The others are those of the indices of SCN-9 that are within the index limit and need at most 12 pictures (`MOST_DEFAULT_COLOURS`), because no default colours exist for more. The number of kinds stays in the list when no such index gives it. A number other than the first can have no valid arrangement.
+- `colourings` runs at most one search for the valid arrangements with one of these numbers (Section 6.4), and returns `InvalidPictureCount` for any other number.
+- `arrangements` runs one search for all arrangements with a number of pictures, valid or not, so that a stored one is found. It returns `InvalidPictureCount` when no index within the limits gives the number, also when that is the number of kinds.
+- `colourings_among` groups the result of `arrangements` as `colourings` does, without a search, so that one search gives the list and finds a stored arrangement that is not valid.
+- In `colourings` and `arrangements`, a search that stops at a limit is no error, as for `arrangements_of_index`.
 - `arrangement` makes a `PolygonArrangement` from a listed arrangement. It returns the kind `Library` when the whole face refuses an arrangement of another tiling.
 - `pictures_with` gives the number of pictures that a stored id needs, without a search, so that `arrangements` can list the candidates for `find_by_table`. It returns `TooFewDefaultColours` for more than 12 pictures, and otherwise the errors of `picture_count` (Section 6.1).
 
-`PolygonArrangement` keeps the arrangement that the search found, so `fill` runs no search, and a front end can build a new fill after each change of a picture. `fill` returns `PaintCount` for a wrong number of paints. `has_mirrored_neighbour` and `is_valid` tell what `WholeFace::edges` reports.
+`PolygonArrangement` keeps the arrangement that the search found, so `fill` and `upright_fill`, which gives the upright turning, run no search, and a front end can build a new fill after each change of a picture. Both return `PaintCount` for a wrong number of paints. `has_mirrored_neighbour` and `is_valid` tell what `WholeFace::edges` reports.
 
 ### 6.4. Colourings of the Polygons
 
-`PolygonTiling::colourings` groups the valid arrangements with a given number of pictures by the colouring that they give the polygons (`DEC-164`). `PolygonColourings::list` holds one `PolygonColouring` for each, in the order of their lowest ids, and `is_complete` tells whether the search was complete. `turnings` lists the arrangements of one colouring by id, and `default_turning` gives the first one without a mirrored neighbour, because lettering and figures look wrong in a mirror image, or the first of all when each has one.
+`PolygonTiling::colourings` groups the valid arrangements with a given number of pictures by the colouring that they give the polygons (`DEC-164`). `PolygonColourings::list` holds one `PolygonColouring` for each, in the order of their lowest ids, and `is_complete` tells whether the search was complete. `turnings` lists the arrangements of one colouring by id. The first of them, with the lowest id, also gives the upright turning, which a front end lists before them and takes as the default (`DEC-166`). The others give an equal colouring, so one upright turning is enough.
 
-For one picture on a regular tiling, every edge would meet the same picture, so `colourings` returns an empty, complete list without a search. It does the same when the number of kinds belongs to no index.
+With as many pictures as kinds, all arrangements are valid and give each kind one colour, so the list holds at most one colouring. It looks like the upright pictures, so a front end shows both as one entry, with the upright pictures as its first turning. When no index within the limits gives the number of kinds, `colourings` returns an empty, complete list without a search.
 
 SCN-14. `colourings` MUST put two arrangements into one `PolygonColouring` exactly when their least tables are equal, because plain previews of equal colourings would look the same. The least table of an arrangement comes from these steps:
 
@@ -185,13 +188,13 @@ The crate depends on `escher-domain`, `escher-group`, and `escher-render`, and o
 
 ## 9. Tests
 
-Unit tests cover a complete search that finds no arrangement for an id, with a search made to find none. Another covers the default turning when every arrangement has a mirrored neighbour, on a part of a real listing.
+Unit tests cover a complete search that finds no arrangement for an id, with a search made to find none.
 
 | Layer | Oracle | What it catches |
 | --- | --- | --- |
 | Tests of colours, choices, ids, and errors | Values written by hand for small signatures | A wrong default, set, index, picture name, count, or text |
-| Tests of the tilings by polygons | Tilings, numbers of pictures, and ids written by hand, the marks that `whole_face` accepts, the lists of `arrangements_of_index`, and the fill of `whole_face_fill` for the same id | A tiling offered wrongly or not found for its marks, a default turning with a needless mirror image, a list for another number of pictures, and a fill of another arrangement |
-| Tests of the colourings of the polygons | A direct comparison of the pictures on a patch of polygons, under every symmetry that moves the patch onto the reference polygons and every renaming | Two entries for one colouring, one entry for two, and an arrangement with equal neighbours |
+| Tests of the tilings by polygons | Tilings, numbers of pictures, and ids written by hand, the marks that `whole_face` accepts, the lists of `arrangements_of_index`, and the fill of `whole_face_fill` for the same id | A tiling offered wrongly or not found for its marks, a list for another number of pictures, and a fill of another arrangement |
+| Tests of the colourings of the polygons | A direct comparison of the pictures on a patch of polygons, under every symmetry that moves the patch onto the reference polygons and every renaming | Two entries for one colouring, one entry for two, and an arrangement that is not valid |
 | Tests of the stored tables | Each result of a search, found again among all results of that search, and tables that no result has | Two results with one table, and a result for a wrong table |
 | Tests with a small budget | The kind of the error, or success where no search is needed | A needless or second search, and a stopped search reported as a missing id or arrangement |
 | Comparison of pixels | The rendering of `Fill::One` against that of the coset fill of `1a` | A breach of SCN-7 for one colour |

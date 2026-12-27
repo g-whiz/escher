@@ -194,7 +194,7 @@ These items are not tied to one release. Each is a proposal unless the table mar
 | A machine-readable form of the info output | `DEC-23` | None | Proposal |
 | The milestones `M14` to `M18` | Section 4.1 | Section 4.1 | Owner for the move (`DEC-64`), proposal for their order |
 | Wythoff constructions beyond their first version `M23` | Section 4.2 | None | Owner (`DEC-68`) |
-| Colourings of the polygons without equal neighbours that no arrangement gives, such as three colours on the squares of `*442` and eight on the heptagons of `*732`. Their pictures would stand upright | Item 58 of Section 14.1 of `colourings.md`, for the arrangements only. A search is still to be found | Upright pictures (Section 5.44 of `docs/design/render.md`) | Proposal |
+| Colourings of the polygons in which equal pictures never touch and which no arrangement gives, for example for the heptagons of `*732`, whose arrangements within the index limit give none. Their pictures would stand upright | Item 58 of Section 14.1 of `colourings.md`, for the arrangements only. Which such colourings exist is not established, and a search is still to be found | Upright pictures (Section 5.44 of `docs/design/render.md`) | Proposal |
 | Mask polygons and image fills for the domains that have no mask polygon, which Section 5.22 of `docs/design/render.md` lists | None named | None | Owner for the deferral (`DEC-96`) |
 | Rendering of the general non-compact signatures, which Section 2.1 of `docs/design/architecture.md` defines | The deep-research item of Section 5 | `M18` | Owner (`DEC-19`) |
 | Code cleanups that reviews found and that break no rule of the repository, listed below this table | None named | None | Proposal |

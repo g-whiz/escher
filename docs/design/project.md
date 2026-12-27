@@ -91,13 +91,13 @@ The id gives the number of colours to search or, through `PolygonTiling::picture
 
 A stored arrangement that is not valid (Section 2.1 of `docs/design/scene.md`) opens as it is, although the window no longer lists it, because the artist's work must not change.
 
-For upright pictures, `arrangement` is `upright`, and for polygons in plain colours `plain`. The optional field `kept` beside `plain` holds, as a found result, the chosen arrangement to which "Pictures" returns (Section 6.6 of `docs/design/gui.md`). It is absent when "Pictures" gives upright pictures.
+For one upright picture for each kind of polygon, `arrangement` is `upright`, and for polygons in plain colours `plain`. For the upright turning of an arrangement (Section 2.1 of `docs/design/scene.md`), it is an object whose one field `upright` holds that arrangement as a found result. The optional field `kept` beside `plain` holds, in the same form as `arrangement`, the arrangement or upright turning to which "Pictures" returns (Section 6.6 of `docs/design/gui.md`). It is absent when "Pictures" gives one upright picture for each kind.
 
 When no result has the stored table, or the search stops, the project opens with the default colouring or fill, or in the plain colours without the kept arrangement, and a message says so. All slots stay, so no picture is lost, and GUI-33 of `docs/design/gui.md` protects the stored result in the file.
 
 The file stores a default colouring as the colouring that it is, because another version could choose another default.
 
-PRJ-13. The reader MUST accept the value `default` of `arrangement` as `upright`, and the writer MUST NOT write it. Files from before upright pictures hold it when they were saved before the search for the default arrangement had ended or after it had found none. It meant that Escher chooses, so such a project opens with the present default. Every other project of that time holds its arrangement and opens unchanged.
+PRJ-13. The reader MUST accept the value `default` of `arrangement` as `upright`, and the writer MUST NOT write it. Files from before upright pictures hold it when they were saved before the search for the default arrangement had ended or after it had found none. It meant that Escher chooses, so such a project opens with the present default. An absent `kept` beside `plain` in those files meant the default arrangement of that time, and now "Pictures" gives upright pictures there, without a message. No release wrote such a file. Every other project of that time holds its arrangement and opens unchanged.
 
 ## 6. Versions
 
@@ -122,9 +122,9 @@ The writer writes version 2. Version 3 is planned for the milestone `H5` of Sect
 | 3 | `star` | `arms`, a whole number |
 | 3 | `bent-band` and `star` | `arm_length`, a whole number |
 
-Version 2 also adds the value `upright` of `arrangement` (Section 5.2). A field is present exactly when `model` has a name in its row. The ranges are those of Sections 5.41 and 5.42 of `docs/design/render.md`. The longer arms of the milestone `H6` widen the range of `arm_length`, so they raise the version again (PRJ-5).
+Version 2 also adds the value `upright` of `arrangement` and the field `upright` for the upright turning of an arrangement (Section 5.2). A field is present exactly when `model` has a name in its row. The ranges are those of Sections 5.41 and 5.42 of `docs/design/render.md`. The longer arms of the milestone `H6` widen the range of `arm_length`, so they raise the version again (PRJ-5).
 
-PRJ-12. The reader MUST accept a file of version 1, which no release writes, with exactly the names and fields of that version, and every value but `default` (PRJ-13) MUST keep its meaning, because artists keep their projects. Nothing else has to be converted, since the new versions only add. The reader refuses `ring` and `upright` in a file of version 1 as an unknown name or field. The committed files of version 1 stay in the tests unchanged.
+PRJ-12. The reader MUST accept a file of version 1, which no release writes, with exactly the names and fields of that version, and everything but `default` and an absent `kept` (PRJ-13) MUST keep its meaning, because artists keep their projects. Nothing else has to be converted, since the new versions only add. The reader refuses `ring` and `upright` in a file of version 1 as an unknown name or field. The committed files of version 1 stay in the tests unchanged.
 
 Release 1.0.0 writes version 2 and refuses a file of version 3 with the message of PRJ-6, also when the project uses none of the new models, because the writer writes the newest version only.
 
