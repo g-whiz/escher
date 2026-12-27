@@ -163,8 +163,7 @@ impl Project {
     /// Use this to decide whether the current project has unsaved work: compare
     /// it with the saved one. To move, turn, or zoom the view is no work of the
     /// artist. Everything else counts, also the hyperbolic model and the
-    /// settings of the export. [`StoredArrangement::Default`] differs from the
-    /// result that stands for it, so state it in both projects or in neither.
+    /// settings of the export.
     ///
     /// # Examples
     ///
