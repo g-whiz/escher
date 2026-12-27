@@ -8,18 +8,21 @@ use anyhow::Context as _;
 use escher_domain::{FundamentalDomain, ParameterSpec, ShapeParameters, parameters};
 use escher_group::{ColouringId, SearchBudget};
 use escher_render::{
-    Colour, Fill, Image, Paint, RenderOptions, RenderStats, Renderer, Ring, Shading, WholeFace,
-    Wythoff, encode_png,
+    Colour, Fill, Image, Paint, RenderOptions, RenderStats, Renderer, Ring, Shading, View,
+    WholeFace, Wythoff, encode_png,
 };
 use escher_scene::{
     ChosenColouring, ColouringChoice, ErrorKind, default_colours, parse_colour, picture_count,
     whole_face, whole_face_fill, wythoff_fill,
 };
-use escher_signature::Signature;
+use escher_signature::{Geometry, Signature};
 use rayon::iter::{IndexedParallelIterator as _, ParallelIterator as _};
 use rayon::slice::ParallelSliceMut as _;
 
-use crate::args::{ModelChoice, RenderArgs, Setting, ShadingChoice};
+use crate::args::{
+    ArmEndsChoice, ModelChoice, ModelOptions, RenderArgs, SHORTEST_ARM_LENGTH, Setting,
+    ShadingChoice,
+};
 use crate::diagnostic::{SignatureError, echoed};
 use crate::{count_of, usize_from};
 
@@ -60,7 +63,7 @@ pub(crate) fn render(args: &RenderArgs, stdout: &mut dyn Write) -> anyhow::Resul
     let statistics = Statistics::from_flag(args.stats);
     let signature = parse_signature(&args.tiling.signature)?;
     let task = Task::Render(&signature);
-    refuse_ring_options(task, args)?;
+    refuse_model_options(task, args)?;
     let border_colour = parse_colour(&args.border_colour)
         .ok()
         .ok_or_else(|| cannot_render(task, "--border-colour is not of the form #rgb or #rrggbb"))?;
@@ -87,10 +90,15 @@ pub(crate) fn render(args: &RenderArgs, stdout: &mut dyn Write) -> anyhow::Resul
         (Some(marks), None) => wythoff_painting(&domain, task, marks, args)?,
         (Some(marks), Some(id)) => whole_face_painting(&domain, task, marks, id, args)?,
     };
-    let options_with =
-        |fill| render_options(args, fill, border_colour, background).with_context(|| task.failed());
+    let start = start_view(&domain, args);
+    let options_with = |fill| {
+        render_options(args, start, fill, border_colour, background).with_context(|| task.failed())
+    };
     Renderer::new(&domain, options_with(Fill::One(border_colour))?)
         .map_err(|error| renderer_error(task, args, &domain, error))?;
+    if start == Start::TooFar {
+        return Err(corner_too_far(task, args, &domain));
+    }
     let fill = match painting {
         Painting::Tiles { colouring, paints } => {
             colouring.fill(&domain, paints, SearchBudget::DEFAULT)
@@ -164,13 +172,53 @@ pub(crate) fn build_domain(
     })
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Start {
+    Corner,
+    Shown(View),
+    TooFar,
+}
+
+fn start_view(domain: &FundamentalDomain, args: &RenderArgs) -> Start {
+    let arms = matches!(args.model, ModelChoice::BentBand | ModelChoice::Star);
+    if !arms || domain.geometry() != Geometry::Hyperbolic {
+        return Start::Corner;
+    }
+    let model = args.model.model(&args.model_options);
+    View::start(domain, model, args.centre).map_or(Start::TooFar, Start::Shown)
+}
+
+fn corner_too_far(task: Task<'_>, args: &RenderArgs, domain: &FundamentalDomain) -> anyhow::Error {
+    let shortest = args.model.model(&ModelOptions {
+        arm_ends: Some(ArmEndsChoice::Rounded),
+        arm_length: Some(SHORTEST_ARM_LENGTH),
+        ..args.model_options
+    });
+    let shorter = match View::start(domain, shortest, args.centre) {
+        Some(_) => " or --arm-ends rounded with a smaller --arm-length",
+        None => "",
+    };
+    cannot_render(
+        task,
+        format_args!(
+            "the corner of --centre lies too far from the middle of the domain for arms of this length, so try another --centre{shorter}"
+        ),
+    )
+}
+
 fn render_options(
     args: &RenderArgs,
+    start: Start,
     fill: Fill,
     border_colour: Colour,
     background: Colour,
 ) -> escher_render::Result<RenderOptions> {
-    let [yaw, pitch, roll] = args.rotation;
+    let [yaw, pitch, roll] = match start {
+        Start::Corner | Start::TooFar => args.rotation,
+        Start::Shown(_) => args
+            .rotation
+            .map(|angle| if angle.is_finite() { 0.0 } else { angle }),
+    };
     let builder = RenderOptions::builder(fill)
         .size(args.tiling.size.width, args.tiling.size.height)
         .samples(args.samples)
@@ -188,10 +236,11 @@ fn render_options(
             ShadingChoice::Phong => Shading::Phong,
             ShadingChoice::Flat => Shading::Flat,
         })
-        .model(args.model.model(args.ring_side, args.ring_repeats));
-    match args.centre {
-        Some(corner) => builder.centre(corner),
-        None => builder,
+        .model(args.model.model(&args.model_options));
+    match (start, args.centre) {
+        (Start::Shown(view), _) => builder.view(view),
+        (Start::Corner | Start::TooFar, Some(corner)) => builder.centre(corner),
+        (Start::Corner | Start::TooFar, None) => builder,
     }
     .build()
 }
@@ -280,15 +329,32 @@ pub(crate) fn cannot_render(task: Task<'_>, detail: impl Display) -> anyhow::Err
     anyhow::anyhow!("{}: {detail}", task.failed())
 }
 
-fn refuse_ring_options(task: Task<'_>, args: &RenderArgs) -> anyhow::Result<()> {
-    if args.model == ModelChoice::Ring {
-        return Ok(());
+fn refuse_model_options(task: Task<'_>, args: &RenderArgs) -> anyhow::Result<()> {
+    let options = &args.model_options;
+    let ring = (&[ModelChoice::Ring][..], "ring");
+    let bent_band = (&[ModelChoice::BentBand][..], "bent-band");
+    let star = (&[ModelChoice::Star][..], "star");
+    let arms = (
+        &[ModelChoice::BentBand, ModelChoice::Star][..],
+        "bent-band or star",
+    );
+    for (given, option, (models, names)) in [
+        (options.ring_side.is_some(), "--ring-side", ring),
+        (options.ring_repeats.is_some(), "--ring-repeats", ring),
+        (options.bend_angle.is_some(), "--bend-angle", bent_band),
+        (options.star_arms.is_some(), "--star-arms", star),
+        (options.arm_ends.is_some(), "--arm-ends", arms),
+        (options.arm_length.is_some(), "--arm-length", arms),
+    ] {
+        if given && !models.contains(&args.model) {
+            return Err(cannot_render(
+                task,
+                format_args!("{option} needs --model {names}"),
+            ));
+        }
     }
-    if args.ring_side.is_some() {
-        return Err(cannot_render(task, "--ring-side needs --model ring"));
-    }
-    if args.ring_repeats.is_some() {
-        return Err(cannot_render(task, "--ring-repeats needs --model ring"));
+    if options.arm_length.is_some() && options.arm_ends != Some(ArmEndsChoice::Rounded) {
+        return Err(cannot_render(task, "--arm-length needs --arm-ends rounded"));
     }
     Ok(())
 }
@@ -303,7 +369,7 @@ fn renderer_error(
     domain: &FundamentalDomain,
     error: escher_render::Error,
 ) -> anyhow::Error {
-    let side_given = args.ring_side.is_some();
+    let side_given = args.model_options.ring_side.is_some();
     match error.kind() {
         escher_render::ErrorKind::RingNotClosed => {
             let (name, option) = match args.tiling.arrangement {

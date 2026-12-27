@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use clap::builder::TypedValueParser as _;
 use clap::{ArgAction, Args, Parser, Subcommand, ValueEnum};
 use escher_group::{ColouringId, IndexLimit};
-use escher_render::{BorderUnit, HyperbolicModel};
+use escher_render::{ArmEnds, BorderUnit, HyperbolicModel};
 use escher_scene::ColouringChoice;
 
 const SIGNATURE_HELP: &str = "The signature in orbifold notation, such as *632. In a POSIX shell, put a signature that contains *, (, or ) in single quotes, as in '2*(12)'";
@@ -14,6 +14,11 @@ const SIZE_HELP: &str = "The image size in pixels, as WIDTHxHEIGHT";
 const COLOURING_HELP: &str = "One colour for every tile, parity for the colouring with two colours in which no two neighbouring tiles share a colour, or the id of a colouring that the command info --colourings lists, such as 4a. The default is parity when the tiling has it, and one otherwise";
 
 const FILL_DISPLAY_ORDER: usize = 3;
+
+const DEFAULT_BEND_ANGLE: u32 = 90;
+const DEFAULT_STAR_ARMS: u32 = 5;
+const DEFAULT_ARM_LENGTH: u32 = 8;
+pub(crate) const SHORTEST_ARM_LENGTH: u32 = 5;
 
 const SET_DISPLAY_ORDER: usize = 15;
 
@@ -275,9 +280,43 @@ pub(crate) struct RenderArgs {
         value_enum,
         display_order = SET_DISPLAY_ORDER + 2,
         default_value_t = ModelChoice::Disk,
-        help = "The model in which a hyperbolic tiling is drawn: the Poincare disk, the upper half-plane, the band, the Klein disk, or the ring, which is the band bent until its two ends meet"
+        help = "The model in which a hyperbolic tiling is drawn: the Poincare disk, the upper half-plane, the band, the Klein disk, the ring, which is the band bent until its two ends meet, the bent band, which has one bend, or the star, which has several equal arms"
     )]
     pub(crate) model: ModelChoice,
+    #[command(flatten)]
+    pub(crate) model_options: ModelOptions,
+    #[arg(
+        long,
+        value_name = "YAW,PITCH,ROLL",
+        display_order = SET_DISPLAY_ORDER + 9,
+        default_value = "0,0,0",
+        value_parser = parse_triple,
+        allow_hyphen_values = true,
+        help = "The rotation of the ball of a spherical tiling, as three angles in degrees. YAW turns the front of the ball to the right, PITCH turns it up, and ROLL turns the image counterclockwise, in this order"
+    )]
+    pub(crate) rotation: [f64; 3],
+    #[arg(
+        long,
+        value_name = "X,Y,Z",
+        display_order = SET_DISPLAY_ORDER + 10,
+        default_value = "-1,1,2",
+        value_parser = parse_triple,
+        allow_hyphen_values = true,
+        help = "The direction from the ball of a spherical tiling to the light, as X,Y,Z, with X to the right, Y up, and Z toward the viewer. The length is ignored"
+    )]
+    pub(crate) light: [f64; 3],
+    #[arg(
+        long,
+        value_enum,
+        default_value_t = ShadingChoice::Phong,
+        display_order = SET_DISPLAY_ORDER + 11,
+        help = "Phong shading of the ball of a spherical tiling, or none"
+    )]
+    pub(crate) shading: ShadingChoice,
+}
+
+#[derive(clap::Args, Clone, Copy, Debug, Default)]
+pub(crate) struct ModelOptions {
     #[arg(
         long,
         value_name = "N",
@@ -295,32 +334,33 @@ pub(crate) struct RenderArgs {
     pub(crate) ring_repeats: Option<NonZeroU8>,
     #[arg(
         long,
-        value_name = "YAW,PITCH,ROLL",
+        value_name = "DEGREES",
         display_order = SET_DISPLAY_ORDER + 5,
-        default_value = "0,0,0",
-        value_parser = parse_triple,
-        allow_hyphen_values = true,
-        help = "The rotation of the ball of a spherical tiling, as three angles in degrees. YAW turns the front of the ball to the right, PITCH turns it up, and ROLL turns the image counterclockwise, in this order"
+        help = "With --model bent-band, the angle between its two arms in whole degrees, from 30 to 180. The default is 90"
     )]
-    pub(crate) rotation: [f64; 3],
+    pub(crate) bend_angle: Option<u32>,
     #[arg(
         long,
-        value_name = "X,Y,Z",
+        value_name = "N",
         display_order = SET_DISPLAY_ORDER + 6,
-        default_value = "-1,1,2",
-        value_parser = parse_triple,
-        allow_hyphen_values = true,
-        help = "The direction from the ball of a spherical tiling to the light, as X,Y,Z, with X to the right, Y up, and Z toward the viewer. The length is ignored"
+        help = "With --model star, the number of its arms, from 3 to 8. The default is 5"
     )]
-    pub(crate) light: [f64; 3],
+    pub(crate) star_arms: Option<u32>,
     #[arg(
         long,
         value_enum,
-        default_value_t = ShadingChoice::Phong,
+        value_name = "ENDS",
         display_order = SET_DISPLAY_ORDER + 7,
-        help = "Phong shading of the ball of a spherical tiling, or none"
+        help = "With --model bent-band or star, how the arms end: off the edge of the image, or in rounded tips that lie in the image. The default is off-the-edge"
     )]
-    pub(crate) shading: ShadingChoice,
+    pub(crate) arm_ends: Option<ArmEndsChoice>,
+    #[arg(
+        long,
+        value_name = "LENGTH",
+        display_order = SET_DISPLAY_ORDER + 8,
+        help = "With --arm-ends rounded, the length of the arms, a whole number from 5 to 11. It is the hyperbolic distance from the point where they meet to their rounded tips. The default is 8"
+    )]
+    pub(crate) arm_length: Option<u32>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -349,6 +389,14 @@ pub(crate) enum ModelChoice {
     Band,
     Klein,
     Ring,
+    BentBand,
+    Star,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+pub(crate) enum ArmEndsChoice {
+    OffTheEdge,
+    Rounded,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
@@ -374,13 +422,30 @@ impl BorderUnitChoice {
 }
 
 impl ModelChoice {
-    pub(crate) fn model(self, side: Option<u32>, repeats: Option<NonZeroU8>) -> HyperbolicModel {
+    pub(crate) fn model(self, options: &ModelOptions) -> HyperbolicModel {
+        let ends = match options.arm_ends {
+            None | Some(ArmEndsChoice::OffTheEdge) => ArmEnds::OffTheEdge,
+            Some(ArmEndsChoice::Rounded) => ArmEnds::Rounded {
+                length: options.arm_length.unwrap_or(DEFAULT_ARM_LENGTH),
+            },
+        };
         match self {
             Self::Disk => HyperbolicModel::Disk,
             Self::HalfPlane => HyperbolicModel::HalfPlane,
             Self::Band => HyperbolicModel::Band,
             Self::Klein => HyperbolicModel::Klein,
-            Self::Ring => HyperbolicModel::Ring { side, repeats },
+            Self::Ring => HyperbolicModel::Ring {
+                side: options.ring_side,
+                repeats: options.ring_repeats,
+            },
+            Self::BentBand => HyperbolicModel::BentBand {
+                angle: options.bend_angle.unwrap_or(DEFAULT_BEND_ANGLE),
+                ends,
+            },
+            Self::Star => HyperbolicModel::Star {
+                arms: options.star_arms.unwrap_or(DEFAULT_STAR_ARMS),
+                ends,
+            },
         }
     }
 }
@@ -479,12 +544,12 @@ mod tests {
     use escher_signature::Signature;
 
     use clap::ValueEnum;
-    use escher_render::{BorderUnit, HyperbolicModel};
+    use escher_render::{ArmEnds, BorderUnit, HyperbolicModel};
 
     use super::{
-        BorderUnitChoice, CENTRE_LONG_HELP, ColouringChoice, ModelChoice, SET_LONG_HELP, Setting,
-        parse_arrangement, parse_colouring, parse_max_colours, parse_setting, parse_triple,
-        parse_wythoff,
+        ArmEndsChoice, BorderUnitChoice, CENTRE_LONG_HELP, ColouringChoice, ModelChoice,
+        ModelOptions, SET_LONG_HELP, Setting, parse_arrangement, parse_colouring,
+        parse_max_colours, parse_setting, parse_triple, parse_wythoff,
     };
 
     #[test]
@@ -501,11 +566,33 @@ mod tests {
                     repeats: NonZeroU8::new(7),
                 },
             ),
+            (
+                "bent-band",
+                HyperbolicModel::BentBand {
+                    angle: 60,
+                    ends: ArmEnds::Rounded { length: 6 },
+                },
+            ),
+            (
+                "star",
+                HyperbolicModel::Star {
+                    arms: 4,
+                    ends: ArmEnds::Rounded { length: 6 },
+                },
+            ),
         ];
+        let options = ModelOptions {
+            ring_side: Some(1),
+            ring_repeats: NonZeroU8::new(7),
+            bend_angle: Some(60),
+            star_arms: Some(4),
+            arm_ends: Some(ArmEndsChoice::Rounded),
+            arm_length: Some(6),
+        };
         assert_eq!(ModelChoice::value_variants().len(), cases.len());
         for (text, model) in cases {
             match ModelChoice::from_str(text, false) {
-                Ok(choice) => assert_eq!(choice.model(Some(1), NonZeroU8::new(7)), model, "{text}"),
+                Ok(choice) => assert_eq!(choice.model(&options), model, "{text}"),
                 Err(error) => panic!("{text} is rejected: {error}"),
             }
         }
