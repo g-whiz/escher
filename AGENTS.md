@@ -83,7 +83,7 @@ A change that alters what exists updates this section in the same short form, wi
 | `docs/design/poc-plan.md` | The milestone labels and the unverified statements `UNV-n` |
 | `docs/design/tooling.md` | The recipes, hooks, checkers, CI, dependency policy, and container image |
 | `docs/research/` | The subject-matter references, the surveys, and the sources to supply |
-| `docs/images/` | The images of `README.md`, which `just readme-images` writes, except `window.png`, the image of the window, which `just readme-window` writes |
+| `docs/images/` | The images of `README.md`, which `just readme-images` writes, except `window.png`, the image of the window, which `just readme-window` writes, and `bird.png`, a source file that no command writes |
 | `packaging/` | The icon, which `just app-icon` draws, the macOS and Linux desktop files of the release archives, and the licence texts that crates do not ship |
 | `references/` | Copyrighted sources that the owner supplies, ignored by git |
 
