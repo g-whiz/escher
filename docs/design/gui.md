@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Status | Living document |
-| Date | 2026-12-26 |
+| Date | 2026-12-27 |
 | Applies to | The first iteration of the GUI application of Escher, the crate `escher-gui` |
 
 ## 1. Scope
@@ -534,9 +534,10 @@ Everything about the bent band and the star in this section, with GUI-47 and GUI
 | Ring | Layout of the ring | A list with "Automatic" and "Layout n" for each side n of the domain, counted from 1, whose line closes in the present colours and pictures. It is left out when fewer than two close |
 | Bent band | Angle | A slider and a number field |
 | Star | Arms | A list |
-| Bent band, star | Arm length | A slider with whole steps and a number field. Both models share the value |
+| Bent band, star | Ends of the arms | A list with "Off the edge" and "Rounded". Both models share the value |
+| Bent band, star | Arm length | A slider with whole steps and a number field, only while the ends are rounded. Both models share the value |
 
-Section 5.42 of `docs/design/render.md` gives the ranges of the angle, the arms, and the arm length. These values belong to the hyperbolic model, so a change of one marks the project as unsaved and makes no undo step, as a change of the model does. They stay for the next time the artist chooses the model, but the project stores only those of the present model. A new or opened project resets the others.
+Section 5.42 of `docs/design/render.md` gives the ranges and the defaults of the angle, the arms, the ends, and the arm length. These values belong to the hyperbolic model, so a change of one marks the project as unsaved and makes no undo step, as a change of the model does. They stay for the next time the artist chooses the model, but the project stores only those of the present model. A new or opened project resets the others.
 
 GUI-45. While another model is chosen and no side of the present tiling closes in the present colours, the window MUST name the entry "Ring (not possible)", MUST keep the present model when the artist chooses it, and MUST then show the reason in the status line, because the artist would otherwise get an error in place of a picture. The render thread checks the sides after each change of the symmetry, the tiles, or the shape. Until its answer arrives, the entry is "Ring", and a ring that then does not close gets the hint of GUI-46. For `RingNotClosed`, the reason suggests another colouring or arrangement (`DEC-147`). For `RingTooLong`, it does not, because none can help (RND-98 of `docs/design/render.md`).
 
@@ -550,9 +551,9 @@ GUI-49. The window MUST refuse an export of the tiling while the chosen ring doe
 
 A drag gives no new view while the pointer is in the hole or outside the ring. The ring then stays as it is, without a message. A drag that crosses the hole does not turn the ring by the crossing. It starts again where the pointer reaches the ring, as does a drag that began off the ring. After the pointer leaves the ring outwards and returns, the ring turns by the angle from the start of the drag.
 
-When the artist chooses "Bent band" or "Star", or another number of arms, the view becomes the start view of `View::start` (Section 5.42 of `docs/design/render.md`). In these two models, "Home" returns to that view, and a view that is the start view stays so when the shape of the tiles changes. A new arm length keeps the view.
+When the artist chooses "Bent band" or "Star", or another number of arms, the view becomes the start view of `View::start` (Section 5.42 of `docs/design/render.md`). In these two models, "Home" returns to that view, and a view that is the start view stays so when the shape of the tiles changes. A change of the ends or of the arm length keeps the view.
 
-GUI-48. When a new arm length puts the view beyond the pan limit, the window MUST show the view that `Renderer::within_pan_limit` returns for the view from before the first change of the length, and MUST keep that earlier view until the artist moves the view or it changes for another reason, because the artist would otherwise lose the place by trying a longer arm. The pattern then slides back by at most 1 for each step of the slider, and returns to its place when the arms get shorter again. While the pattern is moved back, the status line says "Longer arms leave less room, so the pattern moved back." The project stores the view that is shown.
+GUI-48. When a change of the ends or of the arm length puts the view beyond the pan limit, the window MUST show the view that `Renderer::within_pan_limit` returns for the view from before the first such change, and MUST keep that earlier view until the artist moves the view or it changes for another reason, because the artist would otherwise lose the place by trying a longer arm. The pattern then slides back by at most 1 for each step of the slider, and returns to its place when the arms get shorter again. While the pattern is moved back, the status line says "Longer arms leave less room, so the pattern moved back." The project stores the view that is shown.
 
 The actions of Section 7.2 that move the view act as follows:
 
@@ -565,7 +566,7 @@ The actions of Section 7.2 that move the view act as follows:
 
 For the bent band and the star, the half-size fast pass of Section 8.1 is not enough by itself, because the inverse of the map takes most of the time of a sample.
 
-GUI-47. In these two models, the render thread MUST draw every fast pass at half the width and height from a `StarGrid` (Section 5.42 of `docs/design/render.md`), and MUST keep the grid until the model, one of its values, the size of the picture area, or the zoom changes, because the canvas would otherwise lag behind the pointer during a drag. A zoom step or a new angle, number of arms, or arm length builds a new grid, so it is slower than a drag. While a slider moves, the canvas shows the last finished frame, and each new grid is for the newest value only (Section 8.1). The full pass uses no grid, because one for its 16 samples in each pixel would take too much memory.
+GUI-47. In these two models, the render thread MUST draw every fast pass at half the width and height from a `StarGrid` (Section 5.42 of `docs/design/render.md`), and MUST keep the grid until the model, one of its values, the size of the picture area, or the zoom changes, because the canvas would otherwise lag behind the pointer during a drag. A zoom step or a change of one of these values builds a new grid, so it is slower than a drag. While a slider moves, the canvas shows the last finished frame, and each new grid is for the newest value only (Section 8.1). The full pass uses no grid, because one for its 16 samples in each pixel would take too much memory.
 
 The previews of the tiles panel show the Poincare disk while one of the three models is chosen, because a colouring that does not close has no ring, and the previews stay comparable.
 

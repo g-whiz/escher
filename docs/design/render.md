@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Status | Living document |
-| Date | 2026-12-26 |
+| Date | 2026-12-27 |
 | Applies to | `crates/escher-render` |
 
 ## 1. Scope
@@ -1503,13 +1503,42 @@ This section is planned for the milestone `H4` of Section 3.2 of `docs/design/ro
 | `HyperbolicModel::BentBand` | The angle $\alpha$ between the arms, in whole degrees | 30 to 180 | 90 | $\alpha/2$ to either side of straight down |
 | `HyperbolicModel::Star` | The number $n$ of arms | 3 to 8 | 5 | Equally spaced, with the first one straight up |
 
-Both variants also have the length $\ell$ of the arms, a whole number from 5 to 11 with the default 8 (`DEC-157`). It is the hyperbolic distance of every tip from the centre of the view, where the arms meet.
+Both variants also say how the arms end (`DEC-156`, `DEC-160`):
+
+```rust
+pub enum HyperbolicModel {
+    BentBand { angle: u32, ends: ArmEnds },
+    Star { arms: u32, ends: ArmEnds },
+}
+
+#[derive(Default)]
+pub enum ArmEnds {
+    #[default]
+    OffTheEdge,
+    Rounded { length: u32 },
+}
+```
 
 All arms have the same width, and neither the widths nor the spacing of a star is an option (`DEC-149`, `DEC-154`). Whole degrees and lengths keep `HyperbolicModel` comparable and hashable. At 180 degrees the bent band is the band of Section 5.16 at another scale, apart from its ends.
 
-The models show only the part of the plane within the distance $\ell$ of the centre of the view, so each arm ends in a rounded tip that cuts through the tiles (`DEC-156`). The background fills the rest of the image.
+The models show only the part of the plane within the hyperbolic distance $\ell$ of the centre of the view, where the arms meet. Each arm therefore ends in a rounded tip that cuts through the tiles, and the background fills the rest of the image. The two kinds of ends differ in $\ell$, the scale, and the place in the image:
 
-At the zoom 1, the bounding box of the whole shape, tips included, is centred in the image and as large as a margin of $m \min(W, H)$ on every side allows, with the $m$ of the disk. With the centre $c$ and the size $(b_1, b_2)$ of the box in model units, the scale is
+| Ends | Length $\ell$ | At the zoom 1 |
+| --- | --- | --- |
+| `OffTheEdge`, the default | 11, the greatest length | The middle of every arm leaves the image before its tip (`DEC-160`) |
+| `Rounded` | `length`, from 5 to 11, with the default 8 in the front ends (`DEC-157`) | The whole shape fits the image (`DEC-159`) |
+
+**Off the edge.** The point $f(0) = 0$, where the arms meet, lies at the centre of the image, so $c = 0$ in the steps below. With $P_i = f\left(\tanh(E/2) \, \bar a_i\right)$, the position at the distance $E = 8$ along the middle of arm $i$, the scale is
+
+$$h = \min_i \, \max\left(\frac{2 \lvert P_{i,1} \rvert}{W}, \ \frac{2 \lvert P_{i,2} \rvert}{H}\right)$$
+
+Every $P_i$ then lies on the border of the image or outside it, and at least one lies on the border. `DEC-160` says that $E$ is still open. A greater $E$ makes the arms thinner, and they narrow more before they leave the image, because the cut at $\ell$ is nearer. By an estimate from the straight band, which no test checks, an arm has lost about 3 percent of its width at the distance 8 along its middle, 9 percent at 9, and 24 percent at 10.
+
+The rounded tips come into the image when the view is zoomed out far enough. Their rounding can also show at the zoom 1 in an image much wider or taller than 16 by 9, where an arm can cross the long side at a small angle.
+
+The length is fixed because no length follows from the picture: the edges of an arm are infinitely far away, so every image that shows an edge shows points at every distance.
+
+**Rounded.** At the zoom 1, the bounding box of the whole shape, tips included, is centred in the image and as large as a margin of $m \min(W, H)$ on every side allows, with the $m$ of the disk. With the centre $c$ and the size $(b_1, b_2)$ of the box in model units, the scale is
 
 $$h = \max\left(\frac{b_1}{W - 2m\min(W, H)}, \ \frac{b_2}{H - 2m\min(W, H)}\right)$$
 
@@ -1519,13 +1548,13 @@ The zoom magnifies about the centre of the image, which is the centre of the box
 
 Because the whole shape fits the image, longer arms also look thinner. This table gives the limiting width of an arm, $\pi$ model units, as a share of the height of an image of 16 by 9 at the zoom 1:
 
-| Arms | $\ell = 5$ | $\ell = 8$ | $\ell = 11$ |
-| --- | --- | --- | --- |
-| 3 | 32 percent | 21 percent | 16 percent |
-| 5 | 22 percent | 15 percent | 12 percent |
-| 8 | 15 percent | 11 percent | 9 percent |
+| Arms | Rounded, $\ell = 5$ | Rounded, $\ell = 8$ | Rounded, $\ell = 11$ | Off the edge, $E = 8$ |
+| --- | --- | --- | --- | --- |
+| 3 | 32 percent | 21 percent | 16 percent | 36 percent |
+| 5 | 22 percent | 15 percent | 12 percent | 28 percent |
+| 8 | 15 percent | 11 percent | 9 percent | 21 percent |
 
-At the length 5, each arm of a star stands out from the notch beside it by 1.0 to 1.4 times this width, and each arm of a bent band of 30 degrees by about three quarters of it.
+With rounded tips at the length 5, each arm of a star stands out from the notch beside it by 1.0 to 1.4 times this width, and each arm of a bent band of 30 degrees by about three quarters of it.
 
 A sample is mapped in these steps:
 
@@ -1536,7 +1565,7 @@ A sample is mapped in these steps:
 
 RND-100. The renderer MUST count an `Undecided` sample as unconverged and MUST NOT draw it as background, because the count in the statistics is the only sign of a failure of the inverse, for which no proof exists (`UNV-68`).
 
-The tiling looks symmetric in the shape only in some places. `View::start(domain, model, corner)` returns such a view. It puts a corner of the domain at the centre, and turns the tiling so that the side from this corner to the next one in the order of `vertices()` runs along the first arm of a star, or along the line halfway between the arms of a bent band. Without a given corner, it takes the first corner of this list whose distance from the origin is at most 3.5, with $n = 2$ for the bent band. This is the pan limit below at the greatest length, so the start view does not change with the length. Within a row, a larger order comes first, and then a lower position:
+The tiling looks symmetric in the shape only in some places. `View::start(domain, model, corner)` returns such a view. It puts a corner of the domain at the centre, and turns the tiling so that the side from this corner to the next one in the order of `vertices()` runs along the first arm of a star, or along the line halfway between the arms of a bent band. Without a given corner, it takes the first corner of this list whose distance from the origin is at most 3.5, with $n = 2$ for the bent band. This is the pan limit below at the greatest length, so the start view does not change with the ends or the length. Within a row, a larger order comes first, and then a lower position:
 
 1. The order is a multiple of $n$. A turn of the tiling by $360/n$ degrees then maps every arm of a star onto the next.
 2. Twice the order is a multiple of $n$. On a reflection domain, every arm of a star then runs along a mirror.
@@ -1549,11 +1578,11 @@ The movements of Section 5.38 slide the tiling through the shape, which stays in
 - `dragged` and `zoomed` use the movement of the disk with the disk positions of `from` and `to`.
 - `turned` is a hyperbolic rotation about the centre of the view, as in the band, so the shape does not turn. The milestone `H5` adds `Renderer::turn_centre(view)`, which returns the position in the image about which `turned` turns: that of $f(0)$ in these models, and the centre of the image in every other one.
 
-The pan limit is the lesser of 7 and $14.5 - \ell$, for every number of arms, image size, and zoom. It limits the distance of the point at $f(0)$ from the origin, so a sample lies at most 14.5 from the origin, which is the end of the range of accuracy. Longer arms therefore leave less room to drag. In distances between the centres of neighbouring heptagons of `*732`, the pattern can move from the origin by about six in every direction at the lengths 5 to 8, and by about three at the length 11. There, a drag stops after a few tiles, and the window says so (Section 7.4 of `docs/design/gui.md`).
+The pan limit is the lesser of 7 and $14.5 - \ell$, for every number of arms, image size, and zoom. It limits the distance of the point at $f(0)$ from the origin, so a sample lies at most 14.5 from the origin, which is the end of the range of accuracy. Longer arms therefore leave less room to drag. In distances between the centres of neighbouring heptagons of `*732`, the pattern can move from the origin by about six in every direction at the lengths 5 to 8, and by about three at the length 11, which is also the room off the edge. There, a drag stops after a few tiles, and the window says so (Section 7.4 of `docs/design/gui.md`).
 
 RND-101. In these models, the renderer MUST meet the bounds of Section 6.4 for every sample that it draws in a view within the pan limit, because the artist would otherwise drag wrong tiles into the arms. For a view beyond the limit, it MUST only return without a panic and give each sample a colour of Section 5.5.
 
-The tests compare each pixel with the forward map in the reference, also at the pan limit in a wide image, for every number of arms at the lengths 5, 8, and 11. They count unconverged samples, check that the drawn shape is centred with the margin in wide and tall images, check the symmetry of a start view, and hold the tiling point of a drag.
+The tests compare each pixel with the forward map in the reference, also at the pan limit in a wide image, for every number of arms off the edge and at the lengths 5, 8, and 11. They count unconverged samples, check the place and the scale of the shape for both kinds of ends in wide and tall images, check the symmetry of a start view, and hold the tiling point of a drag.
 
 `StarMap::locate` takes most of the time of a sample, but its result does not depend on the placement or the colours. The milestone `H5` therefore adds `StarGrid`, which holds the result of steps 1 and 2 for every sample of an image, for one model, image size, number of samples, and zoom. A renderer that gets a grid starts at step 3, so a drag or a turn needs no inverse, and every position has still passed the check of GEO-35.
 
@@ -1573,7 +1602,7 @@ RND-103. The renderer MUST draw the same image with a `StarGrid` as without one,
 
 ### 5.43. Long Arms
 
-This section is planned for the milestone `H6` of Section 3.2 of `docs/design/roadmap.md`, which waits for a source or a proof of the colour rule in step 4. It allows arms longer than the greatest length of Section 5.42, and that milestone chooses the new range. `StarMap::locate` keeps the digits of a position along an arm in $u$, but the point $x$ and the fold lose them again as $x$ grows. This section moves each point near the origin before it computes $x$:
+This section is planned for the milestone `H6` of Section 3.2 of `docs/design/roadmap.md`, which waits for a source or a proof of the colour rule in step 4. It allows arms longer than the greatest length of Section 5.42, and that milestone chooses the new range and whether the length off the edge grows with it. `StarMap::locate` keeps the digits of a position along an arm in $u$, but the point $x$ and the fold lose them again as $x$ grows. This section moves each point near the origin before it computes $x$:
 
 1. For each arm, `Renderer::new` starts with the frame $F_0 = P$, the placement of Section 5.34. It multiplies the frame on the right by the translation of length 5 from the centre of the disk along the arm, folds the result into the domain, and keeps it as the next frame $F_m$ with the word of all sides applied so far. It stops when the frames cover the length of the arm.
 2. A sample with the value $u$ has $h = u/(2 - u)$. With $m = \max(0, \lfloor -\ln \lvert h \rvert / 5 \rfloor)$, it moves back along the arm to $h' = e^{5m} h$ and $u' = 2h'/(1 + h')$.

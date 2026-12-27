@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Status | Living document |
-| Date | 2026-12-26 |
+| Date | 2026-12-27 |
 | Applies to | The workspace crates, the conventions between them, and the decisions that bind them |
 
 ## 1. Scope
@@ -416,7 +416,7 @@ Labelled decisions:
 - `DEC-147`, closing of the ring, 2026-12-26: a tiling whose colours do not match where the ring closes is refused, with a hint to try another colouring (Section 5.41 of `docs/design/render.md`).
 - `DEC-149`, arms of the star, 2026-12-26: a star has 3 to 8 arms, all equal. The owner chose "All equal" when shown this range (Section 5.42 of `docs/design/render.md`).
 - `DEC-151`, dragging in the star and the bent band, 2026-12-26: dragging moves the pattern, and the shape stays in place (Section 5.42 of `docs/design/render.md`).
-- `DEC-156`, ends of the arms of the star and the bent band, 2026-12-26: "Rounded arms are fine, but the arm length should be configurable". The arms end in rounded tips, and the user sets their length (Section 5.42 of `docs/design/render.md`).
+- `DEC-156`, ends of the arms, 2026-12-26: "Off the edge should be the default, and a selectable option". The arms of a star run off the edge of the image, or end in rounded tips when the user chooses that. For rounded tips, the earlier decision "Rounded arms are fine, but the arm length should be configurable" still holds (Section 5.42 of `docs/design/render.md`).
 
 ### 10.2. Proposed Defaults
 
@@ -522,9 +522,10 @@ Every entry of this table is a proposal of an agent. It holds until the owner ch
 | `DEC-153` | Long arms | Arms longer than the range of `DEC-157` wait for the colour rule that `G15` of `docs/design/gui.md` needs too (Section 5.43 of `docs/design/render.md`) | No source or proof of the rule exists |
 | `DEC-154` | Default shapes of the bent band and the star | The bent band has two equal arms at an angle from 30 to 180 degrees, 90 by default. The arms of a star are equally spaced, and there are 5 by default (Section 5.42 of `docs/design/render.md`) | One control for each model |
 | `DEC-155` | Dragging in the ring | Dragging turns the ring (Section 5.41 of `docs/design/render.md`) | Any other movement opens the ring |
-| `DEC-157` | Length of the arms | One length for all arms, the hyperbolic distance from the point where they meet to their tips: 5 to 11 in whole steps, 8 by default (Section 5.42 of `docs/design/render.md`) | At 4, the arms of a bent band of 30 degrees would stand out by less than half their width. Above 11, less than about three tiles of `*732` of room to drag would remain. A step is about one such tile. 8 is the length in the pictures that the owner approved |
-| `DEC-158` | Longer arms after a drag | The pattern moves back just as far as the new length requires, and returns when the arms get shorter again. A change of the length makes no undo step (GUI-48 of `docs/design/gui.md`) | The artist can try a length without losing the place, and a change of the model makes no undo step either |
-| `DEC-159` | Place of the shape in the image | The whole bent band or star, tips included, is centred in the image and fits it (Section 5.42 of `docs/design/render.md`) | The shape is as large as the image allows at every length |
+| `DEC-157` | Length of the arms with rounded tips | One length for all arms, the hyperbolic distance from the point where they meet to their tips: 5 to 11 in whole steps, 8 by default (Section 5.42 of `docs/design/render.md`) | At 4, the arms of a bent band of 30 degrees would stand out by less than half their width. Above 11, less than about three tiles of `*732` of room to drag would remain. A step is about one such tile. 8 is the length in the pictures that the owner approved |
+| `DEC-158` | Longer arms after a drag | The pattern moves back just as far as the new length or the change to arms off the edge requires, and returns when the arms get shorter again. Neither change makes an undo step (GUI-48 of `docs/design/gui.md`) | The artist can try a length without losing the place, and a change of the model makes no undo step either |
+| `DEC-159` | Place of the shape with rounded tips | The whole bent band or star, tips included, is centred in the image and fits it (Section 5.42 of `docs/design/render.md`) | The shape is as large as the image allows at every length |
+| `DEC-160` | Arms off the edge | The default of `DEC-156` holds for the bent band too. The arms meet at the centre of the image, have the fixed length 11, and leave the image at the distance 8 or less along their middle. The 8 is open until the owner has seen pictures (Section 5.42 of `docs/design/render.md`) | A longer arm would leave less room to drag than `DEC-157` accepts. A fixed length keeps the pan limit the same at every zoom and image size |
 
 ## 11. Security Considerations
 
