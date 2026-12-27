@@ -1490,6 +1490,109 @@ fn render_refuses_an_option_of_the_ring_without_the_ring() {
 }
 
 #[test]
+fn render_in_the_bent_band_and_the_star_uses_their_options() {
+    for (model, defaults, other_value, corner) in [
+        ("star", ["--star-arms", "5"], ["--star-arms", "7"], "2"),
+        (
+            "bent-band",
+            ["--bend-angle", "90"],
+            ["--bend-angle", "120"],
+            "0",
+        ),
+    ] {
+        let with = |options: &[&str]| {
+            let mut args = vec!["*732", "--border-width", "0", "--model", model];
+            args.extend(options);
+            small_png(&format!("arms_{model}"), &args)
+        };
+        let default = with(&[]);
+        assert_eq!(with(&defaults), default, "{model}");
+        assert_eq!(with(&["--arm-ends", "off-the-edge"]), default, "{model}");
+        assert_eq!(with(&["--rotation", "20,30,0"]), default, "{model}");
+        assert_ne!(with(&other_value), default, "{model}");
+        assert_ne!(with(&["--centre", corner]), default, "{model}");
+        let rounded = with(&["--arm-ends", "rounded"]);
+        assert_ne!(rounded, default, "{model}");
+        let length = |length| with(&["--arm-ends", "rounded", "--arm-length", length]);
+        assert_eq!(length("8"), rounded, "{model}");
+        assert_ne!(length("6"), rounded, "{model}");
+        for signature in ["*632", "*532"] {
+            let args = [signature, "--centre", "1", "--model"];
+            let [plain, other] = ["disk", model].map(|model| {
+                let mut args = args.to_vec();
+                args.push(model);
+                small_png("arms_elsewhere", &args)
+            });
+            assert_eq!(other, plain, "{signature} {model}");
+        }
+    }
+}
+
+#[test]
+fn render_refuses_an_option_of_the_arms_without_effect_or_with_a_wrong_value() {
+    let options = "\n  caused by: cannot build render options:";
+    let renderer = "\n  caused by: cannot build renderer:";
+    for (args, detail) in [
+        (
+            "--model star --bend-angle 90",
+            ": --bend-angle needs --model bent-band".to_owned(),
+        ),
+        (
+            "--model bent-band --star-arms 5",
+            ": --star-arms needs --model star".to_owned(),
+        ),
+        (
+            "--arm-ends rounded",
+            ": --arm-ends needs --model bent-band or star".to_owned(),
+        ),
+        (
+            "--model ring --arm-length 8",
+            ": --arm-length needs --model bent-band or star".to_owned(),
+        ),
+        (
+            "--model star --arm-length 8",
+            ": --arm-length needs --arm-ends rounded".to_owned(),
+        ),
+        (
+            "--model star --arm-ends off-the-edge --arm-length 8",
+            ": --arm-length needs --arm-ends rounded".to_owned(),
+        ),
+        (
+            "--model star --star-arms 300",
+            format!("{options} the number 300 of arms is not between 3 and 8"),
+        ),
+        (
+            "--model star --centre 3",
+            format!("{renderer} the corner 3 is not below the 3 corners of the domain"),
+        ),
+        (
+            "--model star --rotation NaN,0,0",
+            format!("{options} the rotation angle NaN is not finite"),
+        ),
+    ] {
+        let mut all = vec!["*732"];
+        all.extend(args.split(' '));
+        let stderr = failure_with_no_file_change("render", "arms_refused", &all);
+        assert_eq!(
+            stderr,
+            format!("error: cannot render *732{detail}\n"),
+            "{args}"
+        );
+    }
+}
+
+#[test]
+fn render_says_what_helps_when_the_corner_is_too_far_for_the_arms() {
+    let args = ["*(100)(100)(100)", "--model", "star", "--centre", "0"];
+    let stderr = failure_with_no_file_change("render", "arms_far_corner", &args);
+    let expected = "error: cannot render *(100)(100)(100): the corner of --centre lies too far from the middle of the domain for arms of this length, so try another --centre or --arm-ends rounded with a smaller --arm-length\n";
+    assert_eq!(stderr, expected);
+    let mut rounded = args.to_vec();
+    rounded.extend(["--arm-ends", "rounded"]);
+    small_png("arms_near_corner", &rounded);
+}
+
+#[test]
 fn render_says_why_a_ring_is_refused_and_what_can_help() {
     let colours = vec!["#fff"; 41].join(",");
     let faces = [

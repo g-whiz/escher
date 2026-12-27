@@ -112,16 +112,30 @@ Options:
           Two corners can have the same order, as all three of *333 do, so the number names a corner, and not its order. A domain can have more corners than its signature has orders, such as the four corners of 732, and info prints an angle for each. A number at or above the number of angles is refused, and so is every number for 1, whose domain has no corner. Only the view moves: the tiling, its colours, and its borders stay the same.
 
       --model <MODEL>
-          The model in which a hyperbolic tiling is drawn: the Poincare disk, the upper half-plane, the band, the Klein disk, or the ring, which is the band bent until its two ends meet
+          The model in which a hyperbolic tiling is drawn: the Poincare disk, the upper half-plane, the band, the Klein disk, the ring, which is the band bent until its two ends meet, the bent band, which has one bend, or the star, which has several equal arms
 
           [default: disk]
-          [possible values: disk, half-plane, band, klein, ring]
+          [possible values: disk, half-plane, band, klein, ring, bent-band, star]
 
       --ring-side <N>
           With --model ring, the side of the domain whose line runs around the middle of the ring, counted from 0. The default is a side with the shortest repeat
 
       --ring-repeats <N>
           With --model ring, how often the picture repeats around the ring, from 1 to 255. More repeats make the hole larger. The default gives a hole with about a third of the radius of the ring where the length of the repeat allows it
+
+      --bend-angle <DEGREES>
+          With --model bent-band, the angle between its two arms in whole degrees, from 30 to 180. The default is 90
+
+      --star-arms <N>
+          With --model star, the number of its arms, from 3 to 8. The default is 5
+
+      --arm-ends <ENDS>
+          With --model bent-band or star, how the arms end: off the edge of the image, or in rounded tips that lie in the image. The default is off-the-edge
+
+          [possible values: off-the-edge, rounded]
+
+      --arm-length <LENGTH>
+          With --arm-ends rounded, the length of the arms, a whole number from 5 to 11. It is the hyperbolic distance from the point where they meet to their rounded tips. The default is 8
 
       --rotation <YAW,PITCH,ROLL>
           The rotation of the ball of a spherical tiling, as three angles in degrees. YAW turns the front of the ball to the right, PITCH turns it up, and ROLL turns the image counterclockwise, in this order
