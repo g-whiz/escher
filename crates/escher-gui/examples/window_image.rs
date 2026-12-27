@@ -85,7 +85,7 @@ fn draw(window: &MainWindow) -> Result<Vec<u8>> {
     settle(window)?;
     enter(window, "Signature", SIGNATURE)?;
     settle(window)?;
-    for button in ["Tiles", "4 colours", "Colouring 4a", "Close"] {
+    for button in ["Tiles", "4 colours", "Colouring 1", "Close"] {
         click(window, button)?;
         settle(window)?;
     }

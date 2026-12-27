@@ -4,6 +4,7 @@ use slint::platform::{Key, WindowEvent};
 
 use crate::common::{Fixture, PATH, fits, has, saved, select_tile_a, shows, texts};
 use crate::export::choose;
+use crate::project::{empty_folder, open_file, save_as, wait_for_title};
 
 const TURNINGS: &str = "Turn of the pictures";
 
@@ -50,17 +51,17 @@ fn is_chosen(fixture: &Fixture, label: &str) -> bool {
 fn chosen_preview_colours_the_canvas_and_undo_takes_it_back() {
     let fixture = open("*442", "*442, plane, 2 colours");
     let window = fixture.window();
-    fixture.wait("the default colouring", |window| previews(window) == ["2a"]);
-    assert!(is_chosen(&fixture, "2 colours") && is_chosen(&fixture, "Colouring 2a"));
+    fixture.wait("the default colouring", |window| previews(window) == ["1"]);
+    assert!(is_chosen(&fixture, "2 colours") && is_chosen(&fixture, "Colouring 1"));
     choose_number(&fixture, "4 colours", "11 colourings with 4 colours");
     fixture.wait("the first previews", |window| previews(window).len() == 11);
-    assert!(!is_chosen(&fixture, "Colouring 4a"));
+    assert!(!is_chosen(&fixture, "Colouring 1"));
     assert_eq!(window.get_summary(), "*442, plane, 2 colours");
     let first = window.get_canvas();
-    fixture.click(fixture.middle_of("Colouring 4b"));
+    fixture.click(fixture.middle_of("Colouring 2"));
     assert_eq!(window.get_summary(), "*442, plane, 4 colours");
     fixture.wait_for_another(&first);
-    assert!(is_chosen(&fixture, "Colouring 4b") && !is_chosen(&fixture, "Colouring 4a"));
+    assert!(is_chosen(&fixture, "Colouring 2") && !is_chosen(&fixture, "Colouring 1"));
     fixture.wait("the count of 3 colours", |_| {
         !fixture.is_enabled("3 colours")
     });
@@ -79,11 +80,11 @@ fn list_of_thousands_shows_the_visible_previews_and_scrolls_to_the_others() {
     let window = fixture.window();
     choose_number(&fixture, "8 colours", "3740 colourings with 8 colours");
     fixture.wait("the first previews", |window| {
-        previews(window).first().is_some_and(|first| first == "8a")
+        previews(window).first().is_some_and(|first| first == "1")
     });
     let shown = previews(window);
     assert!(shown.len() < 40, "{shown:?}");
-    let position = fixture.middle_of("Colouring 8a");
+    let position = fixture.middle_of("Colouring 1");
     let scroll = |delta_y| {
         fixture.send(WindowEvent::PointerScrolled {
             position,
@@ -109,7 +110,7 @@ fn list_of_thousands_shows_the_visible_previews_and_scrolls_to_the_others() {
     assert_eq!(window.get_summary(), "*22222, hyperbolic plane, 8 colours");
     choose_number(&fixture, "4 colours", "65 colourings with 4 colours");
     fixture.wait("the start of the list", |window| {
-        previews(window).first().is_some_and(|first| first == "4a")
+        previews(window).first().is_some_and(|first| first == "1")
     });
 }
 
@@ -119,15 +120,15 @@ fn tiles_panel_takes_the_place_of_the_others_and_fits_the_smallest_window() {
     let window = fixture.window();
     fixture.resize(960.0, 600.0);
     assert!(has(window, "4 colours") && !fixture.is_enabled("Tiles"));
-    fixture.wait("the preview", |window| previews(window) == ["2a"]);
-    let preview = fixture.element("Colouring 2a");
+    fixture.wait("the preview", |window| previews(window) == ["1"]);
+    let preview = fixture.element("Colouring 1");
     let bottom = preview.absolute_position().y + preview.size().height;
     assert!(bottom < 600.0, "{bottom}");
     fixture.activate("Look");
     assert!(!has(window, "4 colours") && has(window, "Border 1"));
     fixture.activate("Tiles");
     assert!(has(window, "4 colours") && !has(window, "Border 1"));
-    fixture.wait("the preview again", |window| previews(window) == ["2a"]);
+    fixture.wait("the preview again", |window| previews(window) == ["1"]);
     fixture.press(Key::Tab);
     assert!(fixture.is_enabled("Tiles"));
     fixture.activate("Tiles");
@@ -148,13 +149,13 @@ fn chosen_arrangement_shows_on_the_canvas_and_the_panel_scrolls_to_it() {
     assert!(is_chosen(&fixture, "One for each kind"));
     assert!(has(window, "Number of pictures") && !has(window, "Number of colours"));
     assert!(is_chosen(&fixture, "2 pictures") && !has(window, "11 colours"));
-    choose_number(&fixture, "4 pictures", "8 arrangements with 4 pictures");
+    choose_number(&fixture, "4 pictures", "8 colourings with 4 pictures");
     fixture.wait("the previews", |window| {
-        labels(window, "Arrangement ").len() > 1
+        labels(window, "Colouring ").len() > 1
     });
     assert!(!has(window, "One for each kind"));
     let first = window.get_canvas();
-    let second = format!("Arrangement {}", labels(window, "Arrangement ")[1]);
+    let second = format!("Colouring {}", labels(window, "Colouring ")[1]);
     fixture.click(fixture.middle_of(&second));
     let chosen = "*442, plane, squares of two kinds, 4 pictures";
     assert_eq!(window.get_summary(), chosen);
@@ -167,7 +168,7 @@ fn chosen_arrangement_shows_on_the_canvas_and_the_panel_scrolls_to_it() {
     assert!(is_chosen(&fixture, "4 pictures"));
     fixture.press_with(&[Key::Control], "z");
     assert_eq!(window.get_summary(), upright);
-    choose_number(&fixture, "4 pictures", "8 arrangements with 4 pictures");
+    choose_number(&fixture, "4 pictures", "8 colourings with 4 pictures");
 
     fixture.resize(960.0, 600.0);
     let position = fixture.middle_of("Plain colours");
@@ -177,10 +178,10 @@ fn chosen_arrangement_shows_on_the_canvas_and_the_panel_scrolls_to_it() {
         delta_y: -1000.0,
     });
     fixture.wait("the previews below the numbers", |window| {
-        !labels(window, "Arrangement ").is_empty()
+        !labels(window, "Colouring ").is_empty()
     });
-    let first = labels(window, "Arrangement ").remove(0);
-    let preview = fixture.element(&format!("Arrangement {first}"));
+    let first = labels(window, "Colouring ").remove(0);
+    let preview = fixture.element(&format!("Colouring {first}"));
     let bottom = preview.absolute_position().y + preview.size().height;
     assert!(bottom < 540.0, "{bottom}");
 }
@@ -224,10 +225,8 @@ fn highlighted(fixture: &Fixture, start: &str) -> Vec<String> {
 
 fn choose_ten_pictures(fixture: &Fixture) {
     fixture.click(fixture.middle_of("Heptagons and triangles"));
-    choose_number(fixture, "10 pictures", "14 arrangements with 10 pictures");
-    fixture.wait("the first previews", |window| {
-        has(window, "Arrangement 42b")
-    });
+    choose_number(fixture, "10 pictures", "14 colourings with 10 pictures");
+    fixture.wait("the first previews", |window| has(window, "Colouring 2"));
 }
 
 fn wait_for_the_one_under(fixture: &Fixture, position: slint::LogicalPosition, start: &str) {
@@ -241,10 +240,10 @@ fn pointing_at_a_preview_shows_it_larger_beside_the_panel_until_the_pointer_leav
     let fixture = open("*442", "*442, plane, 2 colours");
     let window = fixture.window();
     choose_number(&fixture, "4 colours", "11 colourings with 4 colours");
-    fixture.wait("the first previews", |window| has(window, "Colouring 4b"));
+    fixture.wait("the first previews", |window| has(window, "Colouring 2"));
     for size in [(1240.0, 820.0), (960.0, 600.0)] {
         fixture.resize(size.0, size.1);
-        for id in ["4a", "4b"] {
+        for id in ["1", "2"] {
             let name = format!("Colouring {id}");
             move_to(&fixture, fixture.middle_of(&name));
             let expected = format!("colouring {id}");
@@ -261,11 +260,11 @@ fn pointing_at_a_preview_shows_it_larger_beside_the_panel_until_the_pointer_leav
         move_to(&fixture, fixture.middle_of("Tiling"));
         fixture.wait("the canvas alone", |window| larger(window).is_none());
     }
-    let position = fixture.middle_of("Colouring 4a");
+    let position = fixture.middle_of("Colouring 1");
     move_to(&fixture, position);
     fixture.wait("the larger preview", |window| larger(window).is_some());
     fixture.click(position);
-    assert!(is_chosen(&fixture, "Colouring 4a"));
+    assert!(is_chosen(&fixture, "Colouring 1"));
     fixture.press(Key::Tab);
     assert!(larger(window).is_none());
 }
@@ -275,7 +274,7 @@ fn larger_preview_is_that_of_the_item_that_scrolls_under_a_resting_pointer() {
     let fixture = open("*732", "*732, hyperbolic plane, 2 colours");
     let window = fixture.window();
     choose_ten_pictures(&fixture);
-    let position = fixture.middle_of("Arrangement 42a");
+    let position = fixture.middle_of("Colouring 1");
     let scroll = |delta_y| {
         fixture.send(WindowEvent::PointerScrolled {
             position,
@@ -285,16 +284,16 @@ fn larger_preview_is_that_of_the_item_that_scrolls_under_a_resting_pointer() {
     };
     move_to(&fixture, position);
     fixture.wait("the first larger preview", |window| {
-        larger(window).as_deref() == Some("arrangement 42a")
+        larger(window).as_deref() == Some("colouring 1")
     });
     scroll(-130.0);
     fixture.wait("another larger preview", |window| {
-        larger(window).is_some_and(|label| label != "arrangement 42a")
+        larger(window).is_some_and(|label| label != "colouring 1")
     });
-    wait_for_the_one_under(&fixture, position, "Arrangement ");
+    wait_for_the_one_under(&fixture, position, "Colouring ");
     scroll(-1.0e5);
-    fixture.wait("the last previews", |window| has(window, "Arrangement 42n"));
-    wait_for_the_one_under(&fixture, position, "Arrangement ");
+    fixture.wait("the last previews", |window| has(window, "Colouring 14"));
+    wait_for_the_one_under(&fixture, position, "Colouring ");
     assert!(larger(window).is_some());
     move_to(&fixture, fixture.middle_of("Tiling"));
     fixture.wait("the canvas alone", |window| larger(window).is_none());
@@ -304,12 +303,12 @@ fn larger_preview_is_that_of_the_item_that_scrolls_under_a_resting_pointer() {
 fn highlighted_enlarged_and_clicked_preview_are_the_same_after_scrolling() {
     let fixture = open_at([960.0, 820.0], "*442", "*442, plane, 2 colours");
     fixture.click(fixture.middle_of("Squares {4,4}"));
-    choose_number(&fixture, "8 pictures", "17 arrangements with 8 pictures");
+    choose_number(&fixture, "8 pictures", "17 colourings with 8 pictures");
     fixture.wait("the first previews", |window| {
-        !labels(window, "Arrangement ").is_empty()
+        !labels(window, "Colouring ").is_empty()
     });
-    let first = labels(fixture.window(), "Arrangement ").remove(0);
-    let position = fixture.middle_of(&format!("Arrangement {first}"));
+    let first = labels(fixture.window(), "Colouring ").remove(0);
+    let position = fixture.middle_of(&format!("Colouring {first}"));
     move_to(&fixture, position);
     for delta_y in [-130.0, -70.0, -1.0e5] {
         fixture.send(WindowEvent::PointerScrolled {
@@ -318,25 +317,24 @@ fn highlighted_enlarged_and_clicked_preview_are_the_same_after_scrolling() {
             delta_y,
         });
         fixture.wait("another preview", |_| {
-            under(&fixture, position, "Arrangement ")
-                .is_some_and(|name| !is_chosen(&fixture, &name))
+            under(&fixture, position, "Colouring ").is_some_and(|name| !is_chosen(&fixture, &name))
         });
-        wait_for_the_one_under(&fixture, position, "Arrangement ");
-        let name = under(&fixture, position, "Arrangement ").expect("a preview is there");
-        assert_eq!(highlighted(&fixture, "Arrangement "), [name.as_str()]);
+        wait_for_the_one_under(&fixture, position, "Colouring ");
+        let name = under(&fixture, position, "Colouring ").expect("a preview is there");
+        assert_eq!(highlighted(&fixture, "Colouring "), [name.as_str()]);
         fixture.click(position);
         assert!(is_chosen(&fixture, &name), "{name}");
-        assert_eq!(under(&fixture, position, "Arrangement "), Some(name));
+        assert_eq!(under(&fixture, position, "Colouring "), Some(name));
     }
-    let last = labels(fixture.window(), "Arrangement ").pop();
+    let last = labels(fixture.window(), "Colouring ").pop();
     let last = last.expect("the list has an end");
-    let name = &format!("Arrangement {last}");
+    let name = &format!("Colouring {last}");
     let button = fixture.element(name);
     let mut between_rows = fixture.middle_of(name);
     between_rows.y = button.absolute_position().y + button.size().height + 1.0;
     move_to(&fixture, between_rows);
-    wait_for_the_one_under(&fixture, between_rows, "Arrangement ");
-    assert_eq!(highlighted(&fixture, "Arrangement "), [name.as_str()]);
+    wait_for_the_one_under(&fixture, between_rows, "Colouring ");
+    assert_eq!(highlighted(&fixture, "Colouring "), [name.as_str()]);
     fixture.click(between_rows);
     assert!(is_chosen(&fixture, name));
 }
@@ -345,18 +343,18 @@ fn highlighted_enlarged_and_clicked_preview_are_the_same_after_scrolling() {
 fn larger_preview_leaves_when_the_window_changes_its_size_under_the_pointer() {
     let fixture = open("*732", "*732, hyperbolic plane, 2 colours");
     choose_ten_pictures(&fixture);
-    let position = fixture.middle_of("Arrangement 42a");
+    let position = fixture.middle_of("Colouring 1");
     move_to(&fixture, position);
     fixture.wait("the larger preview", |window| larger(window).is_some());
     fixture.resize(1400.0, 1100.0);
     fixture.wait("no larger preview", |window| larger(window).is_none());
-    let position = fixture.middle_of("Arrangement 42b");
+    let position = fixture.middle_of("Colouring 2");
     move_to(&fixture, position);
     fixture.wait("the next larger preview", |window| {
-        larger(window).as_deref() == Some("arrangement 42b")
+        larger(window).as_deref() == Some("colouring 2")
     });
     fixture.resize(1400.0, 700.0);
-    wait_for_the_one_under(&fixture, position, "Arrangement ");
+    wait_for_the_one_under(&fixture, position, "Colouring ");
     move_to(&fixture, fixture.middle_of("Tiling"));
     fixture.wait("the canvas alone", |window| larger(window).is_none());
 }
@@ -368,7 +366,7 @@ fn turnings_are_offered_with_a_picture_and_turn_it() {
     fixture.click(fixture.middle_of("Squares {4,4}"));
     assert!(is_chosen(&fixture, "One for all"));
     fixture.wait("the end of the search", |window| {
-        has(window, "1 arrangement with 1 picture")
+        has(window, "1 colouring with 1 picture")
     });
     assert!(!has(window, TURNINGS));
     fixture.activate("Close");
@@ -381,13 +379,59 @@ fn turnings_are_offered_with_a_picture_and_turn_it() {
     fixture.wait("the first canvas", fits);
     let upright = window.get_canvas();
     choose(&fixture, TURNINGS, 3);
-    assert_eq!(fixture.text_of(TURNINGS), "8c, with mirrored neighbours");
+    assert_eq!(fixture.text_of(TURNINGS), "Turn 3, some pictures mirrored");
     fixture.wait("the turned pictures", |window| {
         fits(window) && window.get_canvas() != upright
     });
     fixture.press_with(&[Key::Control], "z");
     fixture.press_with(&[Key::Control], "z");
-    assert_eq!(fixture.text_of(TURNINGS), "8a, with mirrored neighbours");
-    choose_number(&fixture, "2 pictures", "1 arrangement with 2 pictures");
+    assert_eq!(fixture.text_of(TURNINGS), "Turn 1, some pictures mirrored");
+    choose_number(&fixture, "2 pictures", "1 colouring with 2 pictures");
     assert!(!has(window, TURNINGS));
+}
+
+#[test]
+fn turning_of_an_opened_project_is_named_also_after_that_of_another_colouring() {
+    let fixture = open("*442", "*442, plane, 2 colours");
+    let folder = empty_folder("turnings");
+    fixture.click(fixture.middle_of("Squares {4,4}"));
+    fixture.activate("Close");
+    let path = saved("turning.png", [200, 30, 40]);
+    fixture.type_into(PATH, &path.to_string_lossy());
+    fixture.wait("the picture", |window| shows(window, [200, 30, 40]));
+    fixture.activate("Tiles");
+    choose_number(&fixture, "4 pictures", "8 colourings with 4 pictures");
+    let [plain, mirrored] = [
+        ("Colouring 2", "Turn 1", "plain.escher"),
+        (
+            "Colouring 3",
+            "Turn 1, some pictures mirrored",
+            "mirrored.escher",
+        ),
+    ];
+    for (colouring, turning, file) in [plain, mirrored] {
+        fixture.wait(colouring, |window| has(window, colouring));
+        fixture.click(fixture.middle_of(colouring));
+        assert_eq!(fixture.text_of(TURNINGS), "Upright");
+        choose(&fixture, TURNINGS, 1);
+        assert_eq!(fixture.text_of(TURNINGS), turning);
+        fixture.activate("Project");
+        save_as(&fixture, &folder.join(file));
+        wait_for_title(&fixture, file);
+        fixture.activate("Tiles");
+        assert_eq!(fixture.text_of(TURNINGS), turning);
+    }
+    for (colouring, turning, file) in [plain, mirrored] {
+        fixture.activate("Project");
+        open_file(&fixture, &folder.join(file));
+        fixture.activate("Tiles");
+        fixture.wait("the present turning", |window| has(window, TURNINGS));
+        choose(&fixture, TURNINGS, 0);
+        fixture.press(Key::UpArrow);
+        fixture.press(Key::DownArrow);
+        wait_for_title(&fixture, file);
+        fixture.wait(colouring, |window| has(window, colouring));
+        assert!(is_chosen(&fixture, colouring));
+        assert_eq!(fixture.text_of(TURNINGS), turning);
+    }
 }

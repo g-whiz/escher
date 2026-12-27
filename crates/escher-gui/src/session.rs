@@ -686,7 +686,7 @@ mod tests {
     use crate::search::Finding;
     use crate::slots::Picture;
     use crate::symmetry::Symmetry;
-    use crate::tiles::{Arrangement, Tiles};
+    use crate::tiles::{Arrangement, Spread, Tiles};
     use crate::ui::{Command, Grip};
 
     pub(super) const SIZE: DVec2 = DVec2::new(400.0, 300.0);
@@ -752,7 +752,7 @@ mod tests {
         let chosen = chosen.expect("an arrangement exists").clone();
         session.artwork.tiles = Tiles::Polygons {
             tiling: Arc::new(tiling.clone()),
-            arrangement: Arrangement::Found(Arc::new(chosen)),
+            arrangement: Arrangement::Found(Spread::arranged(Arc::new(chosen))),
         };
         session.start_tiles();
     }

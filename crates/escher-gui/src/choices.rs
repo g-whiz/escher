@@ -2,11 +2,11 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 
 use escher_domain::FundamentalDomain;
-use escher_group::{Colouring, ColouringId, SearchBudget};
+use escher_group::{Colouring, ColouringsOfIndex, SearchBudget};
 use escher_render::{HyperbolicModel, View};
 use escher_scene::{
-    ChosenColouring, ColouringChoice, PolygonColouring, PolygonTiling, colourings_with,
-    default_colours, table_entries,
+    ChosenColouring, ErrorKind, PolygonArrangement, PolygonColouring, PolygonTiling,
+    colourings_with, default_colours,
 };
 use escher_signature::{Geometry, Signature};
 use rayon::ThreadPool;
@@ -14,7 +14,7 @@ use slint::{Rgb8Pixel, SharedPixelBuffer};
 
 use crate::symmetry::{Symmetry, counted, explained};
 use crate::thumbnail::{self, THIN_BORDER};
-use crate::tiles::{Arrangement, ColouredTiles, Tiles};
+use crate::tiles::{Arrangement, ColouredTiles, Spread, Tiles};
 
 const WIDE_ZOOM: f64 = 0.5;
 
@@ -29,7 +29,7 @@ impl Words {
     pub(crate) fn of(tiling: Option<&PolygonTiling>) -> Self {
         if tiling.is_some() {
             Self {
-                choice: "arrangement",
+                choice: "colouring",
                 part: "picture",
                 condition: " in which equal pictures never touch",
             }
@@ -61,35 +61,32 @@ pub(crate) enum Choices {
 #[derive(Clone, Debug)]
 pub(crate) struct Choice {
     pub(crate) tiles: Tiles,
-    pub(crate) turnings: Vec<Arrangement>,
+    pub(crate) turnings: Vec<Arc<PolygonArrangement>>,
 }
 
 impl Choice {
-    pub(crate) fn upright(tiling: &Arc<PolygonTiling>) -> Self {
-        Self::polygons(tiling, Arrangement::Upright, vec![Arrangement::Upright])
+    pub(crate) fn one_for_each_kind(tiling: &Arc<PolygonTiling>) -> Self {
+        Self::polygons(tiling, Arrangement::Upright, Vec::new())
     }
 
     fn polygons(
         tiling: &Arc<PolygonTiling>,
-        default: Arrangement,
-        turnings: Vec<Arrangement>,
+        arrangement: Arrangement,
+        turnings: Vec<Arc<PolygonArrangement>>,
     ) -> Self {
         Self {
             tiles: Tiles::Polygons {
                 tiling: Arc::clone(tiling),
-                arrangement: default,
+                arrangement,
             },
             turnings,
         }
     }
 
-    fn arranged(tiling: &Arc<PolygonTiling>, colouring: &PolygonColouring) -> Self {
-        let default = Arc::new(colouring.default_turning().clone());
-        Self::polygons(
-            tiling,
-            Arrangement::Found(default),
-            turnings(colouring).collect(),
-        )
+    fn several(tiling: &Arc<PolygonTiling>, colouring: &PolygonColouring) -> Self {
+        let turnings: Vec<_> = turnings(colouring).collect();
+        let upright = Spread::upright(Arc::clone(&turnings[0]));
+        Self::polygons(tiling, Arrangement::Found(upright), turnings)
     }
 
     pub(crate) fn coloured(found: &Colouring) -> Result<Self, String> {
@@ -105,88 +102,100 @@ impl Choice {
         let Tiles::Polygons { arrangement, .. } = present else {
             return None;
         };
-        self.turnings
+        let spread = match arrangement {
+            Arrangement::Upright => return (self.tiles == *present).then_some(0),
+            Arrangement::Plain { .. } => return None,
+            Arrangement::Found(spread) => spread,
+        };
+        let id = spread.arrangement.id();
+        let place = self
+            .turnings
             .iter()
-            .position(|turning| turning == arrangement)
+            .position(|turning| turning.id() == id)?;
+        Some(if spread.is_upright { 0 } else { place + 1 })
     }
 
-    pub(crate) fn stored(&self, domain: &FundamentalDomain, table: &[u32]) -> Option<Tiles> {
-        match &self.tiles {
-            Tiles::Basic(coloured) => {
-                let chosen = coloured.as_ref()?.chosen().clone();
-                let colouring = chosen.resolve(domain, SearchBudget::DEFAULT).ok()?;
-                (table_entries(&colouring) == table).then(|| self.tiles.clone())
-            }
-            Tiles::Polygons { tiling, .. } => {
-                let mut turnings = self.turnings.iter();
-                let turning = turnings.find(|turning| match turning {
-                    Arrangement::Found(found) => table_entries(found.colouring()) == table,
-                    Arrangement::Upright | Arrangement::Plain { .. } => false,
-                });
-                Some(Tiles::Polygons {
-                    tiling: Arc::clone(tiling),
-                    arrangement: turning?.clone(),
-                })
-            }
+    pub(crate) fn turned(&self, turning: usize) -> Option<Tiles> {
+        let mut tiles = self.tiles.clone();
+        if let (Tiles::Polygons { arrangement, .. }, Some(place)) =
+            (&mut tiles, turning.checked_sub(1))
+        {
+            let turning = Arc::clone(self.turnings.get(place)?);
+            *arrangement = Arrangement::Found(Spread::arranged(turning));
         }
+        Some(tiles)
     }
 
-    pub(crate) fn id(&self) -> Option<ColouringId> {
-        match &self.tiles {
-            Tiles::Basic(coloured) => match coloured.as_ref()?.chosen().choice() {
-                ColouringChoice::Id(id) => Some(id),
-                _ => None,
-            },
-            Tiles::Polygons { arrangement, .. } => match arrangement {
-                Arrangement::Found(arrangement) => Some(arrangement.id()),
-                Arrangement::Upright | Arrangement::Plain { .. } => None,
-            },
-        }
+    pub(crate) fn is_one_for_each_kind(&self) -> bool {
+        matches!(
+            self.tiles,
+            Tiles::Polygons {
+                arrangement: Arrangement::Upright,
+                ..
+            }
+        )
     }
 }
 
-fn turnings(colouring: &PolygonColouring) -> impl Iterator<Item = Arrangement> {
-    let turnings = colouring.turnings().iter().cloned();
-    turnings.map(|turning| Arrangement::Found(Arc::new(turning)))
+fn turnings(colouring: &PolygonColouring) -> impl Iterator<Item = Arc<PolygonArrangement>> {
+    colouring.turnings().iter().cloned().map(Arc::new)
 }
 
 impl ChoiceSearch {
-    pub(crate) fn run(&self, budget: SearchBudget) -> Choices {
+    pub(crate) fn run(&self, budget: SearchBudget) -> (Choices, Option<ColouringsOfIndex>) {
         let Words { choice, part, .. } = Words::of(self.tiling.as_deref());
         let counted = counted(self.number, part);
-        match self.choices(budget) {
-            Ok(Some(choices)) => Choices::Listed(choices.into()),
-            Ok(None) => Choices::Stopped(format!(
-                "There are too many {choice}s with {counted} to search."
-            )),
-            Err(reason) => Choices::Failed(format!(
+        let failed = |reason| {
+            Choices::Failed(format!(
                 "Escher cannot search the {choice}s with {counted}: {reason}."
-            )),
+            ))
+        };
+        let number = self.number.into();
+        let found = match &self.tiling {
+            Some(tiling) => tiling.arrangements(number, budget),
+            None => colourings_with(&self.domain, number, budget),
+        };
+        let found = match (found, self.one_for_each_kind()) {
+            (Ok(found), _) => found,
+            (Err(error), Some(only))
+                if matches!(error.kind(), ErrorKind::InvalidPictureCount { .. }) =>
+            {
+                return (Choices::Listed([only].into()), None);
+            }
+            (Err(error), _) => return (failed(explained(&error)), None),
+        };
+        if !found.is_complete() {
+            let reason = format!("There are too many {choice}s with {counted} to search.");
+            return (Choices::Stopped(reason), None);
+        }
+        match self.choices(&found) {
+            Ok(choices) => (Choices::Listed(choices.into()), Some(found)),
+            Err(reason) => (failed(reason), None),
         }
     }
 
-    fn choices(&self, budget: SearchBudget) -> Result<Option<Vec<Choice>>, String> {
-        let number = self.number.into();
+    fn one_for_each_kind(&self) -> Option<Choice> {
+        let tiling = self.tiling.as_ref()?;
+        let is_number = u32::from(self.number) == tiling.upright_pictures().count();
+        is_number.then(|| Choice::one_for_each_kind(tiling))
+    }
+
+    fn choices(&self, found: &ColouringsOfIndex) -> Result<Vec<Choice>, String> {
         let Some(tiling) = &self.tiling else {
-            let found = colourings_with(&self.domain, number, budget);
-            let found = found.map_err(|error| explained(&error))?;
-            let choices = found.list().iter().map(Choice::coloured);
-            let choices = choices.collect::<Result<_, _>>()?;
-            return Ok(found.is_complete().then_some(choices));
+            return found.list().iter().map(Choice::coloured).collect();
         };
-        let found = tiling.colourings(number, budget);
-        let found = found.map_err(|error| explained(&error))?;
+        let found = tiling
+            .colourings_among(found)
+            .map_err(|error| explained(&error))?;
         let colourings = found.list().iter();
-        let choices = if number == tiling.upright_pictures().count() {
-            let mut upright = Choice::upright(tiling);
-            upright.turnings.extend(colourings.flat_map(turnings));
-            vec![upright]
+        Ok(if let Some(mut only) = self.one_for_each_kind() {
+            only.turnings.extend(colourings.flat_map(turnings));
+            vec![only]
         } else {
             colourings
-                .map(|colouring| Choice::arranged(tiling, colouring))
+                .map(|colouring| Choice::several(tiling, colouring))
                 .collect()
-        };
-        Ok(found.is_complete().then_some(choices))
+        })
     }
 }
 
@@ -309,7 +318,7 @@ mod tests {
                 tiling: tiling.cloned(),
                 number,
             };
-            match search.run(budget) {
+            match search.run(budget).0 {
                 Choices::Listed(_) => panic!("the search ends"),
                 Choices::Stopped(reason) => ("stopped", reason),
                 Choices::Failed(reason) => ("failed", reason),
@@ -321,10 +330,10 @@ mod tests {
         let reason = "Escher cannot search the colourings with 0 colours: cannot list colourings: cannot search subgroups: the index limit 0 is not between 1 and 64.";
         let refused = run(None, 0, SearchBudget::DEFAULT);
         assert_eq!(refused, ("failed", reason.to_owned()));
-        let reason = "There are too many arrangements with 2 pictures to search.";
+        let reason = "There are too many colourings with 2 pictures to search.";
         let polygons = polygons.as_ref();
         assert_eq!(run(polygons, 2, one_step), ("stopped", reason.to_owned()));
-        let reason = "Escher cannot search the arrangements with 9 pictures: cannot search arrangements to choose from: the arrangements with 9 pictures cannot be searched.";
+        let reason = "Escher cannot search the colourings with 9 pictures: cannot search arrangements to choose from: the arrangements with 9 pictures cannot be searched.";
         let refused = run(polygons, 9, SearchBudget::DEFAULT);
         assert_eq!(refused, ("failed", reason.to_owned()));
     }

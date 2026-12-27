@@ -383,13 +383,13 @@ mod tests {
     }
 
     #[test]
-    fn hint_for_pictures_on_polygons_names_the_arrangement() {
+    fn hint_for_pictures_on_polygons_names_the_pictures() {
         let mut session = session("*732");
         session.choose_tiles(Some(0));
         let problem = FrameProblem::OpenRing(Refusal::Unmatched);
         let number = session.laid;
         session.report(Failure { number, problem });
-        let hint = "The pictures do not match where the ring closes. Try another arrangement.";
+        let hint = "The pictures do not match where the ring closes. Try another colouring.";
         assert_eq!(session.message(), Message::Problem(hint.to_owned()));
     }
 

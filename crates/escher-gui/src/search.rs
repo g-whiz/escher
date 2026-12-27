@@ -1,6 +1,6 @@
 use std::sync::mpsc::{Sender, channel};
 
-use escher_group::SearchBudget;
+use escher_group::{ColouringsOfIndex, SearchBudget};
 
 use crate::choices::{ChoiceSearch, Choices};
 use crate::error::Result;
@@ -11,12 +11,17 @@ use crate::threads::spawn;
 pub(crate) struct Finding {
     pub(crate) search: ChoiceSearch,
     pub(crate) choices: Choices,
+    pub(crate) found: Option<ColouringsOfIndex>,
 }
 
 impl Finding {
     pub(crate) fn of(search: ChoiceSearch, budget: SearchBudget) -> Self {
-        let choices = search.run(budget);
-        Self { search, choices }
+        let (choices, found) = search.run(budget);
+        Self {
+            search,
+            choices,
+            found,
+        }
     }
 }
 

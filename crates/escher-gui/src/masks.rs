@@ -357,16 +357,18 @@ mod tests {
     use crate::slots::Pictures;
     use crate::symmetry::Symmetry;
     use crate::threads::Cancel;
-    use crate::tiles::{Arrangement, Tiles};
+    use crate::tiles::{Arrangement, Spread, Tiles};
 
     const SIDE: u32 = 256;
 
     struct Folder(PathBuf);
 
-    fn arranged(tiling: &PolygonTiling, pictures: u32) -> Option<Arrangement> {
+    fn arranged(tiling: &PolygonTiling, pictures: u32) -> Option<[Arrangement; 2]> {
         let found = tiling.arrangements(pictures, SearchBudget::DEFAULT).ok()?;
         let found = tiling.arrangement(found.list().first()?.clone());
-        Some(Arrangement::Found(Arc::new(found.expect("it is valid"))))
+        let found = Arc::new(found.expect("it is valid"));
+        let spreads = [Spread::arranged(Arc::clone(&found)), Spread::upright(found)];
+        Some(spreads.map(Arrangement::Found))
     }
 
     impl Folder {
@@ -407,7 +409,9 @@ mod tests {
             let tiling = tilings.find(|tiling| tiling.to_string() == "{4,6}");
             let tiling = tiling.expect("the squares are offered");
             let tiles = Tiles::Polygons {
-                arrangement: arranged(tiling, 3).expect("the squares take three pictures"),
+                arrangement: arranged(tiling, 3)
+                    .map(|[arranged, _]| arranged)
+                    .expect("the squares take three pictures"),
                 tiling: Arc::new(tiling.clone()),
             };
             MaskExport {
@@ -802,6 +806,7 @@ mod tests {
             for tiling in &symmetry.tilings {
                 let numbers = tiling.picture_counts().into_iter();
                 let first = numbers.take(4).find_map(|number| arranged(tiling, number));
+                let first = first.into_iter().flatten();
                 for arrangement in core::iter::once(Arrangement::Upright).chain(first) {
                     let tiles = Tiles::Polygons {
                         tiling: Arc::new(tiling.clone()),
@@ -858,8 +863,18 @@ mod tests {
                     enlarged += 1;
                 } else if let Some(tiling) = tiles.tiling() {
                     let face = whole_face(&symmetry.domain, tiling.marks()).expect(&name);
-                    let mask = match tiles.arrangement() {
-                        Some(found) => face.render_mask(found.colouring(), slot, SIDE, SIDE),
+                    let mask = match tiles.spread() {
+                        Some(Spread {
+                            arrangement,
+                            is_upright,
+                        }) => {
+                            let found = arrangement.colouring();
+                            if *is_upright {
+                                face.render_upright_mask_in(found, slot, SIDE, SIDE)
+                            } else {
+                                face.render_mask(found, slot, SIDE, SIDE)
+                            }
+                        }
                         None => face.render_upright_mask(slot, SIDE, SIDE),
                     };
                     let mask = mask.expect(&name);

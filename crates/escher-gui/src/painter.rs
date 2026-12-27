@@ -999,7 +999,7 @@ mod tests {
             tiling,
             number,
         };
-        match search.run(SearchBudget::DEFAULT) {
+        match search.run(SearchBudget::DEFAULT).0 {
             Choices::Listed(list) => list,
             other => panic!("the search ends: {other:?}"),
         }

@@ -17,15 +17,15 @@ use crate::tiles::name;
 use crate::ui::{MainWindow, NumberItem, PreviewItem, TilesState};
 
 const NO_FURTHER_ARRANGEMENT: &str =
-    "Escher finds no other arrangement here in which equal pictures never touch.";
+    "Escher finds no other colouring here in which equal pictures never touch.";
 const UNLISTED: &str =
-    "The arrangement of the project is not in this list. It stays until you choose another.";
+    "The colouring of the project is not in this list. It stays until you choose another.";
 
 pub(super) struct TilesPanel {
     names: Rc<VecModel<SharedString>>,
     numbers: Rc<VecModel<NumberItem>>,
     previews: Rc<VecModel<PreviewItem>>,
-    turnings: Rc<VecModel<SharedString>>,
+    turnings: RefCell<Vec<SharedString>>,
     drawn: RefCell<Drawn>,
     set: Cell<u64>,
 }
@@ -115,17 +115,15 @@ impl TilesPanel {
         let names = Rc::new(VecModel::default());
         let numbers = Rc::new(VecModel::default());
         let previews = Rc::new(VecModel::default());
-        let turnings = Rc::new(VecModel::default());
         let state = window.global::<TilesState<'_>>();
         state.set_names(ModelRc::from(Rc::clone(&names)));
         state.set_numbers(ModelRc::from(Rc::clone(&numbers)));
         state.set_previews(ModelRc::from(Rc::clone(&previews)));
-        state.set_turnings(ModelRc::from(Rc::clone(&turnings)));
         Self {
             names,
             numbers,
             previews,
-            turnings,
+            turnings: RefCell::default(),
             drawn: RefCell::default(),
             set: Cell::default(),
         }
@@ -158,10 +156,20 @@ impl TilesPanel {
         state.set_note(note.unwrap_or_default().into());
         state.set_remark(remark(session).into());
         state.set_chosen_preview(index(session.chosen_place()));
-        let turnings = session.turnings().into_iter().map(turning_text);
-        update_rows(&self.turnings, turnings.collect());
+        self.show_turnings(session, &state);
         state.set_turning(index(session.chosen_turning()));
         self.show_previews(session.previewed(), window)
+    }
+
+    fn show_turnings(&self, session: &Session, state: &TilesState<'_>) {
+        let turnings = (0..).zip(session.turnings());
+        let turnings: Vec<_> = turnings
+            .map(|(place, turning)| turning_text(place, turning))
+            .collect();
+        if *self.turnings.borrow() != turnings {
+            state.set_turnings(ModelRc::new(VecModel::from(turnings.clone())));
+            self.turnings.replace(turnings);
+        }
     }
 
     fn show_previews(&self, of: Option<Previewed>, window: &MainWindow) -> Option<PreviewOrder> {
@@ -245,17 +253,9 @@ impl TilesPanel {
                 Some(Err(problem)) => (Image::default(), problem.into()),
                 None => Default::default(),
             };
-            let name = preview_name(choice);
             PreviewItem {
                 index: index(Some(place)),
-                label: match choice.id() {
-                    Some(id) => {
-                        let words = Words::of(choice.tiles.tiling().map(Arc::as_ref));
-                        format!("{} {id}", capitalized(words.choice)).into()
-                    }
-                    None => name.clone(),
-                },
-                name,
+                name: capitalized(&preview_name(choice, place)).into(),
                 picture,
                 problem,
             }
@@ -270,14 +270,8 @@ fn show_pointed(drawn: &Drawn, state: &TilesState<'_>) {
         .as_ref()
         .zip(drawn.pointed)
         .and_then(|(of, index)| {
-            let choice = of.list.get(index)?;
-            Some(match choice.id() {
-                Some(id) => {
-                    let words = Words::of(choice.tiles.tiling().map(Arc::as_ref));
-                    format!("Larger preview of {} {id}", words.choice)
-                }
-                None => format!("Larger preview: {}", preview_name(choice)),
-            })
+            let name = preview_name(of.list.get(index)?, index);
+            Some(format!("Larger preview of {name}"))
         });
     let picture = drawn.pointed_picture();
     state.set_pointed_shown(picture.is_some());
@@ -285,25 +279,26 @@ fn show_pointed(drawn: &Drawn, state: &TilesState<'_>) {
     state.set_pointed_picture(picture.cloned().unwrap_or_default());
 }
 
-fn preview_name(choice: &Choice) -> SharedString {
-    match (choice.id(), choice.tiles.tiling()) {
-        (Some(id), _) => id.to_string().into(),
-        (None, Some(tiling)) if tiling.has_several_kinds() => "One for each kind".into(),
-        (None, _) => "One for all".into(),
+fn preview_name(choice: &Choice, place: usize) -> String {
+    let tiling = choice.tiles.tiling();
+    if !choice.is_one_for_each_kind() {
+        format!("colouring {}", place + 1)
+    } else if tiling.is_some_and(|tiling| tiling.has_several_kinds()) {
+        "one for each kind".to_owned()
+    } else {
+        "one for all".to_owned()
     }
 }
 
-fn turning_text(turning: Turning) -> SharedString {
+fn turning_text(place: usize, turning: Turning) -> SharedString {
     match turning {
         Turning::Upright => "Upright".into(),
         Turning::Arranged {
-            id,
             has_mirrored_neighbour: false,
-        } => id.to_string().into(),
+        } => format!("Turn {place}").into(),
         Turning::Arranged {
-            id,
             has_mirrored_neighbour: true,
-        } => format!("{id}, with mirrored neighbours").into(),
+        } => format!("Turn {place}, some pictures mirrored").into(),
     }
 }
 
@@ -477,10 +472,10 @@ mod tests {
         wait(&window, || shown() == large);
         assert_eq!(width(&window, 0), small);
         let first = state.get_pointed_picture();
-        assert_eq!(state.get_pointed_label(), "Larger preview of colouring 4a");
+        assert_eq!(state.get_pointed_label(), "Larger preview of colouring 1");
         point(&window, 1);
         assert_eq!(shown(), small);
-        assert_eq!(state.get_pointed_label(), "Larger preview of colouring 4b");
+        assert_eq!(state.get_pointed_label(), "Larger preview of colouring 2");
         wait(&window, || shown() == large);
         assert_ne!(state.get_pointed_picture(), first);
         point(&window, 0);

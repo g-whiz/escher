@@ -68,24 +68,46 @@ impl PartialEq for ColouredTiles {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Arrangement {
     Upright,
-    Found(Arc<PolygonArrangement>),
-    Plain {
-        kept: Option<Arc<PolygonArrangement>>,
-    },
+    Found(Spread),
+    Plain { kept: Option<Spread> },
 }
 
-impl PartialEq for Arrangement {
+#[derive(Clone, Debug)]
+pub(crate) struct Spread {
+    pub(crate) arrangement: Arc<PolygonArrangement>,
+    pub(crate) is_upright: bool,
+}
+
+impl PartialEq for Spread {
     fn eq(&self, other: &Self) -> bool {
-        match (self, other) {
-            (Self::Upright, Self::Upright) => true,
-            (Self::Found(one), Self::Found(other)) => one.id() == other.id(),
-            (Self::Plain { kept: one }, Self::Plain { kept: other }) => {
-                one.as_ref().map(|kept| kept.id()) == other.as_ref().map(|kept| kept.id())
-            }
-            (Self::Upright | Self::Found(_) | Self::Plain { .. }, _) => false,
+        let key = |spread: &Self| (spread.arrangement.id(), spread.is_upright);
+        key(self) == key(other)
+    }
+}
+
+impl Spread {
+    pub(crate) fn arranged(arrangement: Arc<PolygonArrangement>) -> Self {
+        Self {
+            arrangement,
+            is_upright: false,
+        }
+    }
+
+    pub(crate) fn upright(arrangement: Arc<PolygonArrangement>) -> Self {
+        Self {
+            arrangement,
+            is_upright: true,
+        }
+    }
+
+    fn fill(&self, paints: Vec<Paint>) -> escher_scene::Result<Fill> {
+        if self.is_upright {
+            self.arrangement.upright_fill(paints)
+        } else {
+            self.arrangement.fill(paints)
         }
     }
 }
@@ -95,7 +117,7 @@ impl Arrangement {
         Self::Plain {
             kept: match self {
                 Self::Upright => None,
-                Self::Found(arrangement) => Some(Arc::clone(arrangement)),
+                Self::Found(spread) => Some(spread.clone()),
                 Self::Plain { kept } => kept.clone(),
             },
         }
@@ -110,7 +132,7 @@ impl Arrangement {
 
     pub(crate) fn colours(&self, tiling: &PolygonTiling) -> Vec<Colour> {
         slot_colours(match self {
-            Self::Found(arrangement) => arrangement.pictures().count(),
+            Self::Found(spread) => spread.arrangement.pictures().count(),
             Self::Upright | Self::Plain { .. } => tiling.upright_pictures().count(),
         })
     }
@@ -165,8 +187,8 @@ impl Tiles {
         };
         let kinds = tiling.kinds();
         let kind = match arrangement {
-            Arrangement::Found(arrangement) => {
-                let pictures = arrangement.pictures().list();
+            Arrangement::Found(spread) => {
+                let pictures = spread.arrangement.pictures().list();
                 let corner = pictures.get(slot)?.corner();
                 kinds.iter().position(|kind| kind.corner() == corner)?
             }
@@ -185,12 +207,12 @@ impl Tiles {
         })
     }
 
-    pub(crate) fn arrangement(&self) -> Option<&PolygonArrangement> {
+    pub(crate) fn spread(&self) -> Option<&Spread> {
         match self {
             Self::Polygons {
-                arrangement: Arrangement::Found(arrangement),
+                arrangement: Arrangement::Found(spread),
                 ..
-            } => Some(arrangement),
+            } => Some(spread),
             Self::Basic(_) | Self::Polygons { .. } => None,
         }
     }
@@ -207,7 +229,7 @@ impl Tiles {
         let paints = paints.into_iter().map(Paint::Solid).collect();
         let fill = match arrangement {
             Arrangement::Upright => tiling.upright_fill(paints),
-            Arrangement::Found(arrangement) => arrangement.fill(paints),
+            Arrangement::Found(spread) => spread.fill(paints),
             Arrangement::Plain { .. } => return None,
         };
         match fill {
@@ -260,9 +282,9 @@ impl Tiles {
                 .upright_fill(paints)
                 .map_err(|error| explained(&error)),
             Self::Polygons {
-                arrangement: Arrangement::Found(arrangement),
+                arrangement: Arrangement::Found(spread),
                 ..
-            } => arrangement.fill(paints).map_err(|error| explained(&error)),
+            } => spread.fill(paints).map_err(|error| explained(&error)),
             Self::Polygons {
                 tiling,
                 arrangement: Arrangement::Plain { .. },
@@ -353,7 +375,7 @@ mod tests {
     use escher_group::SearchBudget;
     use escher_render::{Colour, Paint};
 
-    use super::{Arrangement, Tiles, name};
+    use super::{Arrangement, Spread, Tiles, name};
     use crate::symmetry::Symmetry;
 
     fn symmetry(text: &str) -> Symmetry {
@@ -442,7 +464,7 @@ mod tests {
             let first = found.ok().map(|found| found.list()[0].clone());
             let first = first.map(|found| tiling.arrangement(found).expect("it is valid"));
             let arrangement = first.map_or(Arrangement::Upright, |found| {
-                Arrangement::Found(Arc::new(found))
+                Arrangement::Found(Spread::arranged(Arc::new(found)))
             });
             let tiles = Tiles::Polygons {
                 tiling: Arc::new(tiling.clone()),

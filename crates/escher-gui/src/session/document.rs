@@ -2,7 +2,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use escher_group::SearchBudget;
-use escher_project::{FoundResult, Project, StoredArrangement, TileColouring};
+use escher_project::{FoundArrangement, FoundResult, Project, StoredArrangement, TileColouring};
 use escher_render::{HyperbolicModel, View};
 
 use super::Session;
@@ -14,7 +14,7 @@ use crate::project::{Contents, LoadedSlot};
 use crate::setup::Setup;
 use crate::slots::{Picture, Slot, Slots};
 use crate::symmetry::{Symmetry, explained};
-use crate::tiles::{Arrangement, Tiles};
+use crate::tiles::{Arrangement, Spread, Tiles};
 
 #[derive(Clone, Debug)]
 pub(crate) struct Document {
@@ -126,14 +126,21 @@ fn stored_tiles(symmetry: &Symmetry, tiles: &Tiles) -> Result<escher_project::Ti
             arrangement: match arrangement {
                 Arrangement::Upright => StoredArrangement::Upright,
                 Arrangement::Plain { kept } => StoredArrangement::Plain {
-                    kept: kept.as_ref().map(|kept| FoundResult::new(kept.colouring())),
+                    kept: kept.as_ref().map(stored_spread),
                 },
-                Arrangement::Found(arrangement) => {
-                    StoredArrangement::Found(FoundResult::new(arrangement.colouring()))
-                }
+                Arrangement::Found(spread) => StoredArrangement::Found(stored_spread(spread)),
             },
         },
     })
+}
+
+fn stored_spread(spread: &Spread) -> FoundArrangement {
+    let found = FoundResult::new(spread.arrangement.colouring());
+    if spread.is_upright {
+        FoundArrangement::Upright(found)
+    } else {
+        FoundArrangement::Arranged(found)
+    }
 }
 
 impl Session {
@@ -266,7 +273,7 @@ impl From<LoadedSlot> for Slot {
 
 #[cfg(test)]
 mod tests {
-    use escher_project::{Project, StoredArrangement, Tiles};
+    use escher_project::{FoundArrangement, Project, StoredArrangement, Tiles};
     use escher_render::{Colour, HyperbolicModel, PicturePlacement, Shading, View};
     use glam::{DVec2, DVec3};
 
@@ -389,12 +396,49 @@ mod tests {
         change(&mut session, |session| session.choose_turning(2));
         assert!(session.has_unsaved_work());
         let turned = save(&mut session);
-        assert!(matches!(stored(&turned), StoredArrangement::Found(_)));
+        assert!(matches!(
+            stored(&turned),
+            StoredArrangement::Found(FoundArrangement::Arranged(_))
+        ));
         let mut opened = reopened(&turned);
         assert_eq!(opened.message(), Message::None);
         assert_eq!(save(&mut opened), turned);
         opened.watch_tiles_panel(true);
         assert_eq!(opened.chosen_turning(), Some(2));
+    }
+
+    #[test]
+    fn several_upright_pictures_open_as_they_were_also_behind_plain_colours() {
+        let mut session = session("*632");
+        change(&mut session, |session| session.choose_tiles(Some(2)));
+        choose_arrangement(&mut session, 3, 0);
+        put_picture(&mut session, 2);
+        for turning in [0, 1] {
+            change(&mut session, |session| session.choose_turning(turning));
+            for is_plain in [false, true] {
+                change(&mut session, |session| {
+                    session.choose_plain_polygons(is_plain);
+                });
+                let project = save(&mut session);
+                let Tiles::Polygons { arrangement, .. } = project.tiles() else {
+                    panic!("the polygons are stored");
+                };
+                let (StoredArrangement::Found(found)
+                | StoredArrangement::Plain { kept: Some(found) }) = arrangement
+                else {
+                    panic!("an arrangement is stored: {arrangement:?}");
+                };
+                assert_eq!(matches!(found, FoundArrangement::Upright(_)), turning == 0);
+                let mut opened = reopened(&project);
+                assert_eq!(opened.message(), Message::None);
+                assert_eq!(save(&mut opened), project);
+                change(&mut opened, |session| session.choose_plain_polygons(false));
+                opened.watch_tiles_panel(true);
+                assert_eq!(opened.chosen_turning(), Some(turning));
+                assert_eq!(opened.slots().active(), 3);
+            }
+            change(&mut session, |session| session.choose_plain_polygons(false));
+        }
     }
 
     #[test]

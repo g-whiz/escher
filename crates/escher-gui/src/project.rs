@@ -8,13 +8,13 @@ use std::thread::JoinHandle;
 use std::time::Instant;
 
 use escher_group::SearchBudget;
-use escher_project::{ErrorKind, FoundResult, Project, StoredArrangement, TileColouring};
+use escher_project::{ErrorKind, FoundArrangement, Project, StoredArrangement, TileColouring};
 use escher_render::{
     Colour, Fill, HyperbolicModel, PicturePlacement, RenderOptions, Renderer, View,
 };
 use escher_scene::{PolygonTiling, default_colours, find_by_table};
 
-use crate::choices::{Choice, ChoiceSearch, Choices};
+use crate::choices::{Choice, ChoiceSearch};
 use crate::error::Result;
 use crate::files::{self, Loaded, shortened, shown_name, unreadable};
 use crate::look::Look;
@@ -29,7 +29,7 @@ use crate::setup::Setup;
 use crate::shape::TileShape;
 use crate::symmetry::{Symmetry, counted, reason};
 use crate::threads::{Cancel, spawn};
-use crate::tiles::{Arrangement, Tiles};
+use crate::tiles::{Arrangement, Spread, Tiles};
 
 #[derive(Debug)]
 pub(crate) struct Contents {
@@ -520,12 +520,6 @@ struct Found {
     missing: Option<Missing>,
 }
 
-#[derive(Default)]
-struct Match {
-    found: Option<Tiles>,
-    searched: Option<Finding>,
-}
-
 impl Found {
     fn of(stored: &escher_project::Tiles, symmetry: &Symmetry) -> Halting<Self> {
         match stored {
@@ -535,23 +529,31 @@ impl Found {
                     searched: None,
                     missing: None,
                 };
-                let first = |choice: &Choice| Some(choice.tiles.clone());
-                let Match { found, searched } = match colouring {
+                let (number, stored) = match colouring {
                     TileColouring::One if symmetry.colouring.number() == 1 => return Ok(default),
                     TileColouring::Parity if symmetry.colouring.number() == 2 => {
                         return Ok(default);
                     }
-                    TileColouring::One => matched(symmetry, None, 1, first),
-                    TileColouring::Parity => matched(symmetry, None, 2, first),
+                    TileColouring::One => (Some(1), None),
+                    TileColouring::Parity => (Some(2), None),
                     TileColouring::Found(found) => {
                         let colours = found.id().colours();
                         let number = default_colours(colours).map(|_| colours);
-                        stored_result(found, symmetry, None, within_limit(number, "colour")?)
+                        (within_limit(number, "colour")?, Some(found))
                     }
                 };
+                let searched = number.map(|number| searched(symmetry, None, number));
+                let found = searched.as_ref().and_then(|finding| {
+                    let list = finding.found.as_ref()?;
+                    let found = match stored {
+                        Some(stored) => find_by_table(list, stored.table()),
+                        None => list.list().first(),
+                    };
+                    Choice::coloured(found?).ok()
+                });
                 Ok(Self {
                     missing: found.is_none().then_some(Missing::Colouring),
-                    tiles: found.unwrap_or(Tiles::Basic(None)),
+                    tiles: found.map_or(Tiles::Basic(None), |choice| choice.tiles),
                     searched,
                 })
             }
@@ -571,14 +573,18 @@ impl Found {
         symmetry: &Symmetry,
     ) -> Halting<Self> {
         let tiling = Arc::new(tiling.clone());
-        let find = |stored: &FoundResult| -> Halting<_> {
-            let number = within_limit(tiling.pictures_with(stored.id()), "picture")?;
-            let Match { found, searched } = stored_result(stored, symmetry, Some(&tiling), number);
-            let listed = match found {
-                Some(Tiles::Polygons { arrangement, .. }) => Some(arrangement),
-                Some(Tiles::Basic(_)) | None => None,
-            };
-            let found = listed.or_else(|| unlisted(&tiling, stored, number?));
+        let find = |stored: &FoundArrangement| -> Halting<_> {
+            let number = tiling.pictures_with(stored.result().id());
+            let number = within_limit(number, "picture")?;
+            let searched = number.map(|number| searched(symmetry, Some(&tiling), number));
+            let found = searched.as_ref().and_then(|finding| {
+                let found = find_by_table(finding.found.as_ref()?, stored.result().table())?;
+                tiling.arrangement(found.clone()).ok()
+            });
+            let found = found.map(|arrangement| Spread {
+                arrangement: Arc::new(arrangement),
+                is_upright: matches!(stored, FoundArrangement::Upright(_)),
+            });
             Ok((found, searched))
         };
         let (arrangement, searched, missing) = match stored {
@@ -589,13 +595,13 @@ impl Found {
             StoredArrangement::Plain { kept: Some(kept) } => {
                 let (found, searched) = find(kept)?;
                 let missing = found.is_none().then_some(Missing::KeptArrangement);
-                let kept = found.unwrap_or(Arrangement::Upright);
-                (kept.in_plain_colours(), searched, missing)
+                (Arrangement::Plain { kept: found }, searched, missing)
             }
             StoredArrangement::Found(found) => {
                 let (found, searched) = find(found)?;
                 let missing = found.is_none().then_some(Missing::Arrangement);
-                (found.unwrap_or(Arrangement::Upright), searched, missing)
+                let found = found.map_or(Arrangement::Upright, Arrangement::Found);
+                (found, searched, missing)
             }
         };
         Ok(Self {
@@ -607,13 +613,6 @@ impl Found {
             missing,
         })
     }
-}
-
-fn unlisted(tiling: &PolygonTiling, stored: &FoundResult, number: u8) -> Option<Arrangement> {
-    let found = tiling.arrangements(number.into(), SearchBudget::DEFAULT);
-    let found = find_by_table(&found.ok()?, stored.table()).cloned()?;
-    let arrangement = tiling.arrangement(found).ok()?;
-    Some(Arrangement::Found(Arc::new(arrangement)))
 }
 
 fn within_limit(number: escher_scene::Result<u32>, part: &str) -> Halting<Option<u8>> {
@@ -628,39 +627,14 @@ fn within_limit(number: escher_scene::Result<u32>, part: &str) -> Halting<Option
     }
 }
 
-fn stored_result(
-    stored: &FoundResult,
-    symmetry: &Symmetry,
-    tiling: Option<&Arc<PolygonTiling>>,
-    number: Option<u8>,
-) -> Match {
-    let find = |choice: &Choice| choice.stored(&symmetry.domain, stored.table());
-    number.map_or_else(Match::default, |number| {
-        matched(symmetry, tiling, number, find)
-    })
-}
-
-fn matched(
-    symmetry: &Symmetry,
-    tiling: Option<&Arc<PolygonTiling>>,
-    number: u8,
-    find: impl Fn(&Choice) -> Option<Tiles>,
-) -> Match {
+fn searched(symmetry: &Symmetry, tiling: Option<&Arc<PolygonTiling>>, number: u8) -> Finding {
     let search = ChoiceSearch {
         signature: symmetry.signature.clone(),
         domain: Arc::clone(&symmetry.domain),
         tiling: tiling.cloned(),
         number,
     };
-    let finding = Finding::of(search, SearchBudget::DEFAULT);
-    let found = match &finding.choices {
-        Choices::Listed(list) => list.iter().find_map(find),
-        Choices::Stopped(_) | Choices::Failed(_) => None,
-    };
-    Match {
-        found,
-        searched: Some(finding),
-    }
+    Finding::of(search, SearchBudget::DEFAULT)
 }
 
 #[cfg(test)]

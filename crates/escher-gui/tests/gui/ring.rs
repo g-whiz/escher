@@ -65,16 +65,15 @@ fn choose_ring(fixture: &Fixture) {
     check(fixture, "Model", "Ring");
 }
 
-fn choose_colouring(fixture: &Fixture, [from, to]: [&str; 2], id: &str) {
+fn choose_colouring(fixture: &Fixture, to: &str, place: u32) {
     fixture.activate("Tiles");
-    fixture.wait("the present colouring", |window| {
-        has(window, &format!("Colouring {from}a"))
-    });
+    fixture.wait("the present colouring", |window| has(window, "Colouring 1"));
     let to = format!("{to} colours");
-    for label in [to.clone(), format!("Colouring {id}")] {
-        fixture.wait(&label, |window| has(window, &label));
-        fixture.activate(&label);
-    }
+    fixture.activate(&to);
+    wait_for_text(fixture, &format!("with {to}"));
+    let label = format!("Colouring {place}");
+    fixture.wait(&label, |window| has(window, &label));
+    fixture.activate(&label);
     fixture.wait("the colouring", |window| {
         window.get_summary().ends_with(&to)
     });
@@ -116,7 +115,7 @@ fn ring_that_does_not_close_keeps_the_picture_and_the_controls() {
     });
     let repeats = fixture.text_of("Repeats");
     let picture = window.get_canvas();
-    choose_colouring(&fixture, ["2", "10"], "10a");
+    choose_colouring(&fixture, "10", 1);
     wait_for_message(&fixture, UNMATCHED);
     check(&fixture, "Model", "Ring");
     check(&fixture, "Repeats", "Automatic");
@@ -125,7 +124,7 @@ fn ring_that_does_not_close_keeps_the_picture_and_the_controls() {
     fixture.activate("Export");
     assert!(has(window, UNMATCHED));
     assert!(!fixture.is_enabled(START));
-    choose_colouring(&fixture, ["10", "2"], "2a");
+    choose_colouring(&fixture, "2", 1);
     wait_for_message(&fixture, "");
     assert!(!has_banner(window));
     check(&fixture, "Repeats", &repeats);
@@ -140,7 +139,7 @@ fn ring_that_cannot_close_is_marked_and_its_choice_says_why() {
     let window = fixture.window();
     fixture.enter("*433");
     fixture.wait("*433", |window| window.get_summary().starts_with("*433"));
-    choose_colouring(&fixture, ["2", "10"], "10a");
+    choose_colouring(&fixture, "10", 1);
     fixture.wait("the mark", |window| {
         models(window).last().map(SharedString::as_str) == Some("Ring (not possible)")
     });
@@ -258,12 +257,12 @@ fn only_layouts_that_close_are_offered_and_a_single_one_has_no_list() {
         layouts(window),
         ["Automatic", "Layout 1", "Layout 2", "Layout 3"]
     );
-    choose_colouring(&fixture, ["2", "5"], "5a");
+    choose_colouring(&fixture, "5", 1);
     fixture.wait("two layouts", |window| {
         layouts(window) == ["Automatic", "Layout 1", "Layout 2"]
     });
     assert!(has(window, "Layout"));
-    choose_colouring(&fixture, ["5", "9"], "9c");
+    choose_colouring(&fixture, "9", 3);
     fixture.wait("no list", |window| !has(window, "Layout"));
     assert!(has(window, "Repeats"));
     wait_for_message(&fixture, "");

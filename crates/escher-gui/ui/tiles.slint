@@ -13,7 +13,6 @@ export struct NumberItem {
 export struct PreviewItem {
     index: int,
     name: string,
-    label: string,
     picture: image,
     problem: string,
 }
@@ -163,7 +162,7 @@ component PreviewButton inherits PictureButton {
     caption: root.content.name;
     caption-size: 10px;
     quiet: true;
-    accessible-label: root.content.label;
+    accessible-label: root.content.name;
     accessible-description: root.content.problem;
     clicked => {
         TilesState.choose-preview(root.content.index);

@@ -51,7 +51,7 @@ impl Refusal {
                 "The colours do not match where the ring closes. Try another colouring."
             }
             (Self::Unmatched, Tiles::Polygons { .. }) => {
-                "The pictures do not match where the ring closes. Try another arrangement."
+                "The pictures do not match where the ring closes. Try another colouring."
             }
             (Self::TooLong, _) => {
                 "This tiling repeats too rarely to close into a ring. Try another model."

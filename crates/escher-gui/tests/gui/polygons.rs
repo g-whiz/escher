@@ -122,6 +122,6 @@ fn polygons_of_several_kinds_take_plain_colours_or_pictures() {
     assert!(is_chosen("Pictures") && fixture.is_enabled("Pictures"));
     assert!(has(
         fixture.window(),
-        "Escher finds no other arrangement here in which equal pictures never touch."
+        "Escher finds no other colouring here in which equal pictures never touch."
     ));
 }
