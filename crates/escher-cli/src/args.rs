@@ -21,9 +21,9 @@ const WYTHOFF_HELP: &str = "Draw the Wythoff construction of a reflection triang
 
 const MASKS_WYTHOFF_HELP: &str = "Write one mask of a polygon of a Wythoff construction for each picture of the arrangement, as three digits as for render, such as 010 for the heptagons of *732: for one picture to the --output file itself, for several pictures of one kind of polygon to files named as the masks of a colouring, mask-0.png for picture A, mask-1.png for B, and so on, and with several kinds of polygon to files named by the picture names that info --wythoff prints, such as mask-0A.png, mask-1A.png, and mask-1B.png";
 
-const ARRANGEMENT_HELP: &str = "With --wythoff on a regular tiling or a tiling with several kinds of polygon, put a picture on every polygon: with upright one picture for each kind of polygon, never mirrored and turned as near to upright as the polygon allows, or with an id such as 12a, which the command info --wythoff lists, turned or mirrored so that the edges of the pictures match. The default is upright when --colours names an image. --colours then gives one colour or image:FILE for each picture of the arrangement, in the order A, B, and so on, or with several kinds in the order of the picture names, such as 0A, 1A, 1B, each painted over the mask that render-masks writes for that picture";
+const ARRANGEMENT_HELP: &str = "With --wythoff on a regular tiling or a tiling with several kinds of polygon, put a picture on every polygon: with upright one picture for each kind of polygon, never mirrored and turned as near to upright as the polygon allows, or with an id such as 12a, which the command info --wythoff lists, turned or mirrored so that the edges of the pictures match, or with both, such as upright:12a, the pictures of that id on the same polygons but upright. The default is upright when --colours names an image. --colours then gives one colour or image:FILE for each picture of the arrangement, in the order A, B, and so on, or with several kinds in the order of the picture names, such as 0A, 1A, 1B, each painted over the mask that render-masks writes for that picture";
 
-const MASKS_ARRANGEMENT_HELP: &str = "With --wythoff on a regular tiling or a tiling with several kinds of polygon, write the masks of the upright pictures with upright, which is the default, or border each edge of the mask of each picture to show how it meets its neighbour in the arrangement with this id, such as 12a, which the command info --wythoff lists";
+const MASKS_ARRANGEMENT_HELP: &str = "With --wythoff on a regular tiling or a tiling with several kinds of polygon, write the masks of the upright pictures with upright, which is the default, or with an id after it, such as upright:12a, or border each edge of the mask of each picture to show how it meets its neighbour in the arrangement with this id, such as 12a, which the command info --wythoff lists";
 
 const SET_HELP: &str = "Set a shape parameter of the tiles, as NAME=VALUE, such as aspect=1.5, once for each parameter. --help lists the parameters, and info <SIGNATURE> prints those of a signature";
 
@@ -436,10 +436,14 @@ fn parse_arrangement(text: &str) -> Result<ArrangementChoice, &'static str> {
     if text == "upright" {
         return Ok(ArrangementChoice::Upright);
     }
-    ColouringId::parse_arrangement(text)
-        .map(ArrangementChoice::Id)
+    let (id, choice): (_, fn(_) -> _) = match text.strip_prefix("upright:") {
+        Some(id) => (id, ArrangementChoice::UprightIn),
+        None => (text, ArrangementChoice::Id),
+    };
+    ColouringId::parse_arrangement(id)
+        .map(choice)
         .ok()
-        .ok_or("expected upright or an arrangement id such as 12a")
+        .ok_or("expected upright, an arrangement id such as 12a, or both such as upright:12a")
 }
 
 fn parse_max_colours(text: &str) -> Result<IndexLimit, String> {
@@ -788,7 +792,17 @@ mod tests {
 
     #[test]
     fn parse_arrangement_reads_upright_and_the_ids_of_escher_group_only() {
-        for text in ["upright", "6a", "12a", "14c", "64zzzz", "65a", "84zzzz"] {
+        for text in [
+            "upright",
+            "6a",
+            "12a",
+            "14c",
+            "64zzzz",
+            "65a",
+            "84zzzz",
+            "upright:6a",
+            "upright:84zzzz",
+        ] {
             assert_eq!(
                 parse_arrangement(text).map(|id| id.to_string()),
                 Ok(text.to_owned()),
@@ -796,12 +810,31 @@ mod tests {
             );
         }
         for text in [
-            "12A", "12", "012a", "85a", "a", "", " 12a", "12a ", "one", "parity", "Upright",
+            "12A",
+            "12",
+            "012a",
+            "85a",
+            "a",
+            "",
+            " 12a",
+            "12a ",
+            "one",
+            "parity",
+            "Upright",
             "default",
+            "upright:",
+            "upright:85a",
+            "upright:upright",
+            "upright:12A",
+            "upright: 12a",
+            "upright 12a",
+            "12a:upright",
+            "Upright:12a",
+            "upright:upright:12a",
         ] {
             assert_eq!(
                 parse_arrangement(text),
-                Err("expected upright or an arrangement id such as 12a"),
+                Err("expected upright, an arrangement id such as 12a, or both such as upright:12a"),
                 "{text:?}"
             );
         }

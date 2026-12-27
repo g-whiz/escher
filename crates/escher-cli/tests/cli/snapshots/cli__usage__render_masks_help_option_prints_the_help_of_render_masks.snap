@@ -28,7 +28,7 @@ Options:
           Write one mask of a polygon of a Wythoff construction for each picture of the arrangement, as three digits as for render, such as 010 for the heptagons of *732: for one picture to the --output file itself, for several pictures of one kind of polygon to files named as the masks of a colouring, mask-0.png for picture A, mask-1.png for B, and so on, and with several kinds of polygon to files named by the picture names that info --wythoff prints, such as mask-0A.png, mask-1A.png, and mask-1B.png
 
       --arrangement <ARRANGEMENT>
-          With --wythoff on a regular tiling or a tiling with several kinds of polygon, write the masks of the upright pictures with upright, which is the default, or border each edge of the mask of each picture to show how it meets its neighbour in the arrangement with this id, such as 12a, which the command info --wythoff lists
+          With --wythoff on a regular tiling or a tiling with several kinds of polygon, write the masks of the upright pictures with upright, which is the default, or with an id after it, such as upright:12a, or border each edge of the mask of each picture to show how it meets its neighbour in the arrangement with this id, such as 12a, which the command info --wythoff lists
 
       --set <NAME=VALUE>
           Set a shape parameter, as NAME=VALUE, such as aspect=1.5.

@@ -5,7 +5,7 @@ expression: "snapshot(&[\"render\", \"*632\", \"-o\", NEVER_WRITTEN, \"--wythoff
 status: Usage
 --- stdout
 --- stderr
-error: invalid value '12A' for '--arrangement <ARRANGEMENT>': expected upright or an arrangement id such as 12a
+error: invalid value '12A' for '--arrangement <ARRANGEMENT>': expected upright, an arrangement id such as 12a, or both such as upright:12a
 
 For more information, try '--help'.
 --- end

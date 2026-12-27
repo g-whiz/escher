@@ -431,6 +431,52 @@ fn render_masks_writes_the_masks_of_the_upright_pictures_without_an_arrangement(
 }
 
 #[test]
+fn render_masks_writes_an_upright_mask_for_each_picture_of_an_id() {
+    for (signature, digits, id, files) in [
+        ("*442", "010", "16a", &["face-0.png", "face-1.png"][..]),
+        (
+            "*632",
+            "101",
+            "12b",
+            &["face-0A.png", "face-1A.png", "face-1B.png"],
+        ),
+    ] {
+        let masks = |test: &str, arrangement: &str| {
+            let test = format!("masks_upright_in_{test}_{digits}");
+            let output = mask_path(&test).with_file_name("face.png");
+            let args = [
+                signature,
+                "--wythoff",
+                digits,
+                "--size",
+                "40x30",
+                "--arrangement",
+                arrangement,
+            ];
+            let outcome = render_masks(&args, &output);
+            assert_eq!(outcome.status, Status::Success, "{}", outcome.stderr);
+            assert_eq!(file_names(directory(&output)), names(files), "{test}");
+            let read = |file: &&str| std::fs::read(output.with_file_name(file));
+            let read = files.iter().map(read).collect::<Result<Vec<_>, _>>();
+            read.expect("the masks are written")
+        };
+        let upright = masks("upright", &format!("upright:{id}"));
+        assert_ne!(upright, masks("arranged", id));
+        assert_eq!(upright[files.len() - 2], upright[files.len() - 1]);
+    }
+}
+
+#[test]
+fn render_masks_refuses_an_unknown_id_after_upright() {
+    let output = mask_path("masks_upright_unknown");
+    let args = ["*442", "--wythoff", "010", "--arrangement", "upright:16zzz"];
+    let outcome = render_masks(&args, &output);
+    assert_eq!(outcome.status, Status::Failure);
+    assert!(outcome.stderr.contains("16zzz"), "{}", outcome.stderr);
+    assert_eq!(file_names(directory(&output)), names(&[]));
+}
+
+#[test]
 fn render_masks_refuses_an_arrangement_without_wythoff() {
     let output = mask_path("masks_arrangement_without_wythoff");
     let outcome = render_masks(&["*632", "--arrangement", "12a"], &output);
