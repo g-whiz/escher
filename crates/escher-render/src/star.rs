@@ -83,6 +83,11 @@ impl Arms {
         })
     }
 
+    fn extent(&self) -> f64 {
+        let gap = 1.0 - (self.length() / 2.0).tanh();
+        self.each.iter().map(|_| gap.ln().abs() + FRAC_PI_2).sum()
+    }
+
     fn bounding_box(&self, map: &StarMap) -> (DVec2, DVec2) {
         let radius = (self.length() / 2.0).tanh();
         let gap = 1.0 - radius;
@@ -130,6 +135,7 @@ pub(crate) struct StarShape {
     pixel: f64,
     length: f64,
     depth_at_tips: f64,
+    extent: f64,
 }
 
 impl StarShape {
@@ -160,6 +166,7 @@ impl StarShape {
             pixel,
             length,
             depth_at_tips: (length / 2.0).cosh().powi(-2),
+            extent: arms.extent(),
         })
     }
 
@@ -172,7 +179,11 @@ impl StarShape {
     }
 
     pub(crate) fn locate(&self, position: DVec2) -> Result<(DVec3, DMat2), Missing> {
-        match self.map.locate(position + self.centre) {
+        let position = position + self.centre;
+        if position.length() > self.extent {
+            return Err(Missing::Outside);
+        }
+        match self.map.locate(position) {
             StarPosition::Inside { arm, u, jacobian } => {
                 if 2.0 * u.x - u.length_squared() < self.depth_at_tips {
                     return Err(Missing::Outside);
@@ -316,6 +327,26 @@ mod tests {
                 assert_eq!(places.len(), arms.each.len());
                 let nearest = places.iter().copied().fold(f64::INFINITY, f64::min);
                 assert!((nearest - 1.0).abs() < 1.0e-12, "{model:?}: {places:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn extent_holds_the_whole_shape_of_every_length() {
+        for length in 5..=11 {
+            let ends = ArmEnds::Rounded { length };
+            let models = (3..=8)
+                .map(|arms| HyperbolicModel::Star { arms, ends })
+                .chain((30..=180).map(|angle| HyperbolicModel::BentBand { angle, ends }));
+            for model in models {
+                let Some(arms) = Arms::of(model) else {
+                    panic!("{model:?} has no arms");
+                };
+                let (lowest, highest) = arms.bounding_box(&arms.map());
+                let farthest = lowest.abs().max(highest.abs()).length();
+                let extent = arms.extent();
+                assert!(farthest < extent, "{model:?}: {farthest} and {extent}");
+                assert!(extent < 100.0, "{model:?}: {extent}");
             }
         }
     }

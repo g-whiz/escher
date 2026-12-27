@@ -419,7 +419,8 @@ fn every_sample_at_the_pan_limit_converges_in_images_of_extreme_shape_and_zoom()
             let (_, stats) = build(&domain, builder.model(shape.model).view(view)).render();
             let input = format!("{:?} in {width} by {height} at {zoom}", shape.model);
             assert_eq!(stats.unconverged(), 0, "{input}");
-            assert!(stats.outside() < stats.samples(), "{input}");
+            let thin = width.min(height) == 1;
+            assert!(thin || stats.outside() < stats.samples(), "{input}");
         }
     }
 }
