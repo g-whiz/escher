@@ -1617,10 +1617,10 @@ impl WholeFaceFill {
     }
 
     fn held(&self, place: FacePoint<'_>) -> (usize, DMat2) {
-        self.arranged().map_or_else(
-            || (place.face, DMat2::IDENTITY),
-            |arranged| arranged.held(place.start.coset, place.face, place.sides),
-        )
+        self.arranged()
+            .map_or((place.face, DMat2::IDENTITY), |arranged| {
+                arranged.held(place.start.coset, place.face, place.sides)
+            })
     }
 
     fn flat(&self, place: FacePoint<'_>) -> Option<DVec2> {
