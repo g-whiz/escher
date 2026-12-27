@@ -1,5 +1,7 @@
 use core::f64::consts::{PI, TAU};
+use std::collections::BTreeSet;
 
+use escher_group::{SearchBudget, free_classes_of_index};
 use escher_render::{ErrorKind, Fill, HyperbolicModel, Paint, Renderer, WholeFace, WholeFaceFill};
 use escher_signature::Geometry;
 use glam::{DMat2, DVec2};
@@ -250,4 +252,80 @@ fn upright_pictures_need_one_paint_and_have_one_mask_for_each_kind_of_polygon() 
         "a mark is coloured"
     );
     assert!(colours.contains(&[128; 3]));
+}
+
+#[test]
+fn several_upright_pictures_lie_where_the_arrangement_says_and_turn_like_one() {
+    for (signature, marks, multiple) in [
+        ("*442", REGULAR, 2),
+        ("*632", [true, false, true], 1),
+        ("*732", DUAL, 3),
+        ("*642", REGULAR, 2),
+        ("*432", REGULAR, 3),
+    ] {
+        let name = format!("{signature} {}", marks_text(marks));
+        let domain = domain_with_settings(signature, &[]);
+        let face = whole_face(&domain, marks);
+        let found = free_classes_of_index(
+            face.presentation(),
+            face.stabilizer(),
+            multiple * face.index(),
+            SearchBudget::DEFAULT,
+        );
+        let arrangement = found.unwrap_or_else(|error| panic!("{error}")).list()[0].clone();
+        let kinds = face.face_types();
+        let owners: Vec<u32> = (0..)
+            .zip(kinds)
+            .flat_map(|(position, kind)| {
+                let count = arrangement.colours() / (2 * kind.order());
+                (0..count).map(move |_| position)
+            })
+            .collect();
+        let several = |count| {
+            let paints = vec![solid([90; 3]); count];
+            WholeFaceFill::upright_in(face.clone(), arrangement.clone(), paints)
+        };
+        for given in [0, owners.len() + 1] {
+            let refused = several(given).map_err(|error| error.kind()).err();
+            assert_eq!(refused, Some(ErrorKind::InvalidOption), "{name} {given}");
+        }
+        let one_scale = |picture| {
+            let mask = face.render_upright_mask_in(&arrangement, picture, 64, 64);
+            mask.map_err(|error| error.kind())
+        };
+        for (picture, &kind) in (0..).zip(&owners) {
+            let expected = face.render_upright_mask(kind, 64, 64);
+            let expected = expected.map_err(|error| error.kind());
+            assert!(expected.is_ok(), "{name} {picture}");
+            assert_eq!(one_scale(picture), expected, "{name} {picture}");
+        }
+        let above = u32::try_from(owners.len()).unwrap_or(u32::MAX);
+        assert_eq!(one_scale(above), Err(ErrorKind::InvalidOption), "{name}");
+        let one = upright(face.clone(), vec![solid([90; 3]); kinds.len()]);
+        let fill = several(owners.len()).unwrap_or_else(|error| panic!("{error}"));
+        let paints = vec![solid([90; 3]); owners.len()];
+        let arranged = whole_face_fill(face.clone(), arrangement.clone(), paints);
+        let [several, arranged, one] = [Fill::WholeFace(fill), Fill::WholeFace(arranged), one]
+            .map(|fill| build(&domain, plain(fill).size(WIDTH, WIDTH)));
+        let (mut seen, mut compared) = (BTreeSet::new(), 0);
+        for position in centres(WIDTH, WIDTH) {
+            let located = [&several, &arranged, &one].map(|image| image.locate(position, 1, 1));
+            let [Some(several), Some(arranged), Some(one)] = located else {
+                continue;
+            };
+            let picture = several.colour();
+            assert_eq!(picture, arranged.colour(), "{name} {position}");
+            let owner = usize::try_from(picture).unwrap_or(usize::MAX);
+            assert_eq!(owners[owner], one.colour(), "{name} {position}");
+            assert_eq!(several.picture(), one.picture(), "{name} {position}");
+            seen.insert(picture);
+            compared += 1;
+        }
+        println!(
+            "{name}: {} pictures, {compared} pixels compared",
+            seen.len()
+        );
+        assert!(compared > 1000, "{name}: {compared}");
+        assert_eq!(seen.len(), owners.len(), "{name}");
+    }
 }

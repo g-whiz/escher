@@ -651,6 +651,18 @@ mod tests {
         }
     }
 
+    fn several_upright_fill(domain: &FundamentalDomain, marks: [bool; 3], pictures: u32) -> Fill {
+        let face = whole_face(domain, marks);
+        let arrangement = arrangements_with(&face, pictures)[0].clone();
+        let picture = |seed| Paint::Image(image_of(96, 96, &gradient_pixels(seed, 96)));
+        let paints = (0..).take(several_firsts(&face, &arrangement).len());
+        let paints = paints.map(picture).collect();
+        match WholeFaceFill::upright_in(face, arrangement, paints) {
+            Ok(fill) => Fill::WholeFace(fill),
+            Err(error) => panic!("{error}"),
+        }
+    }
+
     fn scenes() -> Vec<(String, FundamentalDomain, Fill)> {
         let mut scenes = Vec::new();
         for (signature, id, pictures) in [
@@ -694,6 +706,17 @@ mod tests {
             let domain = domain_with_settings(signature, &[]);
             let fill = upright_fill(&domain, marks);
             scenes.push((format!("{signature} {marks:?} upright"), domain, fill));
+        }
+        for (signature, marks, pictures) in [
+            ("*732", DUAL, 3),
+            ("*642", REGULAR, 2),
+            ("*642", REGULAR, 3),
+            ("*542", REGULAR, 2),
+        ] {
+            let domain = domain_with_settings(signature, &[]);
+            let fill = several_upright_fill(&domain, marks, pictures);
+            let name = format!("{signature} {marks:?} {pictures} upright");
+            scenes.push((name, domain, fill));
         }
         let domain = domain_with_settings("*732", &[]);
         let construction = wythoff(&domain, [true, true, true]);

@@ -53,8 +53,15 @@ impl Line {
 }
 
 impl Upright {
+    #[expect(
+        clippy::expect_used,
+        reason = "a construction without a face is refused before its faces can be turned"
+    )]
     pub(crate) fn new(geometry: Geometry, pairings: Vec<DMat3>, faces: &[UprightFace]) -> Self {
-        let first_centre = faces.first().map_or(DVec3::Z, |face| face.centre);
+        let first = faces.first();
+        let first_centre = first
+            .expect("internal error: a construction has a face")
+            .centre;
         let turnable = |&face: &UprightFace| {
             let from_centre = inverse_translation(geometry, face.centre);
             Turnable {
@@ -173,17 +180,17 @@ mod tests {
 
     use astro_float_num::BigFloat;
     use escher_domain::FundamentalDomain;
-    use escher_geometry::{euclidean, hyperbolic, spherical};
     use escher_reference::{
         Reference, Vector, add, cross, difference, div, dot, form, int, mul, num, scale, vector,
     };
     use escher_signature::Geometry;
-    use glam::{DMat2, DMat3, DVec2, DVec3};
+    use glam::{DMat2, DVec2, DVec3};
 
     use super::{LastTurn, Line, TIE_MARGIN, Upright, orientation};
     use crate::colour::{Colour, Paint};
     use crate::fold::{fold, side_byte};
     use crate::golden_images::{domain_with_settings, marks_text, whole_face};
+    use crate::view::translation;
     use crate::whole_face::{FacePoint, WholeFaceFill};
 
     const FOLD_CAP: u32 = 5000;
@@ -244,14 +251,6 @@ mod tests {
             Geometry::Spherical => distance.sin_cos(),
         };
         DVec3::new(across * cos, across * sin, last)
-    }
-
-    fn translation(geometry: Geometry, point: DVec3) -> DMat3 {
-        match geometry {
-            Geometry::Hyperbolic => hyperbolic::translation(point),
-            Geometry::Euclidean => euclidean::translation(point),
-            Geometry::Spherical => spherical::translation(point),
-        }
     }
 
     fn folded(domain: &FundamentalDomain, point: DVec3) -> Option<(Vec<u8>, DVec3)> {
