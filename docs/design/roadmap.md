@@ -167,8 +167,8 @@ The owner names other outputs as a possibility after video, with the examples of
 
 | Question | Recommendation |
 | --- | --- |
-| Should the building blocks of Escher (the library crates) be published for other programmers with release 1? | No. Artists do not need them, and publishing them makes later changes harder |
-| When do more symmetries and smoother borders come (Section 4.1)? The first step, `M15`, changes the numbering behind saved colour patterns for some symmetries. If it comes after release 1, older projects with those symmetries need a conversion | `M15` with release 5, which needs it, and the others after that. Doing `M15` before release 1 saves the conversion, but release 1 then waits for mathematics that is still unverified |
+| Should the building blocks of Escher (the library crates) be published for other programmers? | No. Artists do not need them, and publishing them makes later changes harder |
+| When do more symmetries and smoother borders come (Section 4.1)? The first step, `M15`, changes the numbering behind saved colour patterns for some symmetries. Projects with those symmetries from earlier releases then need a conversion | `M15` with release 5, which needs it, and the others after that |
 | When do more tilings by polygons come (Section 4.2)? | With release 5, whose truncated tilings use the same construction |
 | When do Android and iOS come? | Decide after release 3, because phones and tablets need fast drawing most |
 

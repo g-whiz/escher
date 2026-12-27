@@ -152,15 +152,14 @@ Entries such as `Hexagons and squares` mix several kinds of polygon. Under `Fill
 
 A mask is a template in the exact shape of a tile, for painting a picture in another program.
 
-1. Choose the symmetry, the tiles, the pattern, and the shape first, because the masks belong to them.
+1. Choose the symmetry, the tiles, the pattern, the turn of the pictures, and the shape first, because the masks belong to them.
 2. Click `Export` above the tiling, and choose `Masks` under `Contents`.
 3. Click `Choose file`, or type a path such as `~/mask.png`. Then click `Export masks`. Escher writes one mask for each letter, such as `mask-A.png` and `mask-B.png`.
-4. Paint over the whole tile in each mask, and beyond its outline by at least the width of the coloured borders. The black ends of the coloured borders and the short black tick on a larger polygon belong to the tile, so paint over them too. Edges that meet in the tiling have the same border colour, and their black ends meet. Upright pictures on polygons (see below) have plain grey borders instead, because their edges do not match. Do not crop or stretch the image.
+4. Paint over the whole tile in each mask, and beyond its outline by at least the width of the coloured borders. The black ends of the coloured borders and the short black tick on a larger polygon belong to the tile, so paint over them too. Edges that meet in the tiling have the same border colour, and their black ends meet. Upright pictures on polygons ([Choosing a Pattern](#choosing-a-pattern)) have plain grey borders instead, because their edges do not match. Do not crop or stretch the image.
 5. Open each painted file as the picture of its letter. If you had moved, resized, or turned the earlier picture of that letter, click `Reset` in the panel on the right.
 
-Three limits hold for masks:
+Two limits hold for masks:
 
-- Most masks of the basic tiles of a hyperbolic symmetry from an earlier version of Escher no longer fit, so export them again.
 - In a hyperbolic symmetry without a star and with a large number, such as `(40)222`, the colours that you paint do not quite meet close to the sharpest corner of a tile, where a tiny part of the picture covers much of the tile.
 - For a mixture of polygons, use the masks of the window and not those of the command-line tool, in which a smaller polygon fills only the middle.
 
@@ -176,7 +175,7 @@ A greyed number has no pattern, and `too many` means that Escher cannot list the
 
 For polygons, the first number has one pattern: `One for all` puts the same picture on every polygon, and `One for each kind` gives each kind of polygon its own. With more pictures, Escher lists only the patterns in which equal pictures never touch. When you click a pattern, its pictures stand as upright as their polygons allow.
 
-Once a polygon shows a picture, the list `Turn of the pictures` can appear above the small images. `Upright` is the first choice. `Turn 1`, `Turn 2`, and so on keep the pattern but turn the pictures so that their edges match. In a turn named `some pictures mirrored`, some of them are mirror images. Choose the turn before you export the masks, because each turn has its own masks.
+Once a polygon shows a picture, the list `Turn of the pictures` can appear above the small images. `Upright` is the first choice. `Turn 1`, `Turn 2`, and so on keep the pattern but turn the pictures so that their edges match. In a turn named `some pictures mirrored`, some of them are mirror images.
 
 In a hyperbolic tiling with many colours, some small images look alike, so click them to compare the patterns on the large tiling.
 

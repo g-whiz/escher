@@ -122,11 +122,13 @@ The writer writes version 2. Version 3 is planned for the milestone `H5` of Sect
 | 3 | `star` | `arms`, a whole number |
 | 3 | `bent-band` and `star` | `arm_length`, a whole number |
 
-Version 2 also adds the value `upright` of `arrangement` and the field `upright` for the upright turning of an arrangement (Section 5.2). A field is present exactly when `model` has a name in its row. The ranges are those of Sections 5.41 and 5.42 of `docs/design/render.md`. The longer arms of the milestone `H6` widen the range of `arm_length`, so they raise the version again (PRJ-5).
+A field of this table is present exactly when `model` has a name in its row. The ranges are those of Sections 5.41 and 5.42 of `docs/design/render.md`. The longer arms of the milestone `H6` widen the range of `arm_length`, so they raise the version again (PRJ-5).
+
+Version 2 also adds the value `upright` of `arrangement` and the field `upright` for the upright turning of an arrangement (Section 5.2).
 
 PRJ-12. The reader MUST accept a file of version 1, which no release writes, with exactly the names and fields of that version, and everything but `default` and an absent `kept` (PRJ-13) MUST keep its meaning, because artists keep their projects. Nothing else has to be converted, since the new versions only add. The reader refuses `ring` and `upright` in a file of version 1 as an unknown name or field. The committed files of version 1 stay in the tests unchanged.
 
-Release 1.0.0 writes version 2 and refuses a file of version 3 with the message of PRJ-6, also when the project uses none of the new models, because the writer writes the newest version only.
+Release 1.0.0 writes version 2 and refuses a file of version 3 with the message of PRJ-6, also when the project uses neither the bent band nor the star, because the writer writes the newest version only.
 
 A stored ring that no longer closes does not make the reader refuse the project. The project opens with the ring still chosen, and the window shows the hint of GUI-46 of `docs/design/gui.md`.
 
