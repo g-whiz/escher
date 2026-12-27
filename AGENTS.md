@@ -52,7 +52,7 @@ They support the compact hyperbolic reflection triangles, the reflection polygon
 
 The window application `escher-gui`, which `just gui` starts, shows the tiling of a signature, typed or chosen from thumbnails, for the same signatures, in its default colouring or in one that the user chooses from previews. It fills the tiles, or the polygons of one or several kinds that the tiles form, with plain colours and with PNG and JPEG pictures that the user places by dragging, and offers previews of the ways to spread the pictures over the polygons, by default with one upright picture for each kind. Sliders change the shape of the tiles, for the signatures with shape parameters. It also pans, turns, and zooms the view, switches the hyperbolic model, also to the ring, changes the border, the background, and the shading, undoes and redoes changes, saves the work as a project file and opens it again, keeps recovery copies of unsaved work and offers them after a crash, and exports the tiling, or the masks to paint its pictures over, to PNG files. Section 12 of `docs/design/gui.md` lists the milestones that remain.
 
-`just release-archive` builds an archive with both programs for Linux x86_64, macOS on Apple silicon, or Windows x86_64 (Section 14.10 of `docs/design/tooling.md`). Nothing is released.
+`just release-archive` builds an archive with both programs for Linux x86_64, macOS on Apple silicon, or Windows x86_64 (Section 14.10 of `docs/design/tooling.md`). Version 1.0.0 is released on the releases page of the repository on GitHub.
 
 | Crate | Purpose | Design document in `docs/design/` |
 | --- | --- | --- |
@@ -100,7 +100,7 @@ The owner's decisions for the product:
 - The workspace has several crates, each with one concern.
 - The GUI application uses Slint, and its first iteration renders on the CPU.
 - Live rendering on the GPU comes in a later release (Section 3 of `docs/design/roadmap.md`). It uses Slang through the crates `slango` and `slang-slint` of the sibling project slang-rust, which are on crates.io.
-- The platforms are Linux during development, then macOS and Windows with the first release, then Android and iOS. CI already builds and tests on macOS and Windows, and Section 3.1 of `docs/design/roadmap.md` names what is missing there.
+- The platforms are Linux during development, then macOS and Windows with the first release, then Android and iOS. CI already builds and tests on macOS and Windows, and Section 3.1 of `docs/design/roadmap.md` names what is untried there.
 - All rendering is raster and per pixel. Escher has no vector output and no forward rendering path.
 - Aperiodic tilings are out of scope for now.
 

@@ -8,28 +8,70 @@ Escher is an application for artists that makes symmetric tilings from your own 
 
 ## Status
 
-> [!WARNING]
-> Escher is a proof of concept. No crate or binary is published, so you build it from its source code. The window, the commands, options, and output can change in any commit.
+Version 1.0.0 is the first release of Escher. Automated tests start it on Linux, macOS, and Windows, but nobody has tried the download by hand on macOS or Windows yet, or the menu entry on Linux. The commands, options, and output of the command-line tool can change in a later version. The library crates are not published.
 
 ## Requirements
 
-Escher supports Linux only, with a Wayland or X11 desktop. Its tests also pass on Windows and on macOS with Apple silicon, but nobody has used the window there yet. On macOS, press Cmd where this README says Ctrl. Rendering runs on the CPU and needs no GPU.
+Escher is built for these systems:
 
-On Linux, building needs Rust 1.99 or later, which [rustup](https://rustup.rs) installs, and Git, a C compiler for linking, `pkg-config`, and the development files of fontconfig. On Ubuntu, these are in the packages `git`, `build-essential`, `pkg-config`, and `libfontconfig1-dev`. The automated builds on macOS and Windows needed only Rust and the usual developer tools of the system. The first build needs network access, because Cargo downloads the dependencies from crates.io. After the downloads, it takes about 7 minutes on a fast computer. It needs about 2 GB of disk space.
+- Linux on an Intel or AMD processor (x86_64), with glibc 2.35 or later, such as Ubuntu 22.04, and a Wayland or X11 desktop.
+- macOS 11 or later on a Mac with Apple silicon, such as an M1. It does not run on an Intel Mac.
+- Windows 10 or later on an Intel or AMD processor (x86_64).
 
-The command-line tool needs no desktop, `pkg-config`, or fontconfig.
+There is no download for Linux on an ARM processor. Escher draws on the CPU and needs no GPU.
 
 ## Getting Started
 
-In a terminal, in the directory where you want the source code, run these commands to download Escher, build it, and open its window:
+### Downloading Escher
+
+Open the [releases page](https://github.com/g-whiz/escher/releases), and download the file for your computer from the list `Assets` of the newest version:
+
+| Computer | File |
+| --- | --- |
+| Linux | `escher-1.0.0-x86_64-unknown-linux-gnu.tar.gz` |
+| Mac with Apple silicon | `escher-1.0.0-aarch64-apple-darwin.tar.gz` |
+| Windows | `escher-1.0.0-x86_64-pc-windows-msvc.zip` |
+
+Each file holds the window application, the [command-line tool](#command-line-tool), and the licence texts. Escher needs no installer.
+
+### Opening Escher on Linux
+
+Open a terminal, and run these commands to unpack Escher and open its window. The first one goes to the folder with the download, so change it if your browser saves files elsewhere:
 
 ```sh
-git clone https://github.com/g-whiz/escher.git
-cd escher
-cargo run --release -p escher-gui
+cd ~/Downloads
+tar -xzf escher-1.0.0-x86_64-unknown-linux-gnu.tar.gz
+cd escher-1.0.0-x86_64-unknown-linux-gnu
+./escher-gui
 ```
 
-To open the window again later, run the last command in the directory `escher`.
+To add Escher with its icon to the menu of your desktop, close the window and run these commands in the same terminal. On a Wayland desktop, the window also needs them to show the icon:
+
+```sh
+mkdir -p ~/.local/bin
+cp escher escher-gui ~/.local/bin/
+cp -r share ~/.local/
+```
+
+Then log out and in again. The entry works only when `~/.local/bin` is on your `PATH`.
+
+### Opening Escher on macOS
+
+1. Double-click the download to unpack it, unless your browser has already done so, and open the new folder.
+2. Double-click `Escher`, not `escher`, which is the command-line tool.
+
+macOS can refuse to open a program that it does not know yet. If you downloaded Escher from the releases page above and want to open it anyway, open the privacy and security settings of your Mac after the first try, and click `Open Anyway`. The [instructions from Apple](https://support.apple.com/en-us/102445) show each step.
+
+On macOS, press Cmd where this README says Ctrl.
+
+### Opening Escher on Windows
+
+1. Right-click the download, choose `Extract All`, and open the new folder, and the one inside it if there is one.
+2. Double-click `escher-gui`, not `escher`, which is the command-line tool.
+
+Windows can also warn about a program that it does not know yet. If you downloaded Escher from the releases page above and want to open it anyway, choose `Run anyway`. If the warning shows no such button, look for it under `More info`. On Windows 11, [Smart App Control](https://learn.microsoft.com/en-us/windows/apps/develop/smart-app-control/overview) can block such a program.
+
+### Making Your First Tiling
 
 The window opens with a hyperbolic tiling. To put your own picture on it and save the result as an image:
 
@@ -37,6 +79,42 @@ The window opens with a hyperbolic tiling. To put your own picture on it and sav
 2. Click one of the tiles with your picture. An outline marks it. Drag the tile to move the picture, or hold Ctrl and turn the mouse wheel to resize it.
 3. Click `Export` above the tiling. Click `Choose file`, or type a path in an existing folder, such as `~/tiling.png`, where `~` stands for your home folder.
 4. Click `Export image`.
+
+### Checking the Download
+
+This step is optional. It shows whether the download is complete and unchanged. Download the file with the same name and the ending `.sha256` into the same folder, and run the command for your system in a terminal there.
+
+On Linux, this command prints `OK` after the name of the file:
+
+```sh
+sha256sum --check escher-1.0.0-x86_64-unknown-linux-gnu.tar.gz.sha256
+```
+
+On macOS, this command does the same:
+
+```sh
+shasum -a 256 --check escher-1.0.0-aarch64-apple-darwin.tar.gz.sha256
+```
+
+On Windows, this PowerShell command prints a long code, which has to match the one in the `.sha256` file. Capital and small letters count as the same:
+
+```powershell
+Get-FileHash escher-1.0.0-x86_64-pc-windows-msvc.zip
+```
+
+### Building From Source
+
+You can also build Escher yourself. On Linux, this needs Rust 1.99 or later, which [rustup](https://rustup.rs) installs, and Git, a C compiler, `pkg-config`, and the development files of fontconfig. On Ubuntu, these are in the packages `git`, `build-essential`, `pkg-config`, and `libfontconfig1-dev`. On a Mac with Apple silicon and on Windows, it needs Rust, Git, and the usual developer tools of the system.
+
+In a terminal, in the folder where you want the source code, run these commands to download it, build it, and open the window:
+
+```sh
+git clone https://github.com/g-whiz/escher.git
+cd escher
+cargo run --release -p escher-gui
+```
+
+The first build downloads other packages, takes about 7 minutes on a fast computer, and needs about 2 GB of disk space.
 
 ## Using the Window
 
@@ -74,15 +152,14 @@ Entries such as `Hexagons and squares` mix several kinds of polygon. Under `Fill
 
 A mask is a template in the exact shape of a tile, for painting a picture in another program.
 
-1. Choose the symmetry, the tiles, the pattern, and the shape first, because the masks belong to them.
+1. Choose the symmetry, the tiles, the pattern, the turn of the pictures, and the shape first, because the masks belong to them.
 2. Click `Export` above the tiling, and choose `Masks` under `Contents`.
 3. Click `Choose file`, or type a path such as `~/mask.png`. Then click `Export masks`. Escher writes one mask for each letter, such as `mask-A.png` and `mask-B.png`.
-4. Paint over the whole tile in each mask, and beyond its outline by at least the width of the coloured borders. The black ends of the coloured borders and the short black tick on a larger polygon belong to the tile, so paint over them too. Edges that meet in the tiling have the same border colour, and their black ends meet. Upright pictures on polygons (see below) have plain grey borders instead, because their edges do not match. Do not crop or stretch the image.
+4. Paint over the whole tile in each mask, and beyond its outline by at least the width of the coloured borders. The black ends of the coloured borders and the short black tick on a larger polygon belong to the tile, so paint over them too. Edges that meet in the tiling have the same border colour, and their black ends meet. Upright pictures on polygons ([Choosing a Pattern](#choosing-a-pattern)) have plain grey borders instead, because their edges do not match. Do not crop or stretch the image.
 5. Open each painted file as the picture of its letter. If you had moved, resized, or turned the earlier picture of that letter, click `Reset` in the panel on the right.
 
-Three limits hold for masks:
+Two limits hold for masks:
 
-- Most masks of the basic tiles of a hyperbolic symmetry from an earlier version of Escher no longer fit, so export them again.
 - In a hyperbolic symmetry without a star and with a large number, such as `(40)222`, the colours that you paint do not quite meet close to the sharpest corner of a tile, where a tiny part of the picture covers much of the tile.
 - For a mixture of polygons, use the masks of the window and not those of the command-line tool, in which a smaller polygon fills only the middle.
 
@@ -98,7 +175,7 @@ A greyed number has no pattern, and `too many` means that Escher cannot list the
 
 For polygons, the first number has one pattern: `One for all` puts the same picture on every polygon, and `One for each kind` gives each kind of polygon its own. With more pictures, Escher lists only the patterns in which equal pictures never touch. When you click a pattern, its pictures stand as upright as their polygons allow.
 
-Once a polygon shows a picture, the list `Turn of the pictures` can appear above the small images. `Upright` is the first choice. `Turn 1`, `Turn 2`, and so on keep the pattern but turn the pictures so that their edges match. In a turn named `some pictures mirrored`, some of them are mirror images. Choose the turn before you export the masks, because each turn has its own masks.
+Once a polygon shows a picture, the list `Turn of the pictures` can appear above the small images. `Upright` is the first choice. `Turn 1`, `Turn 2`, and so on keep the pattern but turn the pictures so that their edges match. In a turn named `some pictures mirrored`, some of them are mirror images.
 
 In a hyperbolic tiling with many colours, some small images look alike, so click them to compare the patterns on the large tiling.
 
@@ -129,14 +206,18 @@ A project keeps your work, so that you can continue it another day. Click `Proje
 
 If no file dialog appears, type the path in the field of the panel, such as `~/fish.escher`, and click the button again. A star in the title of the window means that some changes are not saved.
 
-A project is a single file that includes your pictures, so it opens on another computer without the original files. While Escher is a proof of concept, a new version may refuse a project that an older version saved.
+A project is a single file that includes your pictures, so it opens on another computer without the original files. Later versions of Escher will still open the projects that you save with this one.
 
 While you have unsaved changes, Escher also writes a recovery copy about once a minute, starting a minute after the first change. After a crash, it offers this copy at the next start. `Not now` keeps the copy for a later start. If it cannot recover a part of the work, it says so and keeps the copy.
 
 > [!NOTE]
 > The pictures in a project are exact copies of your files. A photo can contain hidden data, such as the place where it was taken, and anyone who gets the project can read that data.
 >
-> A recovery copy contains the same pictures. Escher removes it when you save or discard your changes. After a crash, it stays until you click `Delete`, or click `Recover` and then save or discard the work. To delete all recovery copies yourself, close every Escher window and delete the folder `.local/state/escher/recovery`, which is in your home folder by default.
+> A recovery copy contains the same pictures. Escher removes it when you save or discard your changes. After a crash, it stays until you click `Delete`, or click `Recover` and then save or discard the work. To delete all recovery copies yourself, close every Escher window and delete this folder:
+>
+> - Linux: `.local/state/escher/recovery` in your home folder, by default.
+> - macOS: `Library/Application Support/Escher/Recovery` in your home folder.
+> - Windows: `%LOCALAPPDATA%\Escher\Recovery`, which you can type into the address bar of Explorer.
 
 ### Exporting an Image
 
@@ -144,17 +225,17 @@ Click `Export` above the tiling or press Ctrl+E, and choose `Image` under `Conte
 
 ## Command-Line Tool
 
-The command-line tool `escher` draws tilings from a terminal or a script. From the root of a clone, build the tool:
+The command-line tool `escher` draws tilings from a terminal or a script. It is in the [download](#downloading-escher), beside the window application, and needs no desktop. To build it yourself instead, run this command in the root of a clone, which writes the tool to `target/release`:
 
 ```sh
 cargo build --release -p escher-cli
 ```
 
-It has three commands: `escher info` prints the properties of a signature, `escher render` draws its tiling, and `escher render-masks` writes masks. `./target/release/escher --help` prints its help.
+It has three commands: `escher info` prints the properties of a signature, `escher render` draws its tiling, and `escher render-masks` writes masks. `escher --help` prints its help.
 
-The commands below call the tool `escher`. Add `target/release` of the clone to your `PATH`, or write `./target/release/escher` instead.
+The commands below call the tool `escher`. For that, add the folder that holds it to your `PATH`. In that folder itself, you can write `./escher` instead, or `.\escher` in PowerShell on Windows.
 
-This command writes the tiling of `*632` to `tiling.png`, 512 by 512 pixels, and replaces the file if it exists. A POSIX shell treats `*`, `(`, and `)` as special characters, so put a signature that contains any of them in single quotes:
+This command writes the tiling of `*632` to `tiling.png`, 512 by 512 pixels, and replaces the file if it exists. A terminal can treat `*`, `(`, and `)` as special characters, so put a signature that contains any of them in single quotes. On Windows, the commands are meant for PowerShell, but nobody has tried them there yet:
 
 ```sh
 escher render '*632' -o tiling.png
@@ -431,7 +512,7 @@ escher render '*532' --rotation 20,35,0 -o ball.png
 
 ![A shaded ball covered in teal and sand triangles, with a highlight at the upper left.](https://raw.githubusercontent.com/g-whiz/escher/main/docs/images/ball.png)
 
-`escher render --help` lists the other options, which set the border width and colour, the background, the samples in each pixel, the number of threads, and the light and shading of the ball.
+`escher render --help` lists the other options, which set the border width and colour, the background, the side and the repeats of a ring, the samples in each pixel, the number of threads, and the light and shading of the ball.
 
 ## Supported Signatures
 

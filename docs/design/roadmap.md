@@ -41,14 +41,14 @@ The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "S
 
 ## 3. Releases
 
-On 2026-12-24 the owner decided that Escher grows in several releases. Release 1 is the present window application with its graphical user interface (GUI), finished, and it comes before motif authoring, tile reshaping, and truncated tilings. It renders on the central processing unit (CPU) and does not wait for the graphics processing unit (GPU). The bent band, ring, and star models of the hyperbolic plane come immediately after release 1, before everything else. Animation comes "later down the roadmap", video after PNG stills, and Android and iOS after the first release.
+On 2026-12-24 the owner decided that Escher grows in several releases. Release 1 is the present window application with its graphical user interface (GUI), finished, and it comes before motif authoring, tile reshaping, and truncated tilings. It renders on the central processing unit (CPU) and does not wait for the graphics processing unit (GPU). The bent band and star models of the hyperbolic plane come immediately after release 1, before everything else. Animation comes "later down the roadmap", video after PNG stills, and Android and iOS after the first release. On 2026-12-26 the owner moved the ring model from release 2 into release 1, because it is complete.
 
 Everything else about the order, the contents, and the dependencies is a proposal, unless the table marks it "Owner".
 
 | Release | What an artist can newly do | Depends on | Basis |
 | --- | --- | --- | --- |
-| 1. The window | Download Escher for Linux, macOS, or Windows, and make, save, and export tilings with their own pictures | The missing parts of Section 3.1 | Owner |
-| 2. Hyperbolic models | Show a hyperbolic tiling as a bent band, a ring, or a star | Release 1 | Owner |
+| 1. The window | Download Escher for Linux, macOS, or Windows, and make, save, and export tilings with their own pictures | None | Owner |
+| 2. Hyperbolic models | Show a hyperbolic tiling as a bent band or a star | Release 1 | Owner |
 | 3. Live rendering | See the full picture at once while moving the view, a picture, or a slider | Release 2 | Owner |
 | 4. Motifs | Draw on the tiles in Escher, across several tiles if they like, and fill tiles with patterns that Escher computes | Release 1 | Owner for the contents, proposal for the place |
 | 5. Shapes | Drag the edges of a tile, reshape more symmetries, and cut off the corners of the polygons with a slider | Release 1, `M15` for some of the symmetries, and the deformation and truncation references | Owner for reshaping and truncated tilings, proposal for the place and the joint release |
@@ -65,7 +65,7 @@ Every release needs these before it ships, the first two by the owner's decision
 
 ### 3.1. Release 1: The Window
 
-This release has the window application of `docs/design/gui.md` and, as the planning proposes, the command-line tool. By the owner's decision, it ships as binaries for Linux, macOS, and Windows on the releases page of the repository on GitHub, and in no store for now.
+This release has the window application of `docs/design/gui.md` and the command-line tool. By the owner's decision, it ships as binaries for Linux, macOS, and Windows on the releases page of the repository on GitHub, and in no store for now.
 
 The owner also decided these points on 2026-12-25:
 
@@ -75,34 +75,28 @@ The owner also decided these points on 2026-12-25:
 - The bundle identifier on macOS is `ca.0rchard.escher`, from the owner's domain `0rchard.ca`, whose first character is the digit zero.
 - The owner has a signing key and does the signing, outside the workflows, which read no secret (TOOL-22 of `docs/design/tooling.md`). Section 14.10 of that document says how to pack an archive again after signing a program in it.
 
-The archives and their licence texts exist. These parts are still missing:
+These points are open:
 
-| Missing | What is known |
+| Open | What is known |
 | --- | --- |
 | How a user checks a signature, and where the public key is published | Nothing is decided |
-| The changes to `README.md` | Listed below this table |
 | Trying the archives and the window by hand | Section 14.3 of `docs/design/tooling.md` lists what nobody has verified. On macOS and Windows, nobody has used a real mouse or trackpad or a high-resolution screen either |
 
-`README.md` stays as it is until the release, which changes these statements in it:
-
-- Status: that Escher is a proof of concept, that no binary is published, and that everything can change in any commit.
-- Requirements: that Escher supports Linux only, that nobody has used the window on macOS and Windows, and what building needs, which a download does not.
-- Getting Started and Command-Line Tool: the build commands and the path of the built tool, which a download replaces, and the quoting of signatures, which is explained for POSIX shells only.
-- Saving Your Work: that a new version may refuse a project of an older one, and the recovery folder, which is given for Linux only.
-
-A signature with a key that Apple or Microsoft does not know does not stop the warnings of macOS and Windows [APPLE-OPEN] [MS-SMARTSCREEN], and Smart App Control of Windows 11 can block the program [MS-SAC]. With such a key, `README.md` also has to explain how to open Escher, after a test on both systems.
+A signature with a key that Apple or Microsoft does not know does not stop the warnings of macOS and Windows [APPLE-OPEN] [MS-SMARTSCREEN], and Smart App Control of Windows 11 can block the program [MS-SAC]. `README.md` therefore explains how to open a program that the system does not know yet. The steps come from these sources, and nobody has tried them with Escher.
 
 The owner accepted Slint under `GPL-3.0-only`. Section 16.2 of `rust-ecosystem.md` infers from the GNU FAQ that the combined application is then effectively distributed under GPL version 3, while Escher's own source keeps its `-or-later` grant, and its Section 21 lists this as unverified.
+
+For the ring model, the owner decided `DEC-147`, and the planning proposes the defaults `DEC-148` and `DEC-155`. The ring has a published inverse. That it closes without a seam rests on numerical evidence and no proof (`UNV-66`), and the search for its closing has no source (`UNV-69`).
 
 If the library crates are published (Section 3.9), the planning proposes `cargo semver-checks` on them.
 
 ### 3.2. Release 2: Hyperbolic Models
 
-This release adds the bent band, ring, and star models to the disk, half-plane, straight band, and Klein models. `AGENTS.md` says which of them exist.
+This release adds the bent band and star models to the disk, half-plane, straight band, Klein, and ring models.
 
-The renderer needs the inverse of each map to find the point of the plane under each pixel. The ring has a published inverse. The bent band and the star have none, so Escher computes theirs numerically. That these maps and the inverse are right rests on numerical evidence and no proof (`UNV-66` to `UNV-68`), and the code checks each result of the inverse. The search for the closing of a ring has no source either (`UNV-69`).
+The renderer needs the inverse of each map to find the point of the plane under each pixel. The bent band and the star have no published inverse, so Escher computes theirs numerically. That these maps and the inverse are right rests on numerical evidence and no proof (`UNV-67` and `UNV-68`), and the code checks each result of the inverse.
 
-The owner decided `DEC-147`, `DEC-149`, `DEC-151`, and `DEC-156` for these models. The planning proposes the defaults `DEC-148`, `DEC-150`, `DEC-152` to `DEC-155`, and `DEC-157` to `DEC-159`, and these milestones, each of which merges by itself:
+The owner decided `DEC-149`, `DEC-151`, and `DEC-156` for these models. The planning proposes the defaults `DEC-150`, `DEC-152` to `DEC-154`, and `DEC-157` to `DEC-159`, and these milestones, each of which merges by itself:
 
 | Milestone | Result | Design | Needs |
 | --- | --- | --- | --- |
@@ -173,9 +167,8 @@ The owner names other outputs as a possibility after video, with the examples of
 
 | Question | Recommendation |
 | --- | --- |
-| Should release 1 also contain the command-line tool? | Yes, because it exists and is tested |
-| Should the building blocks of Escher (the library crates) be published for other programmers with release 1? | No. Artists do not need them, and publishing them makes later changes harder |
-| When do more symmetries and smoother borders come (Section 4.1)? The first step, `M15`, changes the numbering behind saved colour patterns for some symmetries. If it comes after release 1, older projects with those symmetries need a conversion | `M15` with release 5, which needs it, and the others after that. Doing `M15` before release 1 saves the conversion, but release 1 then waits for mathematics that is still unverified |
+| Should the building blocks of Escher (the library crates) be published for other programmers? | No. Artists do not need them, and publishing them makes later changes harder |
+| When do more symmetries and smoother borders come (Section 4.1)? The first step, `M15`, changes the numbering behind saved colour patterns for some symmetries. Projects with those symmetries from earlier releases then need a conversion | `M15` with release 5, which needs it, and the others after that |
 | When do more tilings by polygons come (Section 4.2)? | With release 5, whose truncated tilings use the same construction |
 | When do Android and iOS come? | Decide after release 3, because phones and tablets need fast drawing most |
 
