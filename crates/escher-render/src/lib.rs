@@ -106,7 +106,8 @@
 //! only through the domain, the viewing rotation, the placement of the view or
 //! of a centre corner, the complex hyperbolic tangent of each sample of the
 //! band model and the ring, the logarithm and the angle of each sample of the
-//! ring, the conformal map of the pictures of a hyperbolic domain, and the sRGB
+//! ring, the inverse map of each sample of the bent band and the star, the
+//! conformal map of the pictures of a hyperbolic domain, and the sRGB
 //! transfer function.
 
 mod colour;
@@ -123,6 +124,7 @@ mod picture_map;
 mod renderer;
 mod ring;
 mod screen;
+mod star;
 mod texture;
 mod view;
 mod whole_face;
@@ -147,7 +149,9 @@ pub use fold::{Fold, fold};
 pub use image::Image;
 pub use location::{Location, Tile};
 pub use mask::{Mask, Masks};
-pub use options::{BorderUnit, HyperbolicModel, RenderOptions, RenderOptionsBuilder, Shading};
+pub use options::{
+    ArmEnds, BorderUnit, HyperbolicModel, RenderOptions, RenderOptionsBuilder, Shading,
+};
 pub use picture_map::PictureMap;
 pub use renderer::{RenderStats, Renderer};
 pub use ring::Ring;

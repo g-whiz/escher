@@ -3,7 +3,8 @@ use core::fmt;
 use zune_jpeg::errors::DecodeErrors;
 
 use crate::options::{
-    LARGEST_BORDER_WIDTH, LARGEST_FOLD_CAP, LARGEST_GRID, LARGEST_PIXELS, LARGEST_SIDE,
+    FEWEST_ARMS, LARGEST_BEND, LARGEST_BORDER_WIDTH, LARGEST_FOLD_CAP, LARGEST_GRID,
+    LARGEST_PIXELS, LARGEST_SIDE, LONGEST_ARMS, MOST_ARMS, SHORTEST_ARMS, SMALLEST_BEND,
 };
 use crate::texture::{LARGEST_OFFSET, LARGEST_SCALE, SMALLEST_SCALE};
 use crate::view::{LARGEST_ZOOM, SMALLEST_ZOOM};
@@ -91,6 +92,18 @@ impl Error {
 
     pub(crate) fn large_cap(cap: u32) -> Self {
         Self::build(Detail::LargeCap(cap))
+    }
+
+    pub(crate) fn bend_angle(angle: u32) -> Self {
+        Self::build(Detail::BendAngle(angle))
+    }
+
+    pub(crate) fn arm_count(arms: u32) -> Self {
+        Self::build(Detail::ArmCount(arms))
+    }
+
+    pub(crate) fn arm_length(length: u32) -> Self {
+        Self::build(Detail::ArmLength(length))
     }
 
     pub(crate) fn rotation_angle(angle: f64) -> Self {
@@ -431,6 +444,9 @@ impl Error {
             | Detail::NegativeBorder(_)
             | Detail::RotationAngle(_)
             | Detail::LightDirection
+            | Detail::BendAngle(_)
+            | Detail::ArmCount(_)
+            | Detail::ArmLength(_)
             | Detail::TwoViews
             | Detail::ViewTurn(_)
             | Detail::ViewZoom(_)
@@ -512,6 +528,9 @@ impl core::error::Error for Error {
             | Detail::LargeCap(_)
             | Detail::RotationAngle(_)
             | Detail::LightDirection
+            | Detail::BendAngle(_)
+            | Detail::ArmCount(_)
+            | Detail::ArmLength(_)
             | Detail::TwoViews
             | Detail::ViewTurn(_)
             | Detail::ViewZoom(_)
@@ -575,7 +594,8 @@ pub enum ErrorKind {
     /// empty sample grid, a negative or non-finite border width, a rotation
     /// angle that is not finite, a light direction that is zero or not
     /// finite, a centre corner or a side of a ring that the domain does not
-    /// have, a view with a
+    /// have, an angle, a number, or a length of the arms of a bent band or a
+    /// star outside its range, a view with a
     /// turn, a zoom, or a centre outside its limits, a picture placement with
     /// a value outside its limits, a view together with a
     /// centre corner or a rotation, a coset fill or
@@ -665,6 +685,14 @@ enum Detail {
     RotationAngle(f64),
     #[error("the light direction is zero or not finite")]
     LightDirection,
+    #[error(
+        "the angle {0} between the arms is not between {SMALLEST_BEND} and {LARGEST_BEND} degrees"
+    )]
+    BendAngle(u32),
+    #[error("the number {0} of arms is not between {FEWEST_ARMS} and {MOST_ARMS}")]
+    ArmCount(u32),
+    #[error("the length {0} of the arms is not between {SHORTEST_ARMS} and {LONGEST_ARMS}")]
+    ArmLength(u32),
     #[error("a view excludes a centre corner and a rotation")]
     TwoViews,
     #[error("the turn {0} is not finite")]

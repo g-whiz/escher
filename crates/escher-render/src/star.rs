@@ -1,0 +1,282 @@
+use core::f64::consts::{FRAC_PI_2, PI, TAU};
+
+use escher_domain::{FundamentalDomain, Orientation};
+use escher_geometry::hyperbolic::{self, StarMap, StarPosition, distance};
+use escher_signature::Geometry;
+use glam::{DMat2, DVec2, DVec3};
+
+use crate::options::{ArmEnds, HyperbolicModel, LONGEST_ARMS, RenderOptions};
+use crate::screen::{ACCURATE_DISTANCE, MARGIN};
+use crate::view::{HYPERBOLIC_REACH, View};
+
+const OUTLINE_STEP: f64 = 0.01;
+
+const DISTANCE_AT_THE_BORDER: f64 = 8.0;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Arm {
+    direction: f64,
+    half_gaps: [f64; 2],
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct Arms {
+    each: Vec<Arm>,
+    ends: ArmEnds,
+    axis: f64,
+}
+
+impl Arms {
+    fn of(model: HyperbolicModel) -> Option<Self> {
+        match model {
+            HyperbolicModel::BentBand { angle, ends } => {
+                let half = f64::from(angle).to_radians() / 2.0;
+                Some(Self {
+                    each: vec![
+                        Arm {
+                            direction: -FRAC_PI_2 - half,
+                            half_gaps: [PI - half, half],
+                        },
+                        Arm {
+                            direction: -FRAC_PI_2 + half,
+                            half_gaps: [half, PI - half],
+                        },
+                    ],
+                    ends,
+                    axis: -FRAC_PI_2,
+                })
+            }
+            HyperbolicModel::Star { arms, ends } => {
+                let half = PI / f64::from(arms);
+                Some(Self {
+                    each: (0..arms)
+                        .map(|arm| Arm {
+                            direction: FRAC_PI_2 + TAU * f64::from(arm) / f64::from(arms),
+                            half_gaps: [half; 2],
+                        })
+                        .collect(),
+                    ends,
+                    axis: FRAC_PI_2,
+                })
+            }
+            HyperbolicModel::Disk
+            | HyperbolicModel::HalfPlane
+            | HyperbolicModel::Band
+            | HyperbolicModel::Klein
+            | HyperbolicModel::Ring { .. } => None,
+        }
+    }
+
+    #[expect(
+        clippy::expect_used,
+        reason = "the options hold 2 to 8 arms at least 30 degrees apart, which the map accepts"
+    )]
+    fn map(&self) -> StarMap {
+        let directions: Vec<f64> = self.each.iter().map(|arm| arm.direction).collect();
+        StarMap::new(&directions).expect("internal error: the arms of a model make a star map")
+    }
+
+    fn length(&self) -> f64 {
+        f64::from(match self.ends {
+            ArmEnds::OffTheEdge => LONGEST_ARMS,
+            ArmEnds::Rounded { length } => length,
+        })
+    }
+
+    fn bounding_box(&self, map: &StarMap) -> (DVec2, DVec2) {
+        let radius = (self.length() / 2.0).tanh();
+        let gap = 1.0 - radius;
+        let mut corners = (DVec2::INFINITY, DVec2::NEG_INFINITY);
+        for (index, arm) in self.each.iter().enumerate() {
+            for (half_gap, sign) in arm.half_gaps.into_iter().zip([-1.0, 1.0]) {
+                let last = (half_gap / gap).asinh();
+                let steps = (last / OUTLINE_STEP).ceil();
+                let numbers = (0_u32..).map(f64::from).take_while(|&step| step <= steps);
+                for step in numbers {
+                    let angle = gap * (last * step / steps).sinh();
+                    let half_sine = (angle / 2.0).sin();
+                    let u = DVec2::new(
+                        gap + 2.0 * radius * half_sine * half_sine,
+                        -sign * radius * angle.sin(),
+                    );
+                    if let Some(position) = map.position(index, u) {
+                        corners = (corners.0.min(position), corners.1.max(position));
+                    }
+                }
+            }
+        }
+        corners
+    }
+}
+
+fn on_the_middle(distance: f64) -> DVec2 {
+    DVec2::new(1.0 - (distance / 2.0).tanh(), 0.0)
+}
+
+fn pan_limit(length: f64) -> f64 {
+    HYPERBOLIC_REACH.min(ACCURATE_DISTANCE - length).max(0.0)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Missing {
+    Outside,
+    Undecided,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct StarShape {
+    map: StarMap,
+    centre: DVec2,
+    pixel: f64,
+    length: f64,
+    depth_at_tips: f64,
+}
+
+impl StarShape {
+    pub(crate) fn of(options: &RenderOptions) -> Option<Self> {
+        let arms = Arms::of(options.model)?;
+        let map = arms.map();
+        let image = DVec2::new(f64::from(options.width), f64::from(options.height));
+        let (centre, pixel) = match arms.ends {
+            ArmEnds::OffTheEdge => {
+                let at_the_border = (0..arms.each.len())
+                    .filter_map(|arm| map.position(arm, on_the_middle(DISTANCE_AT_THE_BORDER)))
+                    .map(|position| (2.0 * position.abs() / image).max_element());
+                (DVec2::ZERO, at_the_border.fold(f64::INFINITY, f64::min))
+            }
+            ArmEnds::Rounded { .. } => {
+                let (lowest, highest) = arms.bounding_box(&map);
+                let room = image - 2.0 * MARGIN * image.min_element();
+                (
+                    (lowest + highest) / 2.0,
+                    ((highest - lowest) / room).max_element(),
+                )
+            }
+        };
+        let length = arms.length();
+        Some(Self {
+            map,
+            centre,
+            pixel,
+            length,
+            depth_at_tips: (length / 2.0).cosh().powi(-2),
+        })
+    }
+
+    pub(crate) fn pixel(&self) -> f64 {
+        self.pixel
+    }
+
+    pub(crate) fn pan_limit(&self) -> f64 {
+        pan_limit(self.length)
+    }
+
+    pub(crate) fn locate(&self, position: DVec2) -> Result<(DVec3, DMat2), Missing> {
+        match self.map.locate(position + self.centre) {
+            StarPosition::Inside { arm, u, jacobian } => {
+                if 2.0 * u.x - u.length_squared() < self.depth_at_tips {
+                    return Err(Missing::Outside);
+                }
+                let point = self.map.point(arm, u).ok_or(Missing::Outside)?;
+                Ok((point, jacobian))
+            }
+            StarPosition::Outside => Err(Missing::Outside),
+            StarPosition::Undecided => Err(Missing::Undecided),
+        }
+    }
+}
+
+pub(crate) fn start_view(
+    domain: &FundamentalDomain,
+    model: HyperbolicModel,
+    corner: Option<u32>,
+) -> Option<View> {
+    let Some(arms) = Arms::of(model).filter(|_| domain.geometry() == Geometry::Hyperbolic) else {
+        return Some(View::HOME);
+    };
+    let vertices = domain.vertices();
+    let index = match corner {
+        Some(position) => {
+            let index = usize::try_from(position).ok()?;
+            let distance = from_origin(*vertices.get(index)?);
+            (distance <= pan_limit(arms.length())).then_some(index)?
+        }
+        None => match best_corner(domain, arms.each.len()) {
+            Some(index) => index,
+            None => return Some(View::HOME),
+        },
+    };
+    let centre = vertices[index];
+    let next = vertices[(index + 1) % vertices.len()];
+    let toward = hyperbolic::inverse(hyperbolic::translation(centre)) * next;
+    View::new(centre, arms.axis - toward.y.atan2(toward.x), 1.0).ok()
+}
+
+fn from_origin(vertex: DVec3) -> f64 {
+    distance(hyperbolic::ORIGIN, vertex)
+}
+
+fn best_corner(domain: &FundamentalDomain, arms: usize) -> Option<usize> {
+    let count = f64::from(u32::try_from(arms).ok()?);
+    let row = |order: f64| {
+        if order % count == 0.0 {
+            0
+        } else if (2.0 * order) % count == 0.0 {
+            1
+        } else {
+            2
+        }
+    };
+    corner_orders(domain)
+        .into_iter()
+        .zip(domain.vertices())
+        .enumerate()
+        .filter(|(_, (_, vertex))| from_origin(**vertex) <= pan_limit(f64::from(LONGEST_ARMS)))
+        .map(|(index, (order, _))| (index, order))
+        .min_by(|&(first, one), &(second, other)| {
+            row(one)
+                .cmp(&row(other))
+                .then(other.total_cmp(&one))
+                .then(first.cmp(&second))
+        })
+        .map(|(index, _)| index)
+}
+
+fn corner_orders(domain: &FundamentalDomain) -> Vec<f64> {
+    let sides = domain.sides();
+    let count = sides.len();
+    let mut cycles: Vec<usize> = (0..count).collect();
+    for (index, side) in sides.iter().enumerate() {
+        let [start, end] = [(index + count - 1) % count, index];
+        let partner = side.partner();
+        let [first, last] = [(partner + count - 1) % count, partner];
+        let images = match side.orientation() {
+            Orientation::Reversing => [first, last],
+            Orientation::Preserving => [last, first],
+        };
+        for (vertex, image) in [start, end].into_iter().zip(images) {
+            let (kept, replaced) = (cycles[vertex], cycles[image]);
+            for cycle in cycles.iter_mut().filter(|cycle| **cycle == replaced) {
+                *cycle = kept;
+            }
+        }
+    }
+    let angles = domain.corner_angles();
+    let whole = if domain.reverses_orientation() {
+        PI
+    } else {
+        TAU
+    };
+    cycles
+        .iter()
+        .map(|&cycle| {
+            let around: f64 = cycles
+                .iter()
+                .zip(&angles)
+                .filter(|&(&other, _)| other == cycle)
+                .map(|(_, angle)| angle)
+                .sum();
+            (whole / around).round()
+        })
+        .collect()
+}

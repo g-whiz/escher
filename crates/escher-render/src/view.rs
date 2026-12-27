@@ -1,9 +1,12 @@
+use escher_domain::FundamentalDomain;
 use escher_geometry::{euclidean, hyperbolic, spherical};
 use escher_signature::Geometry;
 use glam::{DMat3, DVec3};
 
 use crate::error::{Error, Result};
 use crate::mask::distance;
+use crate::options::HyperbolicModel;
+use crate::star::start_view;
 
 pub(crate) const SMALLEST_ZOOM: f64 = 0.25;
 pub(crate) const LARGEST_ZOOM: f64 = 64.0;
@@ -110,6 +113,50 @@ impl View {
     #[must_use]
     pub fn zoom(self) -> f64 {
         self.zoom
+    }
+
+    /// Returns a view in which the tiling of a hyperbolic domain looks
+    /// symmetric in a [`HyperbolicModel::BentBand`] or a
+    /// [`HyperbolicModel::Star`], or [`View::HOME`] for any other model or
+    /// geometry.
+    ///
+    /// The view shows a corner of the domain where the arms meet, and turns
+    /// the tiling so that the side from this corner to the next vertex runs
+    /// along the first arm of the star, or halfway between the arms of the
+    /// bent band. `corner` is the position of the corner in the vertices of
+    /// the domain, counted from 0. With [`None`], the function takes a corner
+    /// about which the tiling repeats after a turn from one arm to the next.
+    /// When there is none, it takes one for which twice that turn does, and
+    /// otherwise any corner. In each case, it takes the corner about which the
+    /// tiling repeats most often, and the first of several equal ones. It
+    /// leaves out every corner farther than 3.5 from the centre of the domain,
+    /// and returns [`View::HOME`] when none is left.
+    ///
+    /// Returns [`None`] when the domain does not have the given corner, or when
+    /// the corner lies beyond the pan limit of the model, as
+    /// [`Renderer::dragged`](crate::Renderer::dragged) states it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use escher_domain::FundamentalDomain;
+    /// use escher_render::{ArmEnds, HyperbolicModel, View};
+    /// use escher_signature::Signature;
+    ///
+    /// let domain = FundamentalDomain::build(&"*732".parse::<Signature>()?)?;
+    /// let model = HyperbolicModel::Star { arms: 7, ends: ArmEnds::OffTheEdge };
+    /// assert_eq!(View::start(&domain, model, None), View::start(&domain, model, Some(0)));
+    /// assert_eq!(View::start(&domain, model, Some(3)), None);
+    /// assert_eq!(View::start(&domain, HyperbolicModel::Disk, None), Some(View::HOME));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[must_use]
+    pub fn start(
+        domain: &FundamentalDomain,
+        model: HyperbolicModel,
+        corner: Option<u32>,
+    ) -> Option<Self> {
+        start_view(domain, model, corner)
     }
 
     pub(crate) fn placed(self, geometry: Geometry) -> Result<PlacedView> {
@@ -390,7 +437,7 @@ mod tests {
     }
 
     fn shown(renderer: &Renderer, view: View, pixels: DVec2) -> Option<DVec3> {
-        let screen = renderer.home_screen().magnified(view.zoom());
+        let screen = renderer.home_screen().clone().magnified(view.zoom());
         let matrix = matrix(view, screen.geometry());
         let screen = screen.with_placement(matrix);
         screen.point(screen.at_pixel(pixels)).map(|lift| lift.point)
@@ -419,7 +466,9 @@ mod tests {
             HyperbolicModel::Disk
             | HyperbolicModel::HalfPlane
             | HyperbolicModel::Klein
-            | HyperbolicModel::Ring { .. } => 1.0e-4,
+            | HyperbolicModel::Ring { .. }
+            | HyperbolicModel::BentBand { .. }
+            | HyperbolicModel::Star { .. } => 1.0e-4,
         }
     }
 
@@ -618,6 +667,7 @@ mod tests {
             |renderer, start, end, from, to| {
                 let screen = renderer
                     .home_screen()
+                    .clone()
                     .magnified(start.zoom())
                     .with_placement(DMat3::IDENTITY);
                 let [grabbed, target] =
@@ -945,9 +995,11 @@ mod tests {
             let euclidean = renderer.home_screen().geometry() == Geometry::Euclidean;
             let outside = match setting.model {
                 HyperbolicModel::HalfPlane | HyperbolicModel::Band => DVec2::new(600.0, 801.0),
-                HyperbolicModel::Disk | HyperbolicModel::Klein | HyperbolicModel::Ring { .. } => {
-                    DVec2::new(1.0, 1.0)
-                }
+                HyperbolicModel::Disk
+                | HyperbolicModel::Klein
+                | HyperbolicModel::Ring { .. }
+                | HyperbolicModel::BentBand { .. }
+                | HyperbolicModel::Star { .. } => DVec2::new(1.0, 1.0),
             };
             assert!(renderer.shows(View::HOME, middle), "{setting:?}");
             for other in [outside, nowhere] {
@@ -1171,6 +1223,7 @@ mod tests {
                     let renderer = build(&domain, builder);
                     let screen: ScreenMap = renderer
                         .home_screen()
+                        .clone()
                         .magnified(zoom)
                         .with_placement(placement);
                     renderer.with_screen(screen).render().0

@@ -12,6 +12,13 @@ pub(crate) const LARGEST_GRID: u32 = 16;
 pub(crate) const LARGEST_BORDER_WIDTH: f64 = 1024.0;
 pub(crate) const LARGEST_FOLD_CAP: u32 = 100_000;
 
+pub(crate) const SMALLEST_BEND: u32 = 30;
+pub(crate) const LARGEST_BEND: u32 = 180;
+pub(crate) const FEWEST_ARMS: u32 = 3;
+pub(crate) const MOST_ARMS: u32 = 8;
+pub(crate) const SHORTEST_ARMS: u32 = 5;
+pub(crate) const LONGEST_ARMS: u32 = 11;
+
 const DEFAULT_SIDE: u32 = 512;
 const DEFAULT_GRID: u32 = 4;
 const DEFAULT_BORDER_WIDTH: f64 = 1.0;
@@ -51,7 +58,9 @@ pub enum Shading {
 /// Pass it to [`RenderOptionsBuilder::model`]. The renderer reads it only for
 /// a hyperbolic domain. Every model shows the same tiling, with the centre of
 /// the domain at the centre of the image, except the ring, whose centre is a
-/// hole. The Klein disk and the ring have the size of the Poincare disk. The
+/// hole, and the bent band and the star, which show it where their arms meet.
+/// The size of these two follows from their [`ArmEnds`]. The
+/// Klein disk and the ring have the size of the Poincare disk. The
 /// half-plane and the band fill the image, and the height of the image spans 2
 /// units of the model.
 ///
@@ -113,6 +122,66 @@ pub enum HyperbolicModel {
         /// [`None`], the renderer takes the number that brings the hole
         /// nearest to about a third of the radius, and at least 1.
         repeats: Option<NonZeroU8>,
+    },
+    /// The bent band, a band of equal width with a bend in the middle of the
+    /// shape, from which two arms run down to the left and to the right. The
+    /// two arms are mirror images of each other in the vertical line.
+    ///
+    /// [`View::start`] gives a view in which the tiling looks symmetric in the
+    /// shape.
+    BentBand {
+        /// The angle between the two arms in degrees, from 30 to 180. At 180
+        /// degrees the band is straight.
+        angle: u32,
+        /// How both arms end.
+        ends: ArmEnds,
+    },
+    /// The star, whose equal arms leave the point where they meet in equally
+    /// spaced directions, the first one straight up.
+    ///
+    /// [`View::start`] gives a view in which the tiling looks symmetric in the
+    /// shape.
+    Star {
+        /// The number of arms, from 3 to 8.
+        arms: u32,
+        /// How every arm ends.
+        ends: ArmEnds,
+    },
+}
+
+/// How the arms of a [`HyperbolicModel::BentBand`] or a
+/// [`HyperbolicModel::Star`] end.
+///
+/// The length of an arm is the hyperbolic distance of its tip from the point
+/// where the arms meet. The image shows only the part of the plane within this
+/// distance of that point, and the background around it.
+///
+/// # Examples
+///
+/// ```
+/// use escher_render::{ArmEnds, Colour, Fill, HyperbolicModel, RenderOptions};
+///
+/// let builder = RenderOptions::builder(Fill::One(Colour::WHITE));
+/// let star = |ends| HyperbolicModel::Star { arms: 5, ends };
+/// assert!(builder.clone().model(star(ArmEnds::default())).build().is_ok());
+/// assert!(builder.clone().model(star(ArmEnds::Rounded { length: 8 })).build().is_ok());
+/// assert!(builder.model(star(ArmEnds::Rounded { length: 12 })).build().is_err());
+/// ```
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum ArmEnds {
+    /// The arms leave the image before their tips, and meet at the centre of
+    /// the image. Their length is 11. The tips come into the image when the
+    /// view is zoomed out far enough, and can also show in an image much
+    /// wider or taller than 16 by 9.
+    #[default]
+    OffTheEdge,
+    /// The arms end in rounded tips, and the whole shape fits the image with
+    /// the margin of the disk at the zoom 1. The point where the arms meet can
+    /// then lie beside the centre of the image.
+    Rounded {
+        /// The length of the arms, from 5 to 11.
+        length: u32,
     },
 }
 
@@ -376,7 +445,9 @@ impl RenderOptionsBuilder {
     /// Sets the model of the hyperbolic plane in which a hyperbolic domain is
     /// drawn.
     ///
-    /// Every model is accepted. Samples outside the region of the model, such
+    /// Every model is accepted, apart from an angle, a number of arms, or a
+    /// length of the arms outside the range that [`HyperbolicModel`] states.
+    /// Samples outside the region of the model, such
     /// as those outside the Klein disk, take the background colour, and so do
     /// samples far along a wide band or next to the real axis far from `i`,
     /// whose position in the Poincare disk rounds onto its edge. The model has
@@ -428,9 +499,9 @@ impl RenderOptionsBuilder {
     /// Checks the options and returns them.
     ///
     /// The options are checked in the order size, sample grid, border width,
-    /// fold cap, rotation, light, and view, and the first value outside its
-    /// accepted range is reported. The rotation and the light are checked for
-    /// every domain, although only a spherical domain reads them.
+    /// fold cap, rotation, light, model, and view, and the first value outside
+    /// its accepted range is reported. The rotation, the light, and the model
+    /// are checked for every domain, although not every domain reads them.
     ///
     /// # Errors
     ///
@@ -438,7 +509,8 @@ impl RenderOptionsBuilder {
     /// [`ErrorKind::InvalidOption`](crate::ErrorKind::InvalidOption) for a
     /// width or height of 0, a sample grid of 0, a negative or non-finite
     /// border width, a rotation angle that is not finite, a light direction
-    /// that is the zero vector or has a component that is not finite, or a view
+    /// that is the zero vector or has a component that is not finite, an angle,
+    /// a number, or a length of the arms of the model outside its range, or a view
     /// together with a centre corner or a rotation other than zero, and of kind
     /// [`ErrorKind::LimitExceeded`](crate::ErrorKind::LimitExceeded) for a
     /// value above its limit.
@@ -469,6 +541,7 @@ impl RenderOptionsBuilder {
         if !light.is_finite() || largest == 0.0 {
             return Err(Error::light_direction());
         }
+        check_model(options.model)?;
         let turned = options.rotation.iter().any(|&angle| angle != 0.0);
         if options.view.is_some() && (options.centre.is_some() || turned) {
             return Err(Error::two_views());
@@ -478,6 +551,34 @@ impl RenderOptionsBuilder {
             light: scaled / scaled.length(),
             ..options
         })
+    }
+}
+
+fn check_model(model: HyperbolicModel) -> Result<()> {
+    let ends = match model {
+        HyperbolicModel::BentBand { angle, ends } => {
+            if !(SMALLEST_BEND..=LARGEST_BEND).contains(&angle) {
+                return Err(Error::bend_angle(angle));
+            }
+            ends
+        }
+        HyperbolicModel::Star { arms, ends } => {
+            if !(FEWEST_ARMS..=MOST_ARMS).contains(&arms) {
+                return Err(Error::arm_count(arms));
+            }
+            ends
+        }
+        HyperbolicModel::Disk
+        | HyperbolicModel::HalfPlane
+        | HyperbolicModel::Band
+        | HyperbolicModel::Klein
+        | HyperbolicModel::Ring { .. } => return Ok(()),
+    };
+    match ends {
+        ArmEnds::Rounded { length } if !(SHORTEST_ARMS..=LONGEST_ARMS).contains(&length) => {
+            Err(Error::arm_length(length))
+        }
+        ArmEnds::OffTheEdge | ArmEnds::Rounded { .. } => Ok(()),
     }
 }
 

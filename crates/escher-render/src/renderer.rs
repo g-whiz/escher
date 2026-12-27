@@ -12,6 +12,7 @@ use crate::options::{BorderUnit, HyperbolicModel, RenderOptions, Shading, check_
 use crate::picture_map::PictureMap;
 use crate::ring::{Ring, RingPath};
 use crate::screen::{Lift, ScreenMap};
+use crate::star::Missing;
 use crate::texture::Shown;
 use crate::view::View;
 use crate::wythoff::Wythoff;
@@ -76,6 +77,7 @@ use crate::wythoff::Wythoff;
 pub struct Renderer {
     walls: Vec<Wall>,
     size: PointSize,
+    home: ScreenMap,
     screen: ScreenMap,
     options: RenderOptions,
     border: Border,
@@ -313,28 +315,36 @@ impl Renderer {
         };
         let walls = Wall::all(domain);
         let ring = ring_of(domain, &options)?;
-        let renderer = Self {
-            shown,
-            tiling,
-            tiles: Tiles::new(domain),
-            ring,
-            ..Self::with_walls(walls, domain.geometry(), options)
+        let renderer = Self::with_walls(walls, domain.geometry(), options);
+        let home = match &ring {
+            Some(path) => ScreenMap::around(&renderer.options, path.ring()),
+            None => renderer.home.clone(),
         };
-        let mut screen = renderer.home_screen();
+        let mut screen = home.clone();
         if let Some(corner) = corner {
             screen = screen.centred(corner);
         }
         if let Some(view) = view {
             screen = screen.viewed(&view);
         }
-        Ok(Self { screen, ..renderer })
+        Ok(Self {
+            home,
+            screen,
+            shown,
+            tiling,
+            tiles: Tiles::new(domain),
+            ring,
+            ..renderer
+        })
     }
 
     fn with_walls(walls: Vec<Wall>, geometry: Geometry, options: RenderOptions) -> Self {
+        let home = ScreenMap::canonical(&options, geometry);
         Self {
             walls,
             size: PointSize::of(geometry),
-            screen: ScreenMap::canonical(&options, geometry),
+            screen: home.clone(),
+            home,
             border: Border::of(&options, geometry),
             row_bytes: length(3 * u64::from(options.width)),
             options,
@@ -824,11 +834,8 @@ impl Renderer {
         Placement::new(mask.polygon(), width, height).relative(mask.map(point)?)
     }
 
-    pub(crate) fn home_screen(&self) -> ScreenMap {
-        match self.ring() {
-            Some(ring) => ScreenMap::around(&self.options, ring),
-            None => ScreenMap::canonical(&self.options, self.screen.geometry()),
-        }
+    pub(crate) fn home_screen(&self) -> &ScreenMap {
+        &self.home
     }
 
     fn fill(&self, first_row: u32, pixels: &mut [u8]) -> RenderStats {
@@ -858,9 +865,16 @@ impl Renderer {
 
     fn sample(&self, position: DVec2, stats: &mut RenderStats, sides: &mut Vec<u8>) -> [f64; 3] {
         stats.samples = stats.samples.saturating_add(1);
-        let Some(lift) = self.screen.point(position) else {
-            stats.outside = stats.outside.saturating_add(1);
-            return self.options.background.linear();
+        let lift = match self.screen.lift(position) {
+            Ok(lift) => lift,
+            Err(Missing::Outside) => {
+                stats.outside = stats.outside.saturating_add(1);
+                return self.options.background.linear();
+            }
+            Err(Missing::Undecided) => {
+                stats.unconverged = stats.unconverged.saturating_add(1);
+                return self.options.border_colour.linear();
+            }
         };
         let (result, tangents) = match &self.options.fill {
             Fill::Cosets(_) | Fill::WholeFace(_) => {
@@ -1121,7 +1135,10 @@ impl Renderer {
 
     pub(crate) fn with_ring_path(mut self, change: impl FnOnce(RingPath) -> RingPath) -> Self {
         self.ring = self.ring.map(change);
-        self.screen = self.home_screen();
+        if let Some(ring) = self.ring() {
+            self.home = ScreenMap::around(&self.options, ring);
+            self.screen = self.home.clone();
+        }
         self
     }
 
