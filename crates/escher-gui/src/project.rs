@@ -8,7 +8,7 @@ use std::thread::JoinHandle;
 use std::time::Instant;
 
 use escher_group::SearchBudget;
-use escher_project::{ErrorKind, FoundArrangement, Project, StoredArrangement, TileColouring};
+use escher_project::{ErrorKind, Project, StoredArrangement, TileColouring};
 use escher_render::{
     Colour, Fill, HyperbolicModel, PicturePlacement, RenderOptions, Renderer, View,
 };
@@ -29,7 +29,7 @@ use crate::setup::Setup;
 use crate::shape::TileShape;
 use crate::symmetry::{Symmetry, counted, reason};
 use crate::threads::{Cancel, spawn};
-use crate::tiles::{Arrangement, Spread, Tiles};
+use crate::tiles::{Arrangement, FoundArrangement, Tiles};
 
 #[derive(Debug)]
 pub(crate) struct Contents {
@@ -573,7 +573,7 @@ impl Found {
         symmetry: &Symmetry,
     ) -> Halting<Self> {
         let tiling = Arc::new(tiling.clone());
-        let find = |stored: &FoundArrangement| -> Halting<_> {
+        let find = |stored: &escher_project::FoundArrangement| -> Halting<_> {
             let number = tiling.pictures_with(stored.result().id());
             let number = within_limit(number, "picture")?;
             let searched = number.map(|number| searched(symmetry, Some(&tiling), number));
@@ -581,9 +581,9 @@ impl Found {
                 let found = find_by_table(finding.found.as_ref()?, stored.result().table())?;
                 tiling.arrangement(found.clone()).ok()
             });
-            let found = found.map(|arrangement| Spread {
-                arrangement: Arc::new(arrangement),
-                is_upright: matches!(stored, FoundArrangement::Upright(_)),
+            let found = found.map(Arc::new).map(match stored {
+                escher_project::FoundArrangement::Arranged(_) => FoundArrangement::Arranged,
+                escher_project::FoundArrangement::Upright(_) => FoundArrangement::Upright,
             });
             Ok((found, searched))
         };

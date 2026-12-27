@@ -2,7 +2,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use escher_group::SearchBudget;
-use escher_project::{FoundArrangement, FoundResult, Project, StoredArrangement, TileColouring};
+use escher_project::{FoundResult, Project, StoredArrangement, TileColouring};
 use escher_render::{HyperbolicModel, View};
 
 use super::Session;
@@ -14,7 +14,7 @@ use crate::project::{Contents, LoadedSlot};
 use crate::setup::Setup;
 use crate::slots::{Picture, Slot, Slots};
 use crate::symmetry::{Symmetry, explained};
-use crate::tiles::{Arrangement, Spread, Tiles};
+use crate::tiles::{Arrangement, FoundArrangement, Tiles};
 
 #[derive(Clone, Debug)]
 pub(crate) struct Document {
@@ -126,20 +126,19 @@ fn stored_tiles(symmetry: &Symmetry, tiles: &Tiles) -> Result<escher_project::Ti
             arrangement: match arrangement {
                 Arrangement::Upright => StoredArrangement::Upright,
                 Arrangement::Plain { kept } => StoredArrangement::Plain {
-                    kept: kept.as_ref().map(stored_spread),
+                    kept: kept.as_ref().map(stored_arrangement),
                 },
-                Arrangement::Found(spread) => StoredArrangement::Found(stored_spread(spread)),
+                Arrangement::Found(found) => StoredArrangement::Found(stored_arrangement(found)),
             },
         },
     })
 }
 
-fn stored_spread(spread: &Spread) -> FoundArrangement {
-    let found = FoundResult::new(spread.arrangement.colouring());
-    if spread.is_upright {
-        FoundArrangement::Upright(found)
-    } else {
-        FoundArrangement::Arranged(found)
+fn stored_arrangement(found: &FoundArrangement) -> escher_project::FoundArrangement {
+    let result = FoundResult::new(found.arrangement().colouring());
+    match found {
+        FoundArrangement::Arranged(_) => escher_project::FoundArrangement::Arranged(result),
+        FoundArrangement::Upright(_) => escher_project::FoundArrangement::Upright(result),
     }
 }
 

@@ -357,7 +357,7 @@ mod tests {
     use crate::slots::Pictures;
     use crate::symmetry::Symmetry;
     use crate::threads::Cancel;
-    use crate::tiles::{Arrangement, Spread, Tiles};
+    use crate::tiles::{Arrangement, FoundArrangement, Tiles};
 
     const SIDE: u32 = 256;
 
@@ -367,8 +367,11 @@ mod tests {
         let found = tiling.arrangements(pictures, SearchBudget::DEFAULT).ok()?;
         let found = tiling.arrangement(found.list().first()?.clone());
         let found = Arc::new(found.expect("it is valid"));
-        let spreads = [Spread::arranged(Arc::clone(&found)), Spread::upright(found)];
-        Some(spreads.map(Arrangement::Found))
+        let shown = [
+            FoundArrangement::Arranged(Arc::clone(&found)),
+            FoundArrangement::Upright(found),
+        ];
+        Some(shown.map(Arrangement::Found))
     }
 
     impl Folder {
@@ -863,17 +866,12 @@ mod tests {
                     enlarged += 1;
                 } else if let Some(tiling) = tiles.tiling() {
                     let face = whole_face(&symmetry.domain, tiling.marks()).expect(&name);
-                    let mask = match tiles.spread() {
-                        Some(Spread {
-                            arrangement,
-                            is_upright,
-                        }) => {
-                            let found = arrangement.colouring();
-                            if *is_upright {
-                                face.render_upright_mask_in(found, slot, SIDE, SIDE)
-                            } else {
-                                face.render_mask(found, slot, SIDE, SIDE)
-                            }
+                    let mask = match tiles.found() {
+                        Some(FoundArrangement::Arranged(found)) => {
+                            face.render_mask(found.colouring(), slot, SIDE, SIDE)
+                        }
+                        Some(FoundArrangement::Upright(found)) => {
+                            face.render_upright_mask_in(found.colouring(), slot, SIDE, SIDE)
                         }
                         None => face.render_upright_mask(slot, SIDE, SIDE),
                     };

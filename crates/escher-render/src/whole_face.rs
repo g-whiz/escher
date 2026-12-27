@@ -1264,7 +1264,7 @@ enum Layout {
     Arranged(Arranged),
     Upright {
         upright: Upright,
-        spread: Option<Box<Arranged>>,
+        arranged: Option<Box<Arranged>>,
     },
 }
 
@@ -1394,7 +1394,7 @@ impl WholeFaceFill {
         let polygons = face.upright_polygons(&upright);
         let layout = Layout::Upright {
             upright,
-            spread: None,
+            arranged: None,
         };
         Self::shown(face, layout, polygons, paints)
     }
@@ -1441,7 +1441,7 @@ impl WholeFaceFill {
         let polygons = face.upright_polygons_in(&upright, &pictures);
         let layout = Layout::Upright {
             upright,
-            spread: Some(Box::new(arranged)),
+            arranged: Some(Box::new(arranged)),
         };
         Self::shown(face, layout, polygons, paints)
     }
@@ -1599,7 +1599,7 @@ impl WholeFaceFill {
     fn arranged(&self) -> Option<&Arranged> {
         match &self.layout {
             Layout::Arranged(arranged) => Some(arranged),
-            Layout::Upright { spread, .. } => spread.as_deref(),
+            Layout::Upright { arranged, .. } => arranged.as_deref(),
         }
     }
 

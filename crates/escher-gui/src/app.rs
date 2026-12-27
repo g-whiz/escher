@@ -47,9 +47,9 @@ const OTHER_PROJECT: &str =
 const NO_COLOURING: &str =
     "Escher did not find the colouring of the project and shows the default one.";
 const NO_ARRANGEMENT: &str =
-    "Escher did not find the arrangement of the project and shows upright pictures.";
+    "Escher did not find the colouring of the project and shows upright pictures.";
 const NO_KEPT_ARRANGEMENT: &str =
-    "Escher did not find the arrangement that the project keeps for its pictures.";
+    "Escher did not find the colouring that the project keeps for its pictures.";
 const BACKEND_VARIABLE: &str = "SLINT_BACKEND";
 const DESKTOP_FILE: &str = "escher-gui";
 

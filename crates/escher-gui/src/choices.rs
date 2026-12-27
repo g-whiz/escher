@@ -14,7 +14,7 @@ use slint::{Rgb8Pixel, SharedPixelBuffer};
 
 use crate::symmetry::{Symmetry, counted, explained};
 use crate::thumbnail::{self, THIN_BORDER};
-use crate::tiles::{Arrangement, ColouredTiles, Spread, Tiles};
+use crate::tiles::{Arrangement, ColouredTiles, FoundArrangement, Tiles};
 
 const WIDE_ZOOM: f64 = 0.5;
 
@@ -65,8 +65,9 @@ pub(crate) struct Choice {
 }
 
 impl Choice {
-    pub(crate) fn one_for_each_kind(tiling: &Arc<PolygonTiling>) -> Self {
-        Self::polygons(tiling, Arrangement::Upright, Vec::new())
+    pub(crate) fn one_for_each_kind(tiling: &Arc<PolygonTiling>, number: u8) -> Option<Self> {
+        let is_number = u32::from(number) == tiling.upright_pictures().count();
+        is_number.then(|| Self::polygons(tiling, Arrangement::Upright, Vec::new()))
     }
 
     fn polygons(
@@ -85,7 +86,7 @@ impl Choice {
 
     fn several(tiling: &Arc<PolygonTiling>, colouring: &PolygonColouring) -> Self {
         let turnings: Vec<_> = turnings(colouring).collect();
-        let upright = Spread::upright(Arc::clone(&turnings[0]));
+        let upright = FoundArrangement::Upright(Arc::clone(&turnings[0]));
         Self::polygons(tiling, Arrangement::Found(upright), turnings)
     }
 
@@ -102,17 +103,20 @@ impl Choice {
         let Tiles::Polygons { arrangement, .. } = present else {
             return None;
         };
-        let spread = match arrangement {
+        let found = match arrangement {
             Arrangement::Upright => return (self.tiles == *present).then_some(0),
             Arrangement::Plain { .. } => return None,
-            Arrangement::Found(spread) => spread,
+            Arrangement::Found(found) => found,
         };
-        let id = spread.arrangement.id();
+        let id = found.arrangement().id();
         let place = self
             .turnings
             .iter()
             .position(|turning| turning.id() == id)?;
-        Some(if spread.is_upright { 0 } else { place + 1 })
+        Some(match found {
+            FoundArrangement::Upright(_) => 0,
+            FoundArrangement::Arranged(_) => place + 1,
+        })
     }
 
     pub(crate) fn turned(&self, turning: usize) -> Option<Tiles> {
@@ -121,7 +125,7 @@ impl Choice {
             (&mut tiles, turning.checked_sub(1))
         {
             let turning = Arc::clone(self.turnings.get(place)?);
-            *arrangement = Arrangement::Found(Spread::arranged(turning));
+            *arrangement = Arrangement::Found(FoundArrangement::Arranged(turning));
         }
         Some(tiles)
     }
@@ -175,9 +179,7 @@ impl ChoiceSearch {
     }
 
     fn one_for_each_kind(&self) -> Option<Choice> {
-        let tiling = self.tiling.as_ref()?;
-        let is_number = u32::from(self.number) == tiling.upright_pictures().count();
-        is_number.then(|| Choice::one_for_each_kind(tiling))
+        Choice::one_for_each_kind(self.tiling.as_ref()?, self.number)
     }
 
     fn choices(&self, found: &ColouringsOfIndex) -> Result<Vec<Choice>, String> {

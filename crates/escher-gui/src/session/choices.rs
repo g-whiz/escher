@@ -85,7 +85,7 @@ impl Session {
                 arrangement,
             } => match arrangement {
                 Arrangement::Upright => tiling.upright_pictures(),
-                Arrangement::Found(spread) => spread.arrangement.pictures(),
+                Arrangement::Found(found) => found.arrangement().pictures(),
                 Arrangement::Plain { .. } => return None,
             },
         };
@@ -145,16 +145,15 @@ impl Session {
             Some(Choices::Listed(found)) => Some(Arc::clone(found)),
             Some(Choices::Stopped(_) | Choices::Failed(_)) | None => {
                 let tiling = self.artwork.tiles.tiling()?;
-                let has_upright = u32::from(number) == tiling.upright_pictures().count();
-                has_upright.then(|| Arc::from([Choice::one_for_each_kind(tiling)]))
+                Some(Arc::from([Choice::one_for_each_kind(tiling, number)?]))
             }
         }
     }
 
     pub(crate) fn has_unlisted_arrangement(&self) -> bool {
         let number = self.present_number();
-        let spread = self.artwork.tiles.spread();
-        spread.is_some_and(|spread| !spread.arrangement.is_valid())
+        let found = self.artwork.tiles.found();
+        found.is_some_and(|found| !found.arrangement().is_valid())
             && number == self.choices.selected
             && number.is_some_and(|number| matches!(self.known(number), Known::Listed(_)))
     }
@@ -298,7 +297,7 @@ mod tests {
     use crate::search::Finding;
     use crate::session::tests::{apply, arrange, put_picture, search, session, symmetry};
     use crate::session::{Action, Message, NextTiles, Session};
-    use crate::tiles::{Arrangement, Spread, Tiles};
+    use crate::tiles::{Arrangement, FoundArrangement, Tiles};
     use crate::ui::Command;
 
     fn open(text: &str) -> Session {
@@ -454,20 +453,16 @@ mod tests {
                     other => panic!("the colouring has no id: {other:?}"),
                 }
             }
-            Tiles::Polygons { .. } => spread_name(&choice.tiles),
+            Tiles::Polygons { .. } => arrangement_name(&choice.tiles),
         }
     }
 
-    fn spread_name(tiles: &Tiles) -> String {
-        let spread = tiles.spread().map(|spread| {
-            let id = spread.arrangement.id();
-            if spread.is_upright {
-                ArrangementChoice::UprightIn(id)
-            } else {
-                id.into()
-            }
+    fn arrangement_name(tiles: &Tiles) -> String {
+        let choice = tiles.found().map(|found| match found {
+            FoundArrangement::Arranged(found) => ArrangementChoice::Id(found.id()),
+            FoundArrangement::Upright(found) => ArrangementChoice::UprightIn(found.id()),
         });
-        spread.unwrap_or(ArrangementChoice::Upright).to_string()
+        choice.unwrap_or(ArrangementChoice::Upright).to_string()
     }
 
     fn polygons(text: &str, name: &str) -> Session {
@@ -488,7 +483,7 @@ mod tests {
         let choice = session.chosen_choice().expect("a colouring is present");
         let tiles = (0..=choice.turnings.len()).map(|place| choice.turned(place));
         let names: Vec<_> = tiles
-            .map(|tiles| spread_name(&tiles.expect("the turning exists")))
+            .map(|tiles| arrangement_name(&tiles.expect("the turning exists")))
             .collect();
         assert_eq!(names.len(), turnings.len());
         assert_eq!(turnings.first(), Some(&Turning::Upright));
@@ -751,12 +746,12 @@ mod tests {
     }
 
     fn present_id(session: &Session) -> Option<String> {
-        let spread = session.tiles().spread()?;
-        Some(spread.arrangement.id().to_string())
+        let found = session.tiles().found()?;
+        Some(found.arrangement().id().to_string())
     }
 
     fn present_name(session: &Session) -> String {
-        spread_name(session.tiles())
+        arrangement_name(session.tiles())
     }
 
     #[test]
@@ -769,7 +764,7 @@ mod tests {
         let tiling = session.tiles().tiling().expect("polygons are shown");
         session.artwork.tiles = Tiles::Polygons {
             tiling: Arc::clone(tiling),
-            arrangement: Arrangement::Found(Spread::upright(Arc::clone(other))),
+            arrangement: Arrangement::Found(FoundArrangement::Upright(Arc::clone(other))),
         };
         session.start_tiles();
         let stored = session.artwork.clone();
