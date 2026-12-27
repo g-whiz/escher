@@ -2,7 +2,6 @@ use std::sync::Arc;
 
 use escher_signature::Signature;
 
-use super::tiles::Arrangements;
 use crate::look::Look;
 use crate::setup::Setup;
 use crate::slots::{Pictures, Slots};
@@ -31,8 +30,7 @@ impl Artwork {
         self.symmetry.as_ref().map(|symmetry| &symmetry.signature)
     }
 
-    pub(super) fn settle(&mut self, arrangements: &Arrangements) {
-        arrangements.settle(&mut self.tiles);
+    pub(super) fn settle(&mut self) {
         match (&self.tiles, &self.symmetry) {
             (Tiles::Basic(chosen), Some(symmetry)) => {
                 let coloured = symmetry.colouring_or(chosen.as_ref());
@@ -45,27 +43,14 @@ impl Artwork {
                 },
                 _,
             ) => {
-                let colours = arrangement.colours(tiling);
-                match arrangement {
-                    Arrangement::Awaited => self.slots.hold_back(&colours, Pictures::Awaited),
-                    Arrangement::Missing(_) if !tiling.has_several_kinds() => {
-                        self.slots.hold_back(&colours, Pictures::Refused);
-                    }
-                    Arrangement::Plain(_) | Arrangement::Missing(_) => {
-                        self.slots.carry_over(&colours, Pictures::Refused);
-                    }
-                    Arrangement::Found { .. } => {
-                        self.slots.carry_over(&colours, Pictures::Shown);
-                    }
-                }
+                let pictures = match arrangement {
+                    Arrangement::Upright | Arrangement::Found(_) => Pictures::Shown,
+                    Arrangement::Plain { .. } => Pictures::Refused,
+                };
+                self.slots
+                    .carry_over(&arrangement.colours(tiling), pictures);
             }
             (Tiles::Basic(_), None) => {}
         }
-    }
-
-    pub(super) fn settled(&self, arrangements: &Arrangements) -> Self {
-        let mut settled = self.clone();
-        settled.settle(arrangements);
-        settled
     }
 }

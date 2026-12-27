@@ -3,8 +3,9 @@ use std::io::{self, Cursor, Read, Seek, SeekFrom};
 use escher_project::{ErrorKind, Project, read};
 
 use crate::common::{
-    Entry, JPEG, PNG, TEXT, archive, assert_refused, coloured_project, entries, opened,
-    polygon_project, ring_project, text_of, written,
+    Entry, JPEG, PNG, TEXT, archive, assert_refused, coloured_project, entries,
+    kept_upright_project, opened, polygon_project, ring_project, several_upright_project, text_of,
+    upright_project, written,
 };
 
 const NOT_PROJECT: &str = "the file is not a project of Escher";
@@ -233,6 +234,17 @@ fn a_ring_belongs_to_its_model_and_to_a_version_that_has_it() {
         ErrorKind::InvalidValue,
         "the hyperbolic model has an unknown name",
     );
+}
+
+#[test]
+fn upright_pictures_need_a_version_that_has_them() {
+    let old = ("\"version\":2", "\"version\":1");
+    let reason = "the arrangement has an unknown name";
+    assert_changes_refused(&upright_project(), &[old], ErrorKind::InvalidValue, reason);
+    let reason = "the arrangement has an unknown field";
+    for project in [several_upright_project(), kept_upright_project()] {
+        assert_changes_refused(&project, &[old], ErrorKind::InvalidValue, reason);
+    }
 }
 
 #[test]
@@ -530,6 +542,38 @@ fn the_tiles_lack_a_field_that_the_message_names() {
         let (kind, text) = opened(&archive(&entries)).expect_err("the file is refused");
         assert_eq!(kind, ErrorKind::Damaged);
         assert!(text.contains(cause), "{text}");
+    }
+}
+
+#[test]
+fn a_wrong_field_of_an_arrangement_is_named() {
+    let text = text_of(&written(&polygon_project()));
+    let (start, rest) = text.split_once("\"tiles\":").expect("the text has tiles");
+    let (_, end) = rest.split_once(",\"slots\"").expect("the text has slots");
+    let found = "{\"id\":\"36a\",\"table\":[]}";
+    for (fields, cause) in [
+        (
+            format!("\"upright\":{found},\"id\":\"36a\""),
+            "surplus field `id` beside `upright`",
+        ),
+        (
+            format!("\"upright\":{found},\"table\":[]"),
+            "surplus field `table` beside `upright`",
+        ),
+        ("\"table\":[]".to_owned(), "missing field `id`"),
+        ("\"id\":\"36a\"".to_owned(), "missing field `table`"),
+    ] {
+        for place in [
+            format!("\"arrangement\":{{{fields}}}"),
+            format!("\"arrangement\":\"plain\",\"kept\":{{{fields}}}"),
+        ] {
+            let mut entries = entries(&polygon_project());
+            let text = format!("{start}\"tiles\":{{\"polygons\":\"010\",{place}}},\"slots\"{end}");
+            entries[0] = Entry::new(TEXT, text.as_bytes());
+            let (kind, text) = opened(&archive(&entries)).expect_err("the file is refused");
+            assert_eq!(kind, ErrorKind::Damaged, "{place}");
+            assert!(text.contains(cause), "{place}: {text}");
+        }
     }
 }
 

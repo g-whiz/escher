@@ -390,6 +390,20 @@ impl Error {
         }
     }
 
+    pub(crate) fn upright_paint_count(needed: usize, given: usize) -> Self {
+        Self {
+            operation: WHOLE_FACE_FILL,
+            detail: Detail::UprightPaintCount { needed, given },
+        }
+    }
+
+    pub(crate) fn upright_mask_picture(picture: u32, count: usize) -> Self {
+        Self {
+            operation: FACE_MASK,
+            detail: Detail::UprightMaskPicture { picture, count },
+        }
+    }
+
     pub(crate) fn mask_picture(picture: u32, count: usize) -> Self {
         Self {
             operation: FACE_MASK,
@@ -460,6 +474,8 @@ impl Error {
             | Detail::NotArrangement
             | Detail::PaintCount { .. }
             | Detail::MaskPicture { .. }
+            | Detail::UprightPaintCount { .. }
+            | Detail::UprightMaskPicture { .. }
             | Detail::OtherWholeFaceDomain => ErrorKind::InvalidOption,
             Detail::LargeSide { .. }
             | Detail::ManyPixels { .. }
@@ -551,6 +567,8 @@ impl core::error::Error for Error {
             | Detail::NotArrangement
             | Detail::PaintCount { .. }
             | Detail::MaskPicture { .. }
+            | Detail::UprightPaintCount { .. }
+            | Detail::UprightMaskPicture { .. }
             | Detail::OtherWholeFaceDomain => None,
         }
     }
@@ -792,6 +810,13 @@ enum Detail {
         counted(*count, "picture", "pictures")
     )]
     MaskPicture { picture: u32, count: usize },
+    #[error("upright pictures need {}, and {given} {} given", counted(*needed, "paint", "paints"), if *given == 1 { "was" } else { "were" })]
+    UprightPaintCount { needed: usize, given: usize },
+    #[error(
+        "the picture {picture} is not below the {}",
+        counted(*count, "upright picture", "upright pictures")
+    )]
+    UprightMaskPicture { picture: u32, count: usize },
     #[error("the whole-face fill was built for another domain")]
     OtherWholeFaceDomain,
 }
@@ -910,6 +935,26 @@ mod tests {
                 Error::mask_picture(1, 1),
                 ErrorKind::InvalidOption,
                 "cannot render face mask: the picture 1 is not below the 1 picture of the arrangement",
+            ),
+            (
+                Error::upright_paint_count(2, 1),
+                ErrorKind::InvalidOption,
+                "cannot build whole-face fill: upright pictures need 2 paints, and 1 was given",
+            ),
+            (
+                Error::upright_paint_count(1, 3),
+                ErrorKind::InvalidOption,
+                "cannot build whole-face fill: upright pictures need 1 paint, and 3 were given",
+            ),
+            (
+                Error::upright_mask_picture(1, 1),
+                ErrorKind::InvalidOption,
+                "cannot render face mask: the picture 1 is not below the 1 upright picture",
+            ),
+            (
+                Error::upright_mask_picture(2, 2),
+                ErrorKind::InvalidOption,
+                "cannot render face mask: the picture 2 is not below the 2 upright pictures",
             ),
             (
                 Error::other_whole_face_domain(),

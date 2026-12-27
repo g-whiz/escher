@@ -1,4 +1,4 @@
-import { Palette, ScrollView } from "std-widgets.slint";
+import { ComboBox, Palette, ScrollView } from "std-widgets.slint";
 import { PanelState } from "panels.slint";
 import { Heading, Link, Note, PictureButton } from "parts.slint";
 
@@ -13,10 +13,8 @@ export struct NumberItem {
 export struct PreviewItem {
     index: int,
     name: string,
-    label: string,
     picture: image,
     problem: string,
-    mirrored: bool,
 }
 
 export global TilesState {
@@ -45,12 +43,15 @@ export global TilesState {
 
     in property <bool> mixed;
     in property <bool> plain;
-    in property <string> no-pictures;
+    in property <string> remark;
+    in property <[string]> turnings;
+    in-out property <int> turning: -1;
 
     callback choose(index: int);
     callback choose-plain(plain: bool);
     callback choose-number(number: int);
     callback choose-preview(index: int);
+    callback choose-turning(index: int);
     callback view-changed();
 }
 
@@ -158,11 +159,11 @@ component PreviewButton inherits PictureButton {
     reach: TilesState.row-height;
     side: TilesState.preview-side;
     picture: root.content.picture;
-    caption: root.content.mirrored ? root.content.name + " mirrored" : root.content.name;
+    caption: root.content.name;
     caption-size: 10px;
     quiet: true;
-    accessible-label: root.content.label;
-    accessible-description: root.content.problem != "" ? root.content.problem : root.content.mirrored ? "Some neighbours are mirrored" : "";
+    accessible-label: root.content.name;
+    accessible-description: root.content.problem;
     clicked => {
         TilesState.choose-preview(root.content.index);
     }
@@ -295,18 +296,12 @@ component TilesList inherits ScrollView {
 
             TilesRow {
                 name: "Pictures";
-                enabled: TilesState.no-pictures == "";
                 chosen: !TilesState.plain;
                 clicked => {
                     TilesState.choose-plain(false);
                 }
             }
 
-            if TilesState.no-pictures != "": Note {
-                text: TilesState.no-pictures;
-                accessible-role: text;
-                accessible-label: self.text;
-            }
         }
 
         if TilesState.numbers.length > 0: VerticalLayout {
@@ -336,6 +331,31 @@ component TilesList inherits ScrollView {
                 text: TilesState.note;
                 accessible-role: text;
                 accessible-label: self.text;
+            }
+
+            if TilesState.remark != "": Note {
+                text: TilesState.remark;
+                accessible-role: text;
+                accessible-label: self.text;
+            }
+
+            if TilesState.turnings.length > 0: VerticalLayout {
+                spacing: 4px;
+                Note {
+                    quiet: false;
+                    text: "Turn of the pictures";
+                    font-weight: 600;
+                    accessible-role: none;
+                }
+
+                ComboBox {
+                    accessible-label: "Turn of the pictures";
+                    model: TilesState.turnings;
+                    current-index <=> TilesState.turning;
+                    selected => {
+                        TilesState.choose-turning(self.current-index);
+                    }
+                }
             }
 
             PreviewList {

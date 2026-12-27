@@ -528,7 +528,7 @@ mod tests {
     use super::{derivative, mean};
     use crate::outline::{Outline, Seen, Spot, Trace};
     use crate::panel::refusal;
-    use crate::session::tests::{MIDDLE, SIZE, apply, search, session, shown};
+    use crate::session::tests::{MIDDLE, SIZE, apply, session, shown};
     use crate::session::{Action, Area, DragPath, Session, Shown};
     use crate::slots::{Picture, Pictures, placement_text};
     use crate::ui::{Command, Grip, PlacementField};
@@ -860,7 +860,6 @@ mod tests {
     fn on_a_small_polygon() -> (Session, DVec2) {
         let mut session = session("*632");
         session.choose_tiles(Some(2));
-        search(&mut session);
         for slot in 0..session.slots().active() {
             put_picture(&mut session, slot);
         }

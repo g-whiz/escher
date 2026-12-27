@@ -146,7 +146,7 @@ The colours at the bottom of the panel, or `More`, give the tiles of a letter a 
 
 Several tiles together can form a larger polygon that shows one picture. Click `Tiles` above the tiling, and choose the polygons under `Tiling`. For `*642`, `Basic tiles` stands for the triangles that you see first, and `Hexagons {6,4}` for hexagons made of them. Some symmetries have no such list.
 
-Entries such as `Hexagons and squares` mix several kinds of polygon. Under `Fill with`, `Pictures` gives each kind pictures of its own, and `Plain colours` one colour. Some polygons take plain colours only, for example because they would need more than the 12 pictures that Escher offers.
+Entries such as `Hexagons and squares` mix several kinds of polygon. Under `Fill with`, `Pictures` gives each kind pictures of its own, and `Plain colours` one colour.
 
 ### Painting Over a Mask
 
@@ -155,7 +155,7 @@ A mask is a template in the exact shape of a tile, for painting a picture in ano
 1. Choose the symmetry, the tiles, the pattern, and the shape first, because the masks belong to them.
 2. Click `Export` above the tiling, and choose `Masks` under `Contents`.
 3. Click `Choose file`, or type a path such as `~/mask.png`. Then click `Export masks`. Escher writes one mask for each letter, such as `mask-A.png` and `mask-B.png`.
-4. Paint over the whole tile in each mask, and beyond its outline by at least the width of the coloured borders. The black ends of the coloured borders and the short black tick on a larger polygon belong to the tile, so paint over them too. Edges that meet in the tiling have the same border colour, and their black ends meet. Do not crop or stretch the image.
+4. Paint over the whole tile in each mask, and beyond its outline by at least the width of the coloured borders. The black ends of the coloured borders and the short black tick on a larger polygon belong to the tile, so paint over them too. Edges that meet in the tiling have the same border colour, and their black ends meet. Upright pictures on polygons (see below) have plain grey borders instead, because their edges do not match. Do not crop or stretch the image.
 5. Open each painted file as the picture of its letter. If you had moved, resized, or turned the earlier picture of that letter, click `Reset` in the panel on the right.
 
 Three limits hold for masks:
@@ -166,7 +166,7 @@ Three limits hold for masks:
 
 ### Choosing a Pattern
 
-A pattern spreads the colours or pictures over the tiles. The window calls a pattern of the basic tiles a colouring, and a pattern of pictures on polygons an arrangement.
+A pattern spreads the colours or pictures over the tiles. The window calls it a colouring.
 
 1. Click `Tiles` above the tiling.
 2. Click a number of colours or, for polygons, a number of pictures. Below each number stands how many patterns it has.
@@ -174,7 +174,11 @@ A pattern spreads the colours or pictures over the tiles. The window calls a pat
 
 A greyed number has no pattern, and `too many` means that Escher cannot list them. When a number shows nothing below it, click it to search its patterns.
 
-For polygons, a letter F stands for your picture, so you can see how a pattern turns it. `mirrored` means that some neighbouring polygons show mirror images. In a hyperbolic tiling with many colours, some small images look alike, so click them to compare the patterns on the large tiling.
+For polygons, the first number has one pattern: `One for all` puts the same picture on every polygon, and `One for each kind` gives each kind of polygon its own. With more pictures, Escher lists only the patterns in which equal pictures never touch. When you click a pattern, its pictures stand as upright as their polygons allow.
+
+Once a polygon shows a picture, the list `Turn of the pictures` can appear above the small images. `Upright` is the first choice. `Turn 1`, `Turn 2`, and so on keep the pattern but turn the pictures so that their edges match. In a turn named `some pictures mirrored`, some of them are mirror images. Choose the turn before you export the masks, because each turn has its own masks.
+
+In a hyperbolic tiling with many colours, some small images look alike, so click them to compare the patterns on the large tiling.
 
 ### Changing the Shape
 
@@ -371,38 +375,47 @@ escher render '*632' --wythoff 111 -o dodecagons.png
 
 ![Sand dodecagons, teal hexagons, and purple squares tile the plane, one of each at every vertex.](https://raw.githubusercontent.com/g-whiz/escher/main/docs/images/dodecagons.png)
 
-On a regular tiling, such as the heptagons of `*732` above, `--arrangement` puts one picture of your own on every polygon. An arrangement is one way of doing this: a rule for which edge of a polygon meets which edge of its neighbour, and whether the neighbour shows the picture turned or mirrored. With `--wythoff`, `escher info` lists the arrangements of the tiling by id. This command lists those of the heptagons of `*732`:
+With `--wythoff`, you can also put pictures of your own on the polygons. `--arrangement upright` puts one picture on every polygon, or one on each kind of polygon, and turns each as near to upright as its polygon allows. `escher render-masks` then writes the mask of each picture, a flat white polygon on black with a grey border. This command writes the mask for the heptagons of `*732`:
+
+```sh
+escher render-masks '*732' --wythoff 010 --arrangement upright -o heptagon.png
+```
+
+![A white heptagon with a grey border on black.](https://raw.githubusercontent.com/g-whiz/escher/main/docs/images/heptagon.png)
+
+Paint any picture over the mask in an image editor. Nothing inside the polygon has to be symmetric. Then pass the painted file to `escher render` as one `image:FILE` item. Here, a bird is painted over the mask. To run the next command, download [`bird.png`](https://raw.githubusercontent.com/g-whiz/escher/main/docs/images/bird.png) or use a picture of your own:
+
+![A red bird with an orange beak stands on a cream background and faces right.](https://raw.githubusercontent.com/g-whiz/escher/main/docs/images/bird.png)
+
+This command puts the bird on every heptagon:
+
+```sh
+escher render '*732' --wythoff 010 --arrangement upright --colours 'image:bird.png' -o heptagon-tiling.png
+```
+
+![A red bird stands on every cream heptagon of the Poincare disk, each turned as near to upright as its heptagon allows, and the birds shrink toward the boundary circle.](https://raw.githubusercontent.com/g-whiz/escher/main/docs/images/heptagon-tiling.png)
+
+The edges of upright pictures usually do not match. For pictures that continue across the edges, choose an arrangement by its id. An arrangement is a rule for which edge of a polygon meets which edge of its neighbour, and whether the neighbour shows its picture turned or mirrored. With `--wythoff`, `escher info` lists the arrangements of the tiling. This command lists those of the heptagons of `*732`:
 
 ```sh
 escher info '*732' --wythoff 010
 ```
 
-After the properties and the counts, it prints the number of arrangements and one line for each. A line pairs up the edges of a heptagon: `1 and 5 turned` means that edge 1 meets edge 5 of a neighbour that shows the picture turned, and `0 turned` means that edge 0 meets edge 0 of its neighbour. Edge 0 is the edge that the mask below marks with a black tick, and the other edges are numbered counterclockwise from it:
+After the properties and the counts, it prints a line for the upright pictures, the number of arrangements with one picture, and one line for each of them. Such a line pairs up the edges of a heptagon: `1 and 5 turned` means that edge 1 meets edge 5 of a neighbour that shows the picture turned, and `0 turned` means that edge 0 meets edge 0 of its neighbour. Edge 0 is the edge that the mask of an arrangement marks with a black tick, and the other edges are numbered counterclockwise from it:
 
 ```text
-Arrangements: 3
+Arrangement: upright, edges not matched
+Arrangements: 3 valid of 3
 Arrangement: 14a, turned only, edges 0 turned, 1 and 5 turned, 2 turned, 3 and 4 turned, 6 turned
 Arrangement: 14b, with mirrored neighbours, edges 0 turned, 1 and 4 turned, 2 and 3 mirrored, 5 and 6 turned
 Arrangement: 14c, with mirrored neighbours, edges 0 turned, 1 and 3 mirrored, 2 and 6 mirrored, 4 and 5 turned
 ```
 
-With `--wythoff` and `--arrangement`, `escher render-masks` writes the mask of one polygon to the output file: a flat white polygon on black with a coloured border on each edge. Edges with the same border colour meet in the tiling, and a black tick marks edge 0. This command writes the mask of `14a`:
+With such an id, `escher render-masks` gives each edge of the mask a coloured border. Edges with the same border colour meet in the tiling.
 
-```sh
-escher render-masks '*732' --wythoff 010 --arrangement 14a -o heptagon.png
-```
+An arrangement can also use several pictures of your own, named A, B, and so on, with each polygon showing one of them. After the arrangements with one picture, `escher info` counts those with two pictures, then three, and so on, up to at most the value of `--max-colours`, so a lower value shortens the listing. With several pictures, it lists only the valid arrangements, in which equal pictures never touch. The count line gives their number and the number of all arrangements, so some ids are missing in the list. Some tilings need many pictures: for the squares of `*542` with `100`, the first valid arrangements have five.
 
-![A white heptagon on black, with a coloured border on each edge and a short black tick across the middle of the red edge at the left.](https://raw.githubusercontent.com/g-whiz/escher/main/docs/images/heptagon.png)
-
-Paint any picture over the mask in an image editor. Nothing inside the polygon has to be symmetric. Then pass the painted file to `escher render` as one `image:FILE` item. In an image drawn without `--model`, `--rotation`, or `--centre`, the picture is the same way up as you painted it at the centre of one polygon, and the other polygons show it turned or mirrored as the arrangement says. This command passes the unpainted mask instead, so the borders and the tick show how the heptagons meet:
-
-```sh
-escher render '*732' --wythoff 010 --arrangement 14a --colours 'image:heptagon.png' -o heptagon-tiling.png
-```
-
-![White heptagons fill the Poincare disk, each with the coloured borders and the tick of the mask, turned so that borders of the same colour meet across every edge.](https://raw.githubusercontent.com/g-whiz/escher/main/docs/images/heptagon-tiling.png)
-
-An arrangement can also use several pictures of your own, named A, B, and so on, with each polygon showing one of them. After the arrangements with one picture, `escher info` lists those with two pictures, then three, and so on, up to at most the value of `--max-colours`, so a lower value shortens the listing. For some tilings it lists none with one or two pictures: for the triangles of `*732` with `100`, the first arrangements that it lists have three. Each line of an arrangement with several pictures gives its number of pictures and writes each edge after the letter of its picture, so `A0 and B0 turned` means that edge 0 of a polygon with picture A meets edge 0 of a neighbour that shows picture B turned. This command lists the arrangements of the squares of `*442` with one and two pictures:
+Each line of an arrangement with several pictures gives its number of pictures and writes each edge after the letter of its picture, so `A0 and B0 turned` means that edge 0 of a polygon with picture A meets edge 0 of a neighbour that shows picture B turned. This command lists the arrangements of the squares of `*442` with one and two pictures:
 
 ```sh
 escher info '*442' --wythoff 010 --max-colours 2
@@ -411,7 +424,7 @@ escher info '*442' --wythoff 010 --max-colours 2
 Among the lines that it prints are the count of the arrangements with two pictures and the checkerboard `16ab`, in which each edge of A meets the same edge of B:
 
 ```text
-Arrangements with 2 pictures: 29
+Arrangements with 2 pictures: 6 valid of 29
 Arrangement: 16ab, 2 pictures, turned only, edges A0 and B0 turned, A1 and B1 turned, A2 and B2 turned, A3 and B3 turned
 ```
 
@@ -433,6 +446,8 @@ escher render '*442' --wythoff 010 --arrangement 16ab --colours 'image:square-0.
 
 ![A grid of white squares whose coloured borders meet across every edge, with ticks on both sides of each red edge.](https://raw.githubusercontent.com/g-whiz/escher/main/docs/images/squares.png)
 
+To keep the pictures upright in the same pattern, write `upright:` before the id in both commands, such as `upright:16ab`. The masks then have plain grey borders.
+
 On a tiling with several kinds of polygon, such as the octagons and squares of `*442` with `111`, one arrangement puts pictures on the polygons of every kind, and every edge matches. The pictures of each kind are named by the position of their corner, in the order that `escher info` prints, followed by a letter, such as `2B`. This command lists the arrangements of the octagons and squares of `*442`:
 
 ```sh
@@ -442,7 +457,7 @@ escher info '*442' --wythoff 111
 Among the lines that it prints are the count of the arrangements with the fewest pictures and the line of `8b`, in which no neighbour is mirrored. The octagons at corners 0 and 1 have the pictures `0A` and `1A`, and the squares at corner 2 have `2A` and `2B`. Each edge is written after its picture name, so `0A1 and 2A0 turned` means that edge 1 of `0A` meets edge 0 of `2A`:
 
 ```text
-Arrangements: 3
+Arrangements: 3 valid of 3
 Arrangement: 8b, 4 pictures, 0A of 8 sides, 1A of 8 sides, 2A to 2B of 4 sides, turned only, edges 0A0 and 1A1 turned, 0A1 and 2A0 turned, 0A2 and 1A3 turned, 0A3 and 2B2 turned, 0A4 and 1A5 turned, 0A5 and 2A2 turned, 0A6 and 1A7 turned, 0A7 and 2B0 turned, 1A0 and 2A1 turned, 1A2 and 2B3 turned, 1A4 and 2A3 turned, 1A6 and 2B1 turned
 ```
 

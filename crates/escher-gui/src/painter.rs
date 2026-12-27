@@ -485,12 +485,12 @@ mod tests {
         Colour, HyperbolicModel, Image, Location, Paint, PicturePlacement, RenderOptions, Renderer,
         Shading, View,
     };
-    use escher_scene::{ChosenColouring, ColouringChoice, colourings_with, default_colours};
+    use escher_scene::{ChosenColouring, ColouringChoice, default_colours};
     use glam::{DVec2, DVec3};
     use rayon::ThreadPoolBuilder;
 
     use super::{Drawn, RenderWorker, Work};
-    use crate::choices::{Place, PreviewOrder, Previewed, Previews};
+    use crate::choices::{Choice, ChoiceSearch, Choices, Place, PreviewOrder, Previewed, Previews};
     use crate::gallery::{Entry, entries};
     use crate::look::Look;
     use crate::mailbox::Mailbox;
@@ -499,7 +499,7 @@ mod tests {
     use crate::preview::{Event, Outcome, Pass, Stage as _};
     use crate::session::{FrameProblem, Request};
     use crate::symmetry::Symmetry;
-    use crate::thumbnail::Thumbnail;
+    use crate::thumbnail::{self, Thumbnail};
     use crate::tiles::Tiles;
 
     fn worker() -> RenderWorker {
@@ -769,14 +769,13 @@ mod tests {
 
     fn previews(set: u64, left: impl IntoIterator<Item = usize>) -> Previews {
         let symmetry = request("*442", 1, 1).symmetry;
-        let list = colourings_with(&symmetry.domain, 4, SearchBudget::DEFAULT);
+        let list = choices(&symmetry, None, 4);
         Previews {
             set,
             of: Previewed {
                 symmetry,
                 model: HyperbolicModel::Disk,
-                tiling: None,
-                list: Arc::new(list.expect("the search runs")),
+                list,
             },
             left: left.into_iter().map(place).collect(),
         }
@@ -949,9 +948,7 @@ mod tests {
         assert!(previews.draw(&worker.pool, place(5), || true).is_none());
 
         previews.of.symmetry = request("*642", 1, 1).symmetry;
-        let domain = &previews.of.symmetry.domain;
-        let list = colourings_with(domain, 4, SearchBudget::DEFAULT);
-        previews.of.list = Arc::new(list.expect("the search runs"));
+        previews.of.list = choices(&previews.of.symmetry, None, 4);
         let disk = draw(&previews, 0);
         previews.of.model = HyperbolicModel::Band;
         assert_ne!(draw(&previews, 0), disk);
@@ -994,28 +991,79 @@ mod tests {
         assert!(alike.count() > 24 * 24 / 2);
     }
 
+    fn choices(symmetry: &Symmetry, tiling: Option<usize>, number: u8) -> Arc<[Choice]> {
+        let tiling = tiling.map(|place| Arc::new(symmetry.tilings[place].clone()));
+        let search = ChoiceSearch {
+            signature: symmetry.signature.clone(),
+            domain: Arc::clone(&symmetry.domain),
+            tiling,
+            number,
+        };
+        match search.run(SearchBudget::DEFAULT).0 {
+            Choices::Listed(list) => list,
+            other => panic!("the search ends: {other:?}"),
+        }
+    }
+
     #[test]
-    fn previews_of_arrangements_differ_and_tell_a_mirrored_neighbour() {
+    fn previews_of_arrangements_differ_and_show_only_their_colours() {
         let worker = worker();
         let mut previews = previews(1, []);
-        let tiling = Arc::new(previews.of.symmetry.tilings[0].clone());
-        let list = tiling.arrangements(1, SearchBudget::DEFAULT);
-        previews.of.list = Arc::new(list.expect("the search runs"));
-        previews.of.tiling = Some(Arc::clone(&tiling));
-        let list = Arc::clone(&previews.of.list);
-        let mut shown = BTreeSet::new();
-        for (index, found) in list.list().iter().enumerate() {
-            let preview = previews.draw(&worker.pool, Place { index, side: 110 }, || false);
-            let preview = preview.expect("nothing stops the drawing");
-            let arrangement = tiling.arrangement(found.clone()).expect("it fits");
-            assert_eq!(preview.is_mirrored, arrangement.has_mirrored_neighbour());
-            let pixels = preview.picture.expect("the preview is drawn");
-            let ground = default_colours(1).expect("there is a colour")[0].to_srgb8();
-            let colours = pixels.as_bytes().as_chunks::<3>().0;
-            assert!(colours.contains(&ground) && colours.contains(&[0x10; 3]));
-            shown.insert(pixels.as_bytes().to_vec());
+        for (tiling, number) in [(0, 1), (0, 2), (0, 4), (4, 8)] {
+            previews.of.list = choices(&previews.of.symmetry, Some(tiling), number);
+            let colours = default_colours(number.into()).expect("there are enough colours");
+            let colours: BTreeSet<_> = colours.into_iter().map(Colour::to_srgb8).collect();
+            let mut shown = BTreeSet::new();
+            for index in 0..previews.of.list.len() {
+                let preview = previews.draw(&worker.pool, Place { index, side: 110 }, || false);
+                let preview = preview.expect("nothing stops the drawing");
+                let pixels = preview.picture.expect("the preview is drawn");
+                let pixels = pixels.as_bytes().as_chunks::<3>().0;
+                let plain = pixels.iter().filter(|pixel| colours.contains(*pixel));
+                let found: BTreeSet<_> = plain.clone().copied().collect();
+                assert_eq!(found, colours, "{tiling} {number}");
+                let share = 100 * plain.count() / pixels.len();
+                println!("{tiling} {number}: {share} percent in plain colours");
+                assert!(share > 70, "{tiling} {number}: {share}");
+                shown.insert(pixels.to_vec());
+            }
+            assert!(!shown.is_empty() && shown.len() == previews.of.list.len());
         }
-        assert_eq!((list.list().len(), shown.len()), (16, 16));
+    }
+
+    #[test]
+    fn previews_of_polygons_show_more_of_the_plane_and_the_whole_disk() {
+        let worker = worker();
+        for (text, tiling, zoom) in [
+            ("*442", Some(0), 0.5),
+            ("*442", None, 1.0),
+            ("*732", Some(0), 1.0),
+        ] {
+            let symmetry = request(text, 1, 1).symmetry;
+            let mut previews = previews(1, []);
+            previews.of.list = choices(&symmetry, tiling, 1);
+            previews.of.symmetry = Arc::clone(&symmetry);
+            let preview = previews.draw(&worker.pool, Place { index: 0, side: 60 }, || false);
+            let preview = preview.expect("nothing stops the drawing");
+            let pixels = preview.picture.expect("the preview is drawn");
+            let tiles = previews.of.list[0].tiles.clone();
+            let colours = tiles.default_colours(&symmetry);
+            let view = View::new(View::HOME.centre(), 0.0, zoom).expect("the view is valid");
+            let expected = thumbnail::plain_request(
+                symmetry,
+                tiles,
+                &colours,
+                HyperbolicModel::Disk,
+                view,
+                60,
+                thumbnail::THIN_BORDER,
+            );
+            let expected = thumbnail::pixels(&worker.pool, &expected, || false);
+            let expected = expected
+                .expect("the view is drawn")
+                .expect("nothing stops it");
+            assert!(pixels.as_bytes() == expected.as_bytes(), "{text}");
+        }
     }
 
     #[test]
@@ -1038,9 +1086,7 @@ mod tests {
             sums.min().expect("there is a colour")
         };
         assert_eq!(darkest(&previews), darkest_colour(4));
-        let domain = &previews.of.symmetry.domain;
-        let one = colourings_with(domain, 1, SearchBudget::DEFAULT);
-        previews.of.list = Arc::new(one.expect("the search runs"));
+        previews.of.list = choices(&previews.of.symmetry, None, 1);
         assert!(darkest(&previews) < darkest_colour(1));
     }
 

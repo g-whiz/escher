@@ -3,12 +3,13 @@ use std::path::{Path, PathBuf};
 
 use escher_cli::{Status, run};
 use escher_domain::FundamentalDomain;
-use escher_group::{ColouringSet, IndexLimit, SearchBudget, colourings_of_index};
+use escher_group::{ColouringId, ColouringSet, IndexLimit, SearchBudget, colourings_of_index};
 use escher_reference::link_file;
 use escher_render::{
-    Colour, CosetFill, Fill, HyperbolicModel, Paint, RenderOptions, RenderOptionsBuilder, Renderer,
-    WholeFaceFill, Wythoff, WythoffFill, encode_png,
+    Colour, CosetFill, Fill, HyperbolicModel, Image, Paint, RenderOptions, RenderOptionsBuilder,
+    Renderer, WholeFaceFill, Wythoff, WythoffFill, encode_png,
 };
+use escher_scene::{resolve_arrangement, whole_face};
 use escher_signature::Signature;
 
 use crate::common::{
@@ -1501,6 +1502,10 @@ fn render_says_why_a_ring_is_refused_and_what_can_help() {
         "--colours",
         &colours,
     ];
+    let mut face_side = faces.to_vec();
+    face_side.extend(["--ring-side", "1"]);
+    let mut upright = faces;
+    upright[4] = "upright:84a";
     for (args, detail) in [
         (
             &["*732", "--colouring", "7a", "--ring-side", "3"][..],
@@ -1524,7 +1529,15 @@ fn render_says_why_a_ring_is_refused_and_what_can_help() {
         ),
         (
             &faces[..],
-            ": the tiling does not close to a ring in this arrangement, so try another --arrangement",
+            ": the tiling does not close to a ring in this arrangement, so try another --arrangement, such as upright",
+        ),
+        (
+            &face_side[..],
+            ": the tiling does not close to a ring in this arrangement, so try another --arrangement, such as upright, or another --ring-side",
+        ),
+        (
+            &upright[..],
+            ": the tiling does not close to a ring in this arrangement, so try another --arrangement, such as upright",
         ),
     ] {
         let mut all = args.to_vec();
@@ -1928,11 +1941,113 @@ fn render_diagnostic_counts_the_colours_of_the_face_types_of_wythoff() {
 }
 
 #[test]
-fn render_diagnostic_says_an_image_item_is_not_a_colour_with_wythoff() {
-    insta::assert_snapshot!(refused_snapshot(
-        "wythoff_image_item",
-        &["*732", "--wythoff", "010", "--colours", "image:fill.png"]
-    ));
+fn render_with_an_image_item_and_no_arrangement_draws_upright_pictures() {
+    let image = output_path("upright_picture").with_file_name("upright-picture.png");
+    let pixels: Vec<u8> = (0..12_u8).flat_map(|value| [20 * value, 90, 7]).collect();
+    let file = encode_png(3, 4, &pixels).expect("the picture is encoded");
+    std::fs::write(&image, &file).expect("the picture is written");
+    let item = format!("image:{}", path_text(&image));
+    let picture = Image::decode_png(file.as_slice()).expect("the picture decodes");
+    let grey = Colour::from_srgb8(0x99, 0x99, 0x99);
+    for (signature, digits, marks, items, paints) in [
+        (
+            "*732",
+            "010",
+            [false, true, false],
+            item.clone(),
+            vec![Paint::Image(picture.clone())],
+        ),
+        (
+            "*(33)32",
+            "010",
+            [false, true, false],
+            item.clone(),
+            vec![Paint::Image(picture.clone())],
+        ),
+        (
+            "*532",
+            "101",
+            [true, false, true],
+            format!("#999,{item}"),
+            vec![Paint::Solid(grey), Paint::Image(picture)],
+        ),
+    ] {
+        let args = [signature, "--wythoff", digits, "--colours", &items];
+        let default = small_png(&format!("upright_default_{digits}"), &args);
+        let mut given = args.to_vec();
+        given.extend(["--arrangement", "upright"]);
+        let given = small_png(&format!("upright_given_{digits}"), &given);
+        assert!(default == given, "{signature}");
+        let signature: Signature = signature.parse().expect("the signature is valid");
+        let domain = FundamentalDomain::build(&signature).expect("the domain is built");
+        let face = whole_face(&domain, marks).expect("the polygons exist");
+        let upright = WholeFaceFill::upright(face, paints).expect("the fill is valid");
+        let options = RenderOptions::builder(Fill::WholeFace(upright))
+            .size(48, 32)
+            .samples(2)
+            .build()
+            .expect("the options are valid");
+        let (pixels, _) = Renderer::new(&domain, options)
+            .expect("the renderer is built")
+            .render();
+        let expected = encode_png(48, 32, &pixels).expect("the image is encoded");
+        assert!(default == expected, "{signature}");
+    }
+}
+
+#[test]
+fn render_puts_the_pictures_of_an_id_upright_on_its_polygons() {
+    let image = output_path("upright_in_picture").with_file_name("picture.png");
+    let file = encode_png(2, 1, &[200, 80, 20, 0, 0, 90]).expect("the picture is encoded");
+    std::fs::write(&image, &file).expect("the picture is written");
+    let item = format!("image:{}", path_text(&image));
+    let items = format!("{item},#999");
+    let id = "16a";
+    let drawn = |test: &str, arrangement: &str| {
+        let args = [
+            "*442",
+            "--wythoff",
+            "010",
+            "--colours",
+            &items,
+            "--arrangement",
+            arrangement,
+        ];
+        small_png(&format!("upright_in_{test}"), &args)
+    };
+    let upright = drawn("upright", &format!("upright:{id}"));
+    assert!(upright != drawn("arranged", id));
+    let signature: Signature = "*442".parse().expect("the signature is valid");
+    let domain = FundamentalDomain::build(&signature).expect("the domain is built");
+    let face = whole_face(&domain, [false, true, false]).expect("the polygons exist");
+    let id = ColouringId::parse_arrangement(id).expect("the id is valid");
+    let arrangement = resolve_arrangement(&face, id, SearchBudget::DEFAULT);
+    let arrangement = arrangement.expect("the arrangement exists");
+    let picture = Image::decode_png(file.as_slice()).expect("the picture decodes");
+    let grey = Colour::from_srgb8(0x99, 0x99, 0x99);
+    let paints = vec![Paint::Image(picture), Paint::Solid(grey)];
+    let shown = WholeFaceFill::upright_in(face, arrangement, paints).expect("the fill is valid");
+    let options = RenderOptions::builder(Fill::WholeFace(shown))
+        .size(48, 32)
+        .samples(2)
+        .build()
+        .expect("the options are valid");
+    let renderer = Renderer::new(&domain, options).expect("the renderer is built");
+    let (pixels, _) = renderer.render();
+    let expected = encode_png(48, 32, &pixels).expect("the image is encoded");
+    assert!(upright == expected);
+}
+
+#[test]
+fn render_refuses_an_image_item_on_polygons_that_take_no_pictures() {
+    let image = output_path("refused_picture").with_file_name("refused-picture.png");
+    write_image(&image, 1, 1, [1, 2, 3]);
+    let item = format!("image:{}", path_text(&image));
+    let args = ["*522", "--wythoff", "010", "--colours", &item];
+    assert_eq!(
+        failure_with_no_file_change("render", "image_item_not_regular", &args),
+        "error: cannot render *522\n  caused by: cannot build whole face: the construction is not a regular tiling\n"
+    );
 }
 
 const MARKINGS: [&str; 7] = ["100", "010", "001", "110", "101", "011", "111"];

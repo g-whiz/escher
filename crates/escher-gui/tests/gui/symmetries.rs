@@ -18,7 +18,7 @@ fn thumbnail_applies_its_symmetry_and_its_polygons() {
             "Hyperbolic",
             "{3,7} of *732",
             "*732",
-            "*732, hyperbolic plane, {3,7}, 3 pictures",
+            "*732, hyperbolic plane, {3,7}, 1 picture",
         ),
         (
             "Hyperbolic",

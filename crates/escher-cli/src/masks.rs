@@ -3,9 +3,9 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 use anyhow::Context as _;
-use escher_group::SearchBudget;
+use escher_group::{Colouring, SearchBudget};
 use escher_render::{Colour, Fill, Masks, RenderOptions, encode_png};
-use escher_scene::{Pictures, picture_count, resolve_arrangement, whole_face};
+use escher_scene::{ArrangementChoice, Pictures, resolve_arrangement, whole_face};
 use escher_signature::Signature;
 
 use crate::args::MasksArgs;
@@ -53,27 +53,39 @@ fn render_face_mask(
     let task = Task::Masks(signature);
     let domain = build_domain(task, signature, &args.tiling.set)?;
     refuse_colouring(task, args.tiling.colouring)?;
-    let id = args
+    let choice = args
         .tiling
         .arrangement
-        .ok_or_else(|| cannot_render(task, "--wythoff needs --arrangement"))?;
+        .unwrap_or(ArrangementChoice::Upright);
     let face = whole_face(&domain, marks).map_err(|error| scene_error(task, error))?;
-    let count = picture_count(&face, id).map_err(|error| scene_error(task, error))?;
-    let names = if count == 1 {
+    let pictures = Pictures::of_choice(&face, choice).map_err(|error| scene_error(task, error))?;
+    let names = if pictures.count() == 1 {
         None
     } else {
         Some(MaskNames::new(&args.output).ok_or_else(|| cannot_render(task, NO_FILE))?)
     };
     let (width, height) = (args.tiling.size.width, args.tiling.size.height);
     check_size(task, width, height)?;
-    let arrangement = resolve_arrangement(&face, id, SearchBudget::DEFAULT)
-        .map_err(|error| scene_error(task, error))?;
-    let pictures = Pictures::of_index(&face, arrangement.colours())
-        .map_err(|error| scene_error(task, error))?;
+    let resolved = |id| {
+        resolve_arrangement(&face, id, SearchBudget::DEFAULT)
+            .map_err(|error| scene_error(task, error))
+    };
+    let shown = match choice {
+        ArrangementChoice::Upright => FaceMasks::Upright,
+        ArrangementChoice::Id(id) => FaceMasks::Arranged(resolved(id)?),
+        ArrangementChoice::UprightIn(id) => FaceMasks::UprightIn(resolved(id)?),
+    };
     for (position, picture) in (0..).zip(pictures.list()) {
-        let pixels = face
-            .render_mask(&arrangement, position, width, height)
-            .with_context(|| task.failed())?;
+        let pixels = match &shown {
+            FaceMasks::Upright => face.render_upright_mask(position, width, height),
+            FaceMasks::Arranged(arrangement) => {
+                face.render_mask(arrangement, position, width, height)
+            }
+            FaceMasks::UprightIn(arrangement) => {
+                face.render_upright_mask_in(arrangement, position, width, height)
+            }
+        }
+        .with_context(|| task.failed())?;
         let png = encode_png(width, height, &pixels).with_context(|| task.failed())?;
         match names {
             None => std::fs::write(&args.output, png).context("cannot write the face mask")?,
@@ -90,6 +102,12 @@ fn render_face_mask(
         }
     }
     Ok(())
+}
+
+enum FaceMasks {
+    Upright,
+    Arranged(Colouring),
+    UprightIn(Colouring),
 }
 
 fn check_size(task: Task<'_>, width: u32, height: u32) -> anyhow::Result<()> {
